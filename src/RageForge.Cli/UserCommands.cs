@@ -29,8 +29,14 @@ static class UserCommands
         ["search", var root, var text, ..] => Search(root, text, args.Length >= 4 && int.TryParse(args[3], out var n) ? n : 50),
         ["show", var root, var name] => Show(root, name),
         ["peds", var root, ..] => Peds(root, args.Length >= 3 ? args[2] : null),
+        ["export", var root, var name, var output] => Export(root, name, output),
+        ["export-all", var root, var category, var output, ..] => ExportAll(root, category, output, args.Length >= 5 && int.TryParse(args[4], out var n) ? n : int.MaxValue),
+        ["export-area", var root, var place, var radius, var output] when TryMetres(radius, out var metres) => ExportArea(root, place, metres, output),
         _ => null,
     };
+
+    private static bool TryMetres(string text, out float metres) =>
+        float.TryParse(text, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out metres) && metres > 0;
 
     public static void PrintUsage()
     {
@@ -45,9 +51,17 @@ static class UserCommands
         Console.WriteLine("  rageforge show <gameRoot> <name>                 Preview: model, textures, audio, video, place, text or hex");
         Console.WriteLine("  rageforge peds <gameRoot> [filter]               Characters and animals (same list as Peds)");
         Console.WriteLine();
+        Console.WriteLine("Export:");
+        Console.WriteLine("  rageforge export <gameRoot> <name> <out>         Model .glb, texture dictionary .png, sound .wav, video .bk2,");
+        Console.WriteLine("                                                   interior or map block .glb, text .xml/.txt, otherwise raw");
+        Console.WriteLine("  rageforge export-all <gameRoot> <category> <out> [n]  Export every file of a category");
+        Console.WriteLine("  rageforge export-area <gameRoot> <mapBlock> <radius> <out>  Every map block within radius as one .glb (World)");
+        Console.WriteLine();
         Console.WriteLine("Formats:");
         Console.WriteLine("  rageforge info <archive.rpf>                     Show the RPF9 header of an archive");
         Console.WriteLine("  rageforge ttpf list <store.ttpf>                 List textures in a store");
+        Console.WriteLine("  rageforge ttpf dump <store.ttpf> <out> [format]  Decode every texture to PNG");
+        Console.WriteLine("  rageforge ttpf dump-all <gameRoot> <out>         Decode every store of the game");
         Console.WriteLine("  rageforge shaders <shaders.rpf> [n] [--hlsl]     Shader cache summary or one shader's disassembly");
         Console.WriteLine("  rageforge materials <gameRoot> <model>           Shader parameters and textures of a model");
         Console.WriteLine();
@@ -179,5 +193,139 @@ static class UserCommands
             Console.WriteLine($"{c.Name,-44} {c.KindLabel,-10} {c.Body,-5} {c.Pieces.Count,3} pieces   {string.Join(", ", c.Pieces.Select(p => p.Name))}");
         Console.WriteLine($"{peds.Count:N0} characters");
         return all.Count == 0 ? 1 : 0;
+    }
+
+    private static int Export(string root, string name, string output)
+    {
+        var all = Load(root);
+        if (Find(all, name) is not { } e) return 1;
+        Directory.CreateDirectory(output);
+        var written = ExportEntry(root, ModelLookup.Build(all), e, output, TextureCatalog.Build(root, maxDimension: 0));
+        Console.WriteLine(written is { } w ? $"{e.Display} -> {w}" : $"{e.Display}: nothing to export");
+        return written is null ? 1 : 0;
+    }
+
+    private static int ExportAll(string root, string category, string output, int take)
+    {
+        var all = Load(root);
+        if (!Enum.TryParse<AssetCategory>(category, true, out var cat))
+        {
+            Console.Error.WriteLine($"Unknown category '{category}'. Use one of: {string.Join(", ", Enum.GetNames<AssetCategory>())}");
+            return 1;
+        }
+        var rows = all.Where(e => e.Category == cat).Take(take).ToList();
+        var dir = Path.Combine(output, cat.ToString());
+        Directory.CreateDirectory(dir);
+        var catalog = TextureCatalog.Build(root, maxDimension: 0);
+        var lookup = ModelLookup.Build(all);
+        int done = 0, failed = 0;
+        foreach (var e in rows)
+        {
+            try
+            {
+                if (ExportEntry(root, lookup, e, dir, catalog) is null) failed++;
+            }
+            catch (Exception ex) when (ex is IOException or InvalidDataException or ArgumentException or IndexOutOfRangeException)
+            {
+                failed++;
+            }
+            if (++done % 50 == 0 || done == rows.Count)
+                Console.Write($"\r{done:N0}/{rows.Count:N0} exported, {failed:N0} failed");
+        }
+        Console.WriteLine();
+        Console.WriteLine($"-> {dir}");
+        return 0;
+    }
+
+    private static int ExportArea(string root, string placeName, float radius, string output)
+    {
+        var all = Load(root);
+        var place = all.FirstOrDefault(e => e.Tag == "mp" && e.Name.Equals(placeName, StringComparison.OrdinalIgnoreCase));
+        if (place is null || !place.HasBounds)
+        {
+            Console.Error.WriteLine($"'{placeName}' is not an indexed map block. Try 'rageforge list {root} MapPlacements'.");
+            return 1;
+        }
+        var lookup = ModelLookup.Build(all);
+        var center = new Vector2(place.Bounds.X, place.Bounds.Y);
+        var entities = new List<MapEntity>();
+        var blocks = all.Where(e => e.Tag == "mp" && e.HasBounds && e.Bounds.W <= 1500f
+            && Vector2.Distance(new(e.Bounds.X, e.Bounds.Y), center) <= radius + e.Bounds.W).ToList();
+        foreach (var b in blocks)
+            if (MapPlacement.Parse(RageResource.Load(Path.Combine(root, b.Archive), b.ToCarved(), withGfx: false)) is { } mp)
+                entities.AddRange(mp.Entities.Where(x => Vector2.Distance(new(x.Position.X, x.Position.Y), center) <= radius && !lookup.IsLodParent(x)));
+        Console.WriteLine($"{blocks.Count} blocks, {entities.Count:N0} objects within {radius} m");
+        var (scene, instances, missing) = SceneExport.Collect(entities, lookup.Models, root, TextureCatalog.Build(root, maxDimension: 512));
+        Directory.CreateDirectory(output);
+        var glb = Path.Combine(output, $"{place.Name}_{radius:F0}m.glb");
+        GltfExport.WriteScene(scene, instances, glb);
+        Console.WriteLine($"{scene.Count:N0} models, {instances.Count:N0} objects ({missing:N0} models missing) -> {glb}");
+        return 0;
+    }
+
+    private static string Safe(string name) => string.Concat(name.Select(c => Path.GetInvalidFileNameChars().Contains(c) ? '_' : c));
+
+    private static string? ExportEntry(string root, ModelLookup lookup, IndexEntry e, string output, TextureCatalog catalog)
+    {
+        var path = Path.Combine(root, e.Archive);
+        var stem = Path.Combine(output, Safe(e.Name));
+
+        if (e.Tag is "it" or "mp" && MapPlacement.Parse(RageResource.Load(path, e.ToCarved(), withGfx: false)) is { } mp)
+        {
+            var entities = mp.IsInterior ? mp.Entities : mp.Entities.Where(x => !lookup.IsLodParent(x)).ToList();
+            var (scene, instances, _) = SceneExport.Collect(entities, lookup.Models, root, catalog);
+            if (instances.Count == 0) return null;
+            GltfExport.WriteScene(scene, instances, stem + ".glb");
+            return stem + ".glb";
+        }
+        if (e.Tag == "td")
+        {
+            var textures = TextureDictionary.Read(RageResource.Load(path, e.ToCarved(), withGfx: true)).Values.ToList();
+            Directory.CreateDirectory(stem);
+            int written = 0;
+            foreach (var t in textures)
+                if (t.Decode() is { } d)
+                {
+                    Png.Write(Path.Combine(stem, Safe(t.Name) + ".png"), d.Rgba, d.Width, d.Height);
+                    written++;
+                }
+            return written > 0 ? $"{stem}{Path.DirectorySeparatorChar} ({written} png)" : null;
+        }
+        if (Categorizer.IsModel(e.Category))
+        {
+            var meshes = Drawable.ExtractMeshes(RageResource.Load(path, e.ToCarved(), withGfx: true), catalog);
+            if (meshes.Count > 0)
+            {
+                GltfExport.WriteGlb(meshes, stem + ".glb");
+                return stem + ".glb";
+            }
+        }
+
+        var data = RageResource.ReadAll(path, e.ToCarved());
+        switch (e.Kind)
+        {
+            case ResourceKind.Audio:
+                var tracks = AwcDecoder.Decode(data);
+                for (int i = 0; i < tracks.Count; i++)
+                {
+                    using var fs = File.Create($"{stem}_{i:D2}.wav");
+                    AwcDecoder.WriteWav(fs, tracks[i]);
+                }
+                return tracks.Count > 0 ? $"{stem}_*.wav ({tracks.Count} tracks)" : null;
+            case ResourceKind.Video:
+                File.WriteAllBytes(stem + ".bk2", data);
+                return stem + ".bk2";
+            case ResourceKind.Png:
+                File.WriteAllBytes(stem + ".png", data);
+                return stem + ".png";
+            case ResourceKind.Xml:
+                File.WriteAllBytes(stem + ".xml", data);
+                return stem + ".xml";
+            case ResourceKind.Text:
+                File.WriteAllBytes(stem + ".txt", data);
+                return stem + ".txt";
+        }
+        File.WriteAllBytes(stem + ".bin", data);
+        return stem + ".bin";
     }
 }

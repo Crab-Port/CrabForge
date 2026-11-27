@@ -29,6 +29,7 @@ public sealed partial class MainViewModel : ViewModelBase, IDisposable
 
     private readonly Stack<TreeNode> _back = new();
     private readonly Stack<TreeNode> _forward = new();
+    private readonly TreeNode _favoritesRoot = new() { Kind = NodeKind.FavoritesRoot, Name = "Favorites" };
     private readonly TreeNode _categoriesRoot = new() { Kind = NodeKind.CategoriesRoot, Name = "Categories" };
     private readonly TreeNode _archivesRoot = new() { Kind = NodeKind.ArchivesRoot, Name = "Archives" };
     private readonly TreeNode _texturesRoot = new() { Kind = NodeKind.TexturesRoot, Name = "Texture stores" };
@@ -37,6 +38,7 @@ public sealed partial class MainViewModel : ViewModelBase, IDisposable
     private Dictionary<(string, AssetCategory), List<IndexEntry>> _byArchive = [];
     private List<IndexEntry> _all = [];
     private readonly List<TreeNode> _archiveNodes = [];
+    private List<TtpfStore> _stores = [];
     private Task<TextureCatalog>? _catalogTask;
     private string? _catalogRoot;
     private CancellationTokenSource? _rowsCts;
@@ -46,9 +48,12 @@ public sealed partial class MainViewModel : ViewModelBase, IDisposable
 
     public MainViewModel()
     {
-        Roots = [_categoriesRoot, _archivesRoot, _texturesRoot];
+        Roots = [_favoritesRoot, _categoriesRoot, _archivesRoot, _texturesRoot];
         World = new WorldViewModel(() => FolderPath, () => _all, ModelEntries, GetCatalogAsync, s => Status = s);
         Peds = new PedsViewModel(() => FolderPath, () => _all, GetCatalogAsync, s => Status = s);
+        Favorites = new FavoritesViewModel(FavoritesStore, () => FolderPath, () => _all, () => _stores);
+        _favoritesRoot.Count = FavoritesStore.Count;
+        FavoritesStore.Changed += OnFavoritesChanged;
         try
         {
             if (File.Exists(SettingsPath))
@@ -61,11 +66,15 @@ public sealed partial class MainViewModel : ViewModelBase, IDisposable
         ApplyTheme(_isDark);
     }
 
+    public FavoritesStore FavoritesStore { get; } = new();
+
     public ObservableCollection<TreeNode> Roots { get; }
 
     public WorldViewModel World { get; }
 
     public PedsViewModel Peds { get; }
+
+    public FavoritesViewModel Favorites { get; }
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(IsExplorerMode))]
@@ -75,9 +84,13 @@ public sealed partial class MainViewModel : ViewModelBase, IDisposable
     [NotifyPropertyChangedFor(nameof(IsExplorerMode))]
     private bool _isPedsMode;
 
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(IsExplorerMode))]
+    private bool _isFavoritesMode;
+
     public bool IsExplorerMode
     {
-        get => !IsWorldMode && !IsPedsMode;
+        get => !IsWorldMode && !IsPedsMode && !IsFavoritesMode;
         set
         {
             if (!value)
@@ -87,19 +100,63 @@ public sealed partial class MainViewModel : ViewModelBase, IDisposable
             }
             IsWorldMode = false;
             IsPedsMode = false;
+            IsFavoritesMode = false;
         }
     }
 
     partial void OnIsWorldModeChanged(bool value)
     {
-        if (value) IsPedsMode = false;
+        if (!value) return;
+        IsPedsMode = false;
+        IsFavoritesMode = false;
     }
 
     partial void OnIsPedsModeChanged(bool value)
     {
         if (!value) return;
         IsWorldMode = false;
+        IsFavoritesMode = false;
         Peds.Activate();
+    }
+
+    partial void OnIsFavoritesModeChanged(bool value)
+    {
+        if (!value) return;
+        IsWorldMode = false;
+        IsPedsMode = false;
+        Favorites.Refresh();
+    }
+
+    private void OnFavoritesChanged()
+    {
+        Avalonia.Threading.Dispatcher.UIThread.Post(() =>
+        {
+            _favoritesRoot.Count = FavoritesStore.Count;
+            ApplyNotesToTree();
+            Favorites.Refresh();
+            if (IsExplorerMode)
+                Refresh();
+        });
+    }
+
+    public void ApplyNotesToTree()
+    {
+        foreach (var root in Roots)
+            ApplyNotesRecursive(root);
+    }
+
+    private void ApplyNotesRecursive(TreeNode node)
+    {
+        node.Note = FavoritesStore.GetNote(node.Path);
+        foreach (var child in node.Children)
+            ApplyNotesRecursive(child);
+    }
+
+    public void SetNodeNote(TreeNode node, string? note)
+    {
+        FavoritesStore.SetNote(node.Path, note);
+        node.Note = FavoritesStore.GetNote(node.Path);
+        Status = string.IsNullOrWhiteSpace(note) ? $"Cleared note for {node.Name}" : $"Saved note for {node.Name}";
     }
 
     public void OpenWorldByName(string name)
@@ -363,6 +420,7 @@ public sealed partial class MainViewModel : ViewModelBase, IDisposable
             return;
         }
         if (task != _catalogTask) return;
+        _stores = [.. catalog.Stores];
         _texturesRoot.Children.Clear();
         foreach (var s in catalog.Stores.OrderBy(s => s.Path, StringComparer.OrdinalIgnoreCase))
         {
@@ -370,6 +428,8 @@ public sealed partial class MainViewModel : ViewModelBase, IDisposable
             _texturesRoot.Children.Add(new TreeNode { Kind = NodeKind.TextureStore, Name = rel, Store = s, Parent = _texturesRoot, Count = s.Textures.Count });
         }
         _texturesRoot.Count = _texturesRoot.Children.Count;
+        ApplyNotesToTree();
+        Favorites.Refresh();
         if (CurrentNode == _texturesRoot)
             Refresh();
     }
@@ -475,6 +535,8 @@ public sealed partial class MainViewModel : ViewModelBase, IDisposable
             Navigate(_categoriesRoot, record: false);
         else
             Refresh();
+        ApplyNotesToTree();
+        Favorites.Refresh();
     }
 
     public const string EncryptedTocNotice =
@@ -634,9 +696,17 @@ public sealed partial class MainViewModel : ViewModelBase, IDisposable
         folderRows.Sort(rowOrder);
         int room = Math.Max(0, MaxRows - folderRows.Count);
 
+        if (node.Kind == NodeKind.FavoritesRoot)
+        {
+            var favRows = Favorites.BuildRows(filter, "All", column, desc);
+            return (favRows.Take(MaxRows).ToList(), favRows.Count);
+        }
+
         if (node.Kind == NodeKind.TextureStore && node.Store is { } store)
         {
-            var textures = store.Textures.Where(t => Match(t.HashHex) || Match(t.FormatName)).Select(t => RowItem.ForTexture(store, t)).ToList();
+            var textures = store.Textures.Where(t => Match(t.HashHex) || Match(t.FormatName))
+                .Select(t => AnnotateFavorite(RowItem.ForTexture(store, t, FolderPath)))
+                .ToList();
             ct.ThrowIfCancellationRequested();
             textures.Sort(rowOrder);
             int totalTex = folderRows.Count + textures.Count;
@@ -651,7 +721,8 @@ public sealed partial class MainViewModel : ViewModelBase, IDisposable
         {
             if ((i & 0xFFFF) == 0) ct.ThrowIfCancellationRequested();
             var e = source[i];
-            if (needle.Length == 0 || e.Name.Contains(needle, StringComparison.OrdinalIgnoreCase))
+            if (needle.Length == 0 || e.Name.Contains(needle, StringComparison.OrdinalIgnoreCase)
+                || (FavoritesStore.TryGet(FavoritesStore.KeyOf(e))?.Label.Contains(needle, StringComparison.OrdinalIgnoreCase) ?? false))
                 matched.Add(e);
         }
         int total = folderRows.Count + matched.Count;
@@ -678,11 +749,14 @@ public sealed partial class MainViewModel : ViewModelBase, IDisposable
         }
         ct.ThrowIfCancellationRequested();
 
-        folderRows.AddRange(ordered.Take(room).Select(RowItem.ForEntry));
+        folderRows.AddRange(ordered.Take(room).Select(e => AnnotateFavorite(RowItem.ForEntry(e))));
         return (folderRows, total);
     }
 
-    public void Open(RowItem? row)
+    private RowItem AnnotateFavorite(RowItem row) =>
+        FavoritesStore.TryGet(row.FavoriteKey) is { } fav ? row.WithFavorite(fav) : row;
+
+    public void Open(RowItem? row, IReadOnlyList<RowItem>? siblingSource = null)
     {
         if (row is null) return;
         if (row.Folder is { } f)
@@ -690,9 +764,33 @@ public sealed partial class MainViewModel : ViewModelBase, IDisposable
             Navigate(f);
             return;
         }
-        var vm = new PreviewViewModel(row, FolderPath, GetCatalogAsync, ModelEntries);
+        if (row.Entry is null && row.Texture is null)
+        {
+            Status = "Load the index or open the matching game folder to preview this favorite.";
+            return;
+        }
+        var source = siblingSource ?? Rows;
+        var siblings = source.Where(r => !r.IsFolder && (r.Entry is not null || r.Texture is not null)).ToList();
+        int index = siblings.IndexOf(row);
+        var vm = new PreviewViewModel(row, FolderPath, GetCatalogAsync, ModelEntries, siblings, index, FavoritesStore);
         ViewerRequested?.Invoke(vm);
         _ = vm.LoadAsync();
+    }
+
+    public void SetFavorite(RowItem row, string label)
+    {
+        var key = FavoritesStore.KeyOf(row, FolderPath);
+        if (string.IsNullOrEmpty(key)) return;
+        var finalLabel = string.IsNullOrWhiteSpace(label) ? row.Name : label.Trim();
+        FavoritesStore.Set(new FavoriteEntry(key, finalLabel, row.Name, row.Type, row.Size, row.Location));
+        Status = $"Saved favorite: {finalLabel}";
+    }
+
+    public void RemoveFavorite(RowItem row)
+    {
+        var key = FavoritesStore.KeyOf(row, FolderPath);
+        if (FavoritesStore.Remove(key))
+            Status = $"Removed favorite: {row.FavoriteLabel ?? row.Name}";
     }
 
     private ModelLookup? _modelEntries;
@@ -754,12 +852,136 @@ public sealed partial class MainViewModel : ViewModelBase, IDisposable
         }
     }
 
+    public async Task ExtractRawAsync(IReadOnlyList<RowItem> rows, string outDir)
+    {
+        var files = rows.Where(r => !r.IsFolder).ToList();
+        if (files.Count == 0)
+        {
+            Status = "Select one or more files to extract.";
+            return;
+        }
+        IsBusy = true;
+        int ok = 0, failed = 0;
+        var root = FolderPath;
+        try
+        {
+            await Task.Run(() =>
+            {
+                foreach (var r in files)
+                {
+                    try
+                    {
+                        if (r.Entry is { } e)
+                        {
+                            var data = RageResource.ReadAll(Path.Combine(root, e.Archive), e.ToCarved());
+                            File.WriteAllBytes(Path.Combine(outDir, SafeName(e.Display) + RawExtension(e)), data);
+                        }
+                        else if (r.Texture is { } t && r.Store is { } s)
+                        {
+                            var d = TtpfDecoder.Decode(s, t);
+                            Png.Write(Path.Combine(outDir, t.HashHex + ".png"), d.Rgba, d.Width, d.Height);
+                        }
+                        ok++;
+                    }
+                    catch
+                    {
+                        failed++;
+                    }
+                }
+            });
+            Status = $"Extracted {ok} file(s) to {outDir}" + (failed > 0 ? $" ({failed} failed)" : string.Empty);
+        }
+        finally
+        {
+            IsBusy = false;
+        }
+    }
+
+    public async Task ExportAllTexturesAsync(string outDir)
+    {
+        try
+        {
+            await ExportAllTexturesCoreAsync(outDir);
+        }
+        catch (Exception ex)
+        {
+            Status = $"Texture export failed: {ex.Message}";
+            IsBusy = false;
+        }
+    }
+
+    private async Task ExportAllTexturesCoreAsync(string outDir)
+    {
+        var catalog = await GetCatalogAsync();
+        IsBusy = true;
+        IProgress<string> progress = new Progress<string>(s => Status = s);
+        var root = FolderPath;
+        try
+        {
+            await Task.Run(() =>
+            {
+                int done = 0, ok = 0, failed = 0;
+                int total = catalog.Stores.Sum(s => s.Textures.Count);
+                foreach (var store in catalog.Stores)
+                {
+                    var rel = Path.GetRelativePath(root, store.Path);
+                    var dir = Path.Combine(outDir, Path.ChangeExtension(rel, null));
+                    Directory.CreateDirectory(dir);
+                    foreach (var t in store.Textures)
+                    {
+                        done++;
+                        var png = Path.Combine(dir, t.HashHex + ".png");
+                        try
+                        {
+                            if (!File.Exists(png))
+                            {
+                                var d = TtpfDecoder.Decode(store, t);
+                                Png.Write(png, d.Rgba, d.Width, d.Height);
+                            }
+                            ok++;
+                        }
+                        catch
+                        {
+                            failed++;
+                        }
+                        if (done % 200 == 0)
+                            progress.Report($"Exporting textures... {done:N0}/{total:N0} ({failed:N0} failed)");
+                    }
+                }
+                progress.Report($"Exported {ok:N0} textures ({failed:N0} failed) to {outDir}");
+            });
+        }
+        finally
+        {
+            IsBusy = false;
+        }
+    }
+
+    private static string SafeName(string s)
+    {
+        foreach (var c in Path.GetInvalidFileNameChars()) s = s.Replace(c, '_');
+        return s;
+    }
+
+    private static string RawExtension(IndexEntry e) => e.Kind switch
+    {
+        ResourceKind.Audio => ".awc",
+        ResourceKind.Video => ".bk2",
+        ResourceKind.Xml => ".xml",
+        ResourceKind.Text => ".txt",
+        ResourceKind.Png => ".png",
+        ResourceKind.Dds => ".dds",
+        ResourceKind.Shader => ".psocache",
+        _ => ".bin",
+    };
+
     public string PathOf(RowItem row) => row.Entry is { } e
         ? $"{e.Archive}@0x{e.Offset:x}/{e.Display}"
         : row.Store is { } s ? $"{Path.GetRelativePath(FolderPath, s.Path)}/{row.Name}" : row.Folder?.Path ?? row.Name;
 
     public void Dispose()
     {
+        FavoritesStore.Changed -= OnFavoritesChanged;
         World.Dispose();
         Peds.Dispose();
         _rowsCts?.Cancel();

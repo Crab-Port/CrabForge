@@ -1,0 +1,186 @@
+/* RAGEFORGE - Favorites Store */
+
+using System.IO;
+using System.Text.Json;
+using RageForge.Core.Index;
+using RageForge.Core.Ttpf;
+
+namespace RageForge.Gui.Models;
+
+public sealed record FavoriteEntry(
+    string Key,
+    string Label,
+    string OriginalName,
+    string Type,
+    ulong Size,
+    string Location);
+
+public sealed class FavoritesStore
+{
+    private static readonly JsonSerializerOptions JsonOptions = new() { WriteIndented = true };
+
+    private static readonly string StorePath =
+        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "RageForge", "favorites.json");
+
+    private static readonly string NotesPath =
+        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "RageForge", "notes.json");
+
+    private readonly Lock _gate = new();
+    private readonly Dictionary<string, FavoriteEntry> _items = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, string> _notes = new(StringComparer.Ordinal);
+
+    public event Action? Changed;
+
+    public FavoritesStore() => Load();
+
+    public static string KeyOf(IndexEntry e) => $"{e.Archive}@0x{e.Offset:x}";
+
+    public static string KeyOf(TtpfStore store, TtpfTexture t, string gameRoot)
+    {
+        var rel = string.IsNullOrEmpty(gameRoot)
+            ? Path.GetFileName(store.Path)
+            : Path.GetRelativePath(gameRoot, store.Path).Replace('\\', '/');
+        return $"{rel}#{t.HashHex}";
+    }
+
+    public static string? KeyOf(RowItem row, string gameRoot) =>
+        row.Entry is { } e ? KeyOf(e)
+        : row.Texture is { } t && row.Store is { } s ? KeyOf(s, t, gameRoot)
+        : row.FavoriteKey;
+
+    public int Count
+    {
+        get { lock (_gate) return _items.Count; }
+    }
+
+    public IReadOnlyList<FavoriteEntry> All
+    {
+        get { lock (_gate) return [.. _items.Values]; }
+    }
+
+    public bool Contains(string? key)
+    {
+        if (string.IsNullOrEmpty(key)) return false;
+        lock (_gate) return _items.ContainsKey(key);
+    }
+
+    public FavoriteEntry? TryGet(string? key)
+    {
+        if (string.IsNullOrEmpty(key)) return null;
+        lock (_gate) return _items.GetValueOrDefault(key);
+    }
+
+    public void Set(FavoriteEntry entry)
+    {
+        lock (_gate)
+        {
+            _items[entry.Key] = entry;
+            SaveLocked();
+        }
+        Changed?.Invoke();
+    }
+
+    public bool Remove(string? key)
+    {
+        if (string.IsNullOrEmpty(key)) return false;
+        bool removed;
+        lock (_gate)
+        {
+            removed = _items.Remove(key);
+            if (removed) SaveLocked();
+        }
+        if (removed) Changed?.Invoke();
+        return removed;
+    }
+
+    public string? GetNote(string? key)
+    {
+        if (string.IsNullOrEmpty(key)) return null;
+        lock (_gate) return _notes.GetValueOrDefault(key);
+    }
+
+    public void SetNote(string? key, string? note)
+    {
+        if (string.IsNullOrEmpty(key)) return;
+        var clean = note?.Trim();
+        lock (_gate)
+        {
+            if (string.IsNullOrEmpty(clean))
+                _notes.Remove(key);
+            else
+                _notes[key] = clean;
+            SaveNotesLocked();
+        }
+        Changed?.Invoke();
+    }
+
+    private void Load()
+    {
+        try
+        {
+            if (File.Exists(StorePath))
+            {
+                var json = File.ReadAllText(StorePath);
+                var list = JsonSerializer.Deserialize<List<FavoriteEntry>>(json);
+                if (list is not null)
+                {
+                    lock (_gate)
+                    {
+                        _items.Clear();
+                        foreach (var item in list)
+                        {
+                            if (!string.IsNullOrWhiteSpace(item.Key))
+                                _items[item.Key] = item;
+                        }
+                    }
+                }
+            }
+            if (File.Exists(NotesPath))
+            {
+                var nJson = File.ReadAllText(NotesPath);
+                var dict = JsonSerializer.Deserialize<Dictionary<string, string>>(nJson);
+                if (dict is not null)
+                {
+                    lock (_gate)
+                    {
+                        _notes.Clear();
+                        foreach (var (k, v) in dict)
+                        {
+                            if (!string.IsNullOrWhiteSpace(k) && !string.IsNullOrWhiteSpace(v))
+                                _notes[k] = v;
+                        }
+                    }
+                }
+            }
+        }
+        catch
+        {
+        }
+    }
+
+    private void SaveNotesLocked()
+    {
+        try
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(NotesPath)!);
+            var json = JsonSerializer.Serialize(_notes, JsonOptions);
+            File.WriteAllText(NotesPath, json);
+        }
+        catch
+        {
+        }
+    }
+
+    private void SaveLocked()
+    {
+        try
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(StorePath)!);
+            var json = JsonSerializer.Serialize(_items.Values.OrderBy(x => x.Label, StringComparer.OrdinalIgnoreCase).ToList(), JsonOptions);
+            File.WriteAllText(StorePath, json);
+        }
+        catch
+        {
+        }
+    }
+}

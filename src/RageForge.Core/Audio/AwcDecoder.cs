@@ -156,4 +156,24 @@ public static class AwcDecoder
     }
 
     private static int RateOr(int declared) => declared is >= 8000 and <= 96000 ? declared : SampleRate;
+
+    public static void WriteWav(Stream output, DecodedAudio audio)
+    {
+        using var w = new BinaryWriter(output, System.Text.Encoding.ASCII, leaveOpen: true);
+        int dataBytes = audio.Samples.Length * 2;
+        w.Write("RIFF"u8);
+        w.Write(36 + dataBytes);
+        w.Write("WAVEfmt "u8);
+        w.Write(16);
+        w.Write((short)1);
+        w.Write((short)audio.Channels);
+        w.Write(audio.SampleRate);
+        w.Write(audio.SampleRate * audio.Channels * 2);
+        w.Write((short)(audio.Channels * 2));
+        w.Write((short)16);
+        w.Write("data"u8);
+        w.Write(dataBytes);
+        foreach (var s in audio.Samples)
+            w.Write(s);
+    }
 }

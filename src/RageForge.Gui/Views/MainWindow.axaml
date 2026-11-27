@@ -26,6 +26,10 @@
             </MenuItem>
             <MenuItem Header="_Edit">
                 <MenuItem Header="_Open" Name="MenuOpen" InputGesture="Enter" />
+                <MenuItem Header="_Extract to folder..." Name="MenuExtract" InputGesture="Ctrl+E" HotKey="Ctrl+E" />
+                <Separator />
+                <MenuItem Header="Add / _Rename Favorite..." Name="MenuFavorite" InputGesture="Ctrl+D" HotKey="Ctrl+D" />
+                <MenuItem Header="Re_move from Favorites" Name="MenuUnfavorite" />
                 <Separator />
                 <MenuItem Header="Copy _name" Name="MenuCopyName" />
                 <MenuItem Header="Copy _path" Name="MenuCopyPath" />
@@ -55,6 +59,9 @@
                 <MenuItem Header="_Build / update index" Command="{Binding BuildIndexCommand}" />
                 <MenuItem Header="_Cancel indexing" Command="{Binding CancelIndexCommand}" />
             </MenuItem>
+            <MenuItem Header="_Tools">
+                <MenuItem Header="Export all _textures..." Name="MenuExportTextures" />
+            </MenuItem>
         </Menu>
 
         <Border DockPanel.Dock="Top" Background="{DynamicResource RfChrome}"
@@ -77,6 +84,12 @@
                     <StackPanel Orientation="Horizontal" Spacing="6">
                         <TextBlock Classes="icon" Text="&#xE77B;" />
                         <TextBlock Text="Peds" VerticalAlignment="Center" />
+                    </StackPanel>
+                </ToggleButton>
+                <ToggleButton Classes="mode" IsChecked="{Binding IsFavoritesMode}" ToolTip.Tip="Saved favorites (Ctrl+4)">
+                    <StackPanel Orientation="Horizontal" Spacing="6">
+                        <TextBlock Classes="icon" Text="&#xE735;" />
+                        <TextBlock Text="Favorites" VerticalAlignment="Center" />
                     </StackPanel>
                 </ToggleButton>
             </StackPanel>
@@ -138,7 +151,7 @@
                 <StackPanel DockPanel.Dock="Top" Spacing="6" Margin="8">
                     <Button HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" Classes="accent"
                             Command="{Binding LoadWorldCommand}" Content="Load world" ToolTip.Tip="Fly over the whole map; detail loads as you get closer" />
-                    <TextBox Text="{Binding Search}" PlaceholderText="Search places (house, gas, tw2_20...)" />
+                    <TextBox Text="{Binding Search}" PlaceholderText="Search places (house, gas, interior...)" />
                     <Grid ColumnDefinitions="*,6,*">
                         <ComboBox Grid.Column="0" HorizontalAlignment="Stretch" ItemsSource="{Binding Filters}" SelectedItem="{Binding Filter}"
                                   ToolTip.Tip="Show interiors, map blocks or both" />
@@ -190,9 +203,11 @@
         <Grid ColumnDefinitions="300,Auto,*" DataContext="{Binding Peds}" x:DataType="vm:PedsViewModel">
             <DockPanel Grid.Column="0" Background="{DynamicResource RfSurface}">
                 <StackPanel DockPanel.Dock="Top" Spacing="6" Margin="8">
-                    <TextBox Text="{Binding Search}" PlaceholderText="Search characters (cs_danny, legacy, armadillo...)" />
+                    <TextBox Text="{Binding Search}" PlaceholderText="Search characters by name..." />
                     <ComboBox HorizontalAlignment="Stretch" ItemsSource="{Binding Filters}" SelectedItem="{Binding Filter}"
                               ToolTip.Tip="Show people, animals or both" />
+                    <Button HorizontalAlignment="Stretch" HorizontalContentAlignment="Center"
+                            Name="PedExportButton" Content="Export .glb" IsEnabled="{Binding HasMeshes}" />
                 </StackPanel>
                 <TextBlock DockPanel.Dock="Bottom" Text="{Binding ListInfo}" Foreground="{DynamicResource RfSubtle}" Margin="8,4" />
                 <ListBox Name="PedList" ItemsSource="{Binding Peds}" SelectedItem="{Binding SelectedPed}" Classes="details"
@@ -224,10 +239,74 @@
         </Grid>
         </Panel>
 
+        <Panel IsVisible="{Binding IsFavoritesMode}">
+            <DockPanel DataContext="{Binding Favorites}" x:DataType="vm:FavoritesViewModel">
+                <Border DockPanel.Dock="Top" Background="{DynamicResource RfChrome}"
+                        BorderBrush="{DynamicResource RfBorder}" BorderThickness="0,0,0,1" Padding="8,6">
+                    <Grid ColumnDefinitions="*,140,Auto,Auto,Auto,Auto">
+                        <TextBox Grid.Column="0" Name="FavSearchBox" Text="{Binding Search}"
+                                 PlaceholderText="Filter favorites by custom name, original name or type..." VerticalContentAlignment="Center" />
+                        <ComboBox Grid.Column="1" Margin="8,0" HorizontalAlignment="Stretch"
+                                  ItemsSource="{Binding Filters}" SelectedItem="{Binding Filter}" />
+                        <Button Grid.Column="2" Classes="tool" Name="FavOpenButton" Content="Open" Margin="0,0,4,0" />
+                        <Button Grid.Column="3" Classes="tool" Name="FavRenameButton" Content="Rename..." Margin="0,0,4,0" />
+                        <Button Grid.Column="4" Classes="tool" Name="FavRemoveButton" Content="Remove" Margin="0,0,8,0" />
+                        <TextBlock Grid.Column="5" Text="{Binding ListInfo}" Foreground="{DynamicResource RfSubtle}" VerticalAlignment="Center" />
+                    </Grid>
+                </Border>
+
+                <Border DockPanel.Dock="Top" BorderBrush="{DynamicResource RfBorder}" BorderThickness="0,0,0,1"
+                        Background="{DynamicResource RfSurface}">
+                    <Grid ColumnDefinitions="*,220,110,200" Margin="0,0,14,0">
+                        <TextBlock Grid.Column="0" Text="Name" FontWeight="SemiBold" Margin="10,6" />
+                        <TextBlock Grid.Column="1" Text="Type" FontWeight="SemiBold" Margin="6,6" />
+                        <TextBlock Grid.Column="2" Text="Size" FontWeight="SemiBold" Margin="6,6" HorizontalAlignment="Right" />
+                        <TextBlock Grid.Column="3" Text="Location" FontWeight="SemiBold" Margin="6,6" />
+                    </Grid>
+                </Border>
+
+                <ListBox Name="FavList" Classes="details" ItemsSource="{Binding Items}" SelectedItem="{Binding SelectedItem}"
+                         Background="{DynamicResource RfSurface}">
+                    <ListBox.ContextMenu>
+                        <ContextMenu>
+                            <MenuItem Header="Open" Name="FavCtxOpen" FontWeight="SemiBold" />
+                            <MenuItem Header="Rename Favorite..." Name="FavCtxRename" />
+                            <MenuItem Header="Remove from Favorites" Name="FavCtxRemove" />
+                            <Separator />
+                            <MenuItem Header="Copy name" Name="FavCtxCopyName" />
+                        </ContextMenu>
+                    </ListBox.ContextMenu>
+                    <ListBox.ItemTemplate>
+                        <DataTemplate DataType="m:RowItem">
+                            <Grid ColumnDefinitions="*,220,110,200" Background="Transparent">
+                                <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="7" Margin="6,0">
+                                    <TextBlock Classes="icon" Text="&#xE735;" FontSize="12" Foreground="#FFF59E0B" VerticalAlignment="Center" />
+                                    <TextBlock Classes="icon" Text="{Binding Glyph}" FontSize="13" Foreground="{DynamicResource RfFileGlyph}" />
+                                    <TextBlock Text="{Binding DisplayName}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+                                </StackPanel>
+                                <TextBlock Grid.Column="1" Text="{Binding Type}" Margin="6,0" VerticalAlignment="Center"
+                                           Foreground="{DynamicResource RfSubtle}" TextTrimming="CharacterEllipsis" />
+                                <TextBlock Grid.Column="2" Text="{Binding SizeText}" Margin="6,0" VerticalAlignment="Center"
+                                           HorizontalAlignment="Right" Foreground="{DynamicResource RfSubtle}" />
+                                <TextBlock Grid.Column="3" Text="{Binding Location}" Margin="6,0" VerticalAlignment="Center"
+                                           Foreground="{DynamicResource RfSubtle}" TextTrimming="CharacterEllipsis" />
+                            </Grid>
+                        </DataTemplate>
+                    </ListBox.ItemTemplate>
+                </ListBox>
+            </DockPanel>
+        </Panel>
+
         <Grid ColumnDefinitions="290,Auto,*" IsVisible="{Binding IsExplorerMode}">
 
             <TreeView Grid.Column="0" Name="Tree" ItemsSource="{Binding Roots}" SelectedItem="{Binding SelectedTreeNode}"
                       Background="{DynamicResource RfSurface}" Padding="2,4">
+                <TreeView.ContextMenu>
+                    <ContextMenu>
+                        <MenuItem Header="Add / Edit Note..." Name="TreeCtxNote" />
+                        <MenuItem Header="Clear Note" Name="TreeCtxClearNote" />
+                    </ContextMenu>
+                </TreeView.ContextMenu>
                 <TreeView.Styles>
                     <Style Selector="TreeViewItem" x:DataType="m:TreeNode">
                         <Setter Property="IsExpanded" Value="{Binding IsExpanded}" />
@@ -262,6 +341,10 @@
                     <ListBox.ContextMenu>
                         <ContextMenu>
                             <MenuItem Header="Open" Name="CtxOpen" FontWeight="SemiBold" />
+                            <MenuItem Header="Extract to folder..." Name="CtxExtract" />
+                            <Separator />
+                            <MenuItem Header="Add / Rename Favorite..." Name="CtxFavorite" />
+                            <MenuItem Header="Remove from Favorites" Name="CtxUnfavorite" />
                             <Separator />
                             <MenuItem Header="Copy name" Name="CtxCopyName" />
                             <MenuItem Header="Copy path" Name="CtxCopyPath" />
@@ -275,9 +358,11 @@
                         <DataTemplate DataType="m:RowItem">
                             <Grid ColumnDefinitions="*,220,110,200" Background="Transparent">
                                 <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="7" Margin="6,0">
+                                    <TextBlock Classes="icon" Text="&#xE735;" FontSize="12" Foreground="#FFF59E0B"
+                                               IsVisible="{Binding IsFavorite}" VerticalAlignment="Center" />
                                     <TextBlock Classes="icon" Text="{Binding Glyph}" FontSize="13"
                                                Foreground="{DynamicResource RfFileGlyph}" />
-                                    <TextBlock Text="{Binding Name}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+                                    <TextBlock Text="{Binding DisplayName}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
                                 </StackPanel>
                                 <TextBlock Grid.Column="1" Text="{Binding Type}" Margin="6,0" VerticalAlignment="Center"
                                            Foreground="{DynamicResource RfSubtle}" TextTrimming="CharacterEllipsis" />

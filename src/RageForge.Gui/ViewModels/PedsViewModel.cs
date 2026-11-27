@@ -46,7 +46,10 @@ public sealed partial class PedsViewModel : ViewModelBase, IDisposable
     [ObservableProperty] private PedItem? _selectedPed;
     [ObservableProperty] private string _search = string.Empty;
     [ObservableProperty] private string _filter = "All";
-    [ObservableProperty] private IReadOnlyList<DecodedMesh>? _meshes;
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasMeshes))]
+    private IReadOnlyList<DecodedMesh>? _meshes;
+    public bool HasMeshes => Meshes is { Count: > 0 };
     [ObservableProperty] private bool _isLoading;
     [ObservableProperty] private string _info = "Pick a character to assemble it.";
     [ObservableProperty] private string _listInfo = string.Empty;
@@ -156,6 +159,27 @@ public sealed partial class PedsViewModel : ViewModelBase, IDisposable
         finally
         {
             if (!cts.IsCancellationRequested) IsLoading = false;
+        }
+    }
+
+    public string SuggestedExportName()
+    {
+        var stem = SelectedPed?.Name ?? "ped";
+        foreach (var c in Path.GetInvalidFileNameChars()) stem = stem.Replace(c, '_');
+        return $"{stem}.glb";
+    }
+
+    public async Task ExportGlbAsync(string path)
+    {
+        if (Meshes is not { Count: > 0 } meshes) return;
+        try
+        {
+            await Task.Run(() => GltfExport.WriteGlb(meshes, path));
+            _status($"Peds: exported to {path}");
+        }
+        catch (Exception ex)
+        {
+            _status($"Peds export failed: {ex.Message}");
         }
     }
 

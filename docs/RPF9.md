@@ -1,18 +1,17 @@
-# RPF9 format notes (GTA VI)
+# RPF9 format notes
 
-Format notes for RPF9 archives, derived from the archive files alone. The table of contents
+Format notes for RPF9 archives, derived from format structure inspection alone. The table of contents
 (TOC) is encrypted and RageForge does not decrypt it; resources are located by scanning the data
 area that follows the TOC (see [Carving](#carving)).
 
-Each statement below is marked as **observed** (seen on every archive examined, 12 archives of
-one game version) or **hypothesis** (consistent with the observations, not proven). Parsing of
+Each statement below is marked as **observed** (seen across examined archives) or **hypothesis** (consistent with the observations, not proven). Parsing of
 the header is covered by synthetic tests in `tests/RageForge.Core.Tests/Rpf9HeaderTests.cs`; no
-test uses bytes taken from game files.
+test uses bytes taken from copyrighted game files.
 
 ## Archive magic
 
 Observed: the first four bytes are `39 46 50 52` ("9FPR"); the logical name is "RPF9".
-Lineage: RPF7 = GTA V, RPF8 = RDR2 / GTA V Enhanced, RPF9 = GTA VI.
+Lineage: successor to the RPF7 and RPF8 archive formats.
 
 ## 64-byte header
 

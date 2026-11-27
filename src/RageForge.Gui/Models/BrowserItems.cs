@@ -10,6 +10,7 @@ namespace RageForge.Gui.Models;
 
 public enum NodeKind
 {
+    FavoritesRoot,
     CategoriesRoot,
     Category,
     ArchivesRoot,
@@ -34,11 +35,13 @@ public sealed partial class TreeNode : ObservableObject
     [ObservableProperty] private int _count = -1;
     [ObservableProperty] private bool _isExpanded;
     [ObservableProperty] private bool _isSelected;
+    [ObservableProperty] private string? _note;
 
     public ObservableCollection<TreeNode> Children { get; } = [];
 
     public string Glyph => Kind switch
     {
+        NodeKind.FavoritesRoot => "",
         NodeKind.CategoriesRoot => "",
         NodeKind.ArchivesRoot => "",
         NodeKind.TexturesRoot => "",
@@ -47,9 +50,18 @@ public sealed partial class TreeNode : ObservableObject
         _ => "",
     };
 
-    public string Label => Count >= 0 ? $"{Name}  ({Count:N0})" : Name;
+    public string Label
+    {
+        get
+        {
+            var countPart = Count >= 0 ? $"  ({Count:N0})" : string.Empty;
+            var notePart = string.IsNullOrWhiteSpace(Note) ? string.Empty : $"  — {Note}";
+            return $"{Name}{countPart}{notePart}";
+        }
+    }
 
     partial void OnCountChanged(int value) => OnPropertyChanged(nameof(Label));
+    partial void OnNoteChanged(string? value) => OnPropertyChanged(nameof(Label));
 
     public string Path => Parent is null ? Name : $"{Parent.Path}\\{Name}";
 }
@@ -66,6 +78,32 @@ public sealed class RowItem
     public IndexEntry? Entry { get; init; }
     public TtpfStore? Store { get; init; }
     public TtpfTexture? Texture { get; init; }
+    public string? FavoriteKey { get; init; }
+    public bool IsFavorite { get; init; }
+    public string? FavoriteLabel { get; init; }
+
+    public string DisplayName => IsFolder
+        ? (FavoriteLabel is { Length: > 0 } note ? $"{Name}  — {note}" : Name)
+        : (FavoriteLabel is { Length: > 0 } lbl && !lbl.Equals(Name, StringComparison.Ordinal)
+            ? $"{lbl}  [{Name}]"
+            : Name);
+
+    public RowItem WithFavorite(FavoriteEntry? fav) => fav is null ? this : new()
+    {
+        Name = Name,
+        Type = Type,
+        Size = Size,
+        Location = Location,
+        Offset = Offset,
+        Glyph = Glyph,
+        Folder = Folder,
+        Entry = Entry,
+        Store = Store,
+        Texture = Texture,
+        FavoriteKey = FavoriteKey,
+        IsFavorite = true,
+        FavoriteLabel = fav.Label,
+    };
 
     public bool IsFolder => Folder is not null;
 
@@ -93,6 +131,8 @@ public sealed class RowItem
         Size = 0,
         Glyph = n.Glyph,
         Folder = n,
+        FavoriteKey = n.Path,
+        FavoriteLabel = n.Note,
     };
 
     public static RowItem ForEntry(IndexEntry e) => new()
@@ -104,9 +144,10 @@ public sealed class RowItem
         Offset = $"0x{e.Offset:x}",
         Glyph = GlyphOf(e),
         Entry = e,
+        FavoriteKey = FavoritesStore.KeyOf(e),
     };
 
-    public static RowItem ForTexture(TtpfStore store, TtpfTexture t) => new()
+    public static RowItem ForTexture(TtpfStore store, TtpfTexture t, string gameRoot = "") => new()
     {
         Name = t.HashHex,
         Type = $"Texture {t.FormatName} {t.Width}x{t.Height}",
@@ -116,6 +157,7 @@ public sealed class RowItem
         Glyph = "",
         Store = store,
         Texture = t,
+        FavoriteKey = FavoritesStore.KeyOf(store, t, gameRoot),
     };
 
     public static string TypeOf(IndexEntry e) => e.Kind switch

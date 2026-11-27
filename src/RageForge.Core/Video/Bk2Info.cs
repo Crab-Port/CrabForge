@@ -21,5 +21,22 @@ public readonly record struct Bk2Info(uint Width, uint Height, uint Frames, uint
         return valid ? new Bk2Info(w, h, frames, fn, fd, total) : null;
     }
 
+    public static uint[] ReadAudioTrackIds(ReadOnlySpan<byte> b)
+    {
+        if (b.Length < 48 || b[0] != (byte)'K' || b[1] != (byte)'B' || b[2] != (byte)'2' || b[3] is < (byte)'a' or > (byte)'z')
+            return [];
+        uint count = U(b, 40);
+        if (count is 0 or > 32)
+            return [];
+        int tableBase = b[3] >= (byte)'g' ? 48 : 44;
+        if (tableBase + (int)count * 12 > b.Length)
+            return [];
+        var ids = new uint[count];
+        int idStart = tableBase + (int)count * 8;
+        for (int i = 0; i < (int)count; i++)
+            ids[i] = U(b, idStart + i * 4);
+        return ids;
+    }
+
     private static uint U(ReadOnlySpan<byte> b, int o) => BinaryPrimitives.ReadUInt32LittleEndian(b[o..]);
 }

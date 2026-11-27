@@ -29,7 +29,7 @@ jobs:
       - name: Package
         shell: pwsh
         run: |
-          foreach ($d in 'publish/gui', 'publish/cli') { Copy-Item LICENSE, COPYING, THIRD_PARTY_NOTICES.md $d; Copy-Item licenses $d -Recurse }
+          foreach ($d in 'publish/gui', 'publish/cli') { Copy-Item README.md, LICENSE, COPYING, THIRD_PARTY_NOTICES.md $d; Copy-Item licenses $d -Recurse }
           Compress-Archive -Path publish/gui/* -DestinationPath RageForge-gui-win-x64.zip
           Compress-Archive -Path publish/cli/* -DestinationPath RageForge-cli-win-x64.zip
 

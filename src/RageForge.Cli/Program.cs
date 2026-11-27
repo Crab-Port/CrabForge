@@ -85,6 +85,82 @@ if (args is ["shaders", var sArchive, ..])
     return 0;
 }
 
+if (args is ["ttpf", "dump-all", var root, var allOut])
+{
+    if (!Directory.Exists(root))
+    {
+        Console.Error.WriteLine($"Folder not found: {root}");
+        return 1;
+    }
+
+    Directory.CreateDirectory(allOut);
+    int ok = 0, failed = 0, stores = 0;
+    foreach (var file in RageForge.Core.Index.GameIndexer.FindFiles(root, "*.ttpf")
+                 .OrderBy(f => f, StringComparer.OrdinalIgnoreCase))
+    {
+        TtpfStore store;
+        try { store = TtpfStore.Open(file); }
+        catch { continue; }
+
+        stores++;
+        var rel = Path.GetRelativePath(root, file);
+        var relNoExt = rel.EndsWith(".ttpf", StringComparison.OrdinalIgnoreCase) ? rel[..^5] : rel;
+        var dir = Path.Combine(allOut, relNoExt);
+        Directory.CreateDirectory(dir);
+
+        foreach (var t in store.Textures)
+        {
+            var png = Path.Combine(dir, t.HashHex + ".png");
+            if (File.Exists(png)) { ok++; continue; }
+            try
+            {
+                var dec = TtpfDecoder.Decode(store, t);
+                Png.Write(png, dec.Rgba, dec.Width, dec.Height);
+                ok++;
+            }
+            catch { failed++; }
+        }
+        Console.WriteLine($"{rel}  ({ok} ok, {failed} failed)");
+    }
+    Console.WriteLine($"Done: {ok} textures from {stores} stores ({failed} failed) -> {allOut}");
+    return 0;
+}
+
+if (args is ["ttpf", "dump", var dumpStore, var outDir, ..])
+{
+    if (!File.Exists(dumpStore))
+    {
+        Console.Error.WriteLine($"File not found: {dumpStore}");
+        return 1;
+    }
+
+    Directory.CreateDirectory(outDir);
+    var store = TtpfStore.Open(dumpStore);
+    int ok = 0, failed = 0;
+    string? formatFilter = args.Length >= 5 ? args[4] : null;
+    foreach (var t in store.Textures)
+    {
+        if (formatFilter is not null && !t.FormatName.Contains(formatFilter, StringComparison.OrdinalIgnoreCase))
+            continue;
+        try
+        {
+            if (Environment.GetEnvironmentVariable("RAGEFORGE_RAW") is "1")
+                File.WriteAllBytes(Path.Combine(outDir, $"{t.HashHex}_{t.Width}x{t.Height}_m{t.Mips}_t{t.TileMode}.raw"), store.ReadTexture(t).Data);
+            var dec = TtpfDecoder.Decode(store, t);
+            Png.Write(Path.Combine(outDir, $"{t.HashHex}.png"), dec.Rgba, dec.Width, dec.Height);
+            ok++;
+        }
+        catch (Exception ex)
+        {
+            failed++;
+            if (formatFilter is not null)
+                Console.Error.WriteLine($"{t.HashHex} {t.FormatName} {t.Width}x{t.Height}: {ex.Message}");
+        }
+    }
+    Console.WriteLine($"Decoded {ok} textures, {failed} failed -> {outDir}");
+    return 0;
+}
+
 if (args is ["ttpf", "list", var storePath])
 {
     if (!File.Exists(storePath))

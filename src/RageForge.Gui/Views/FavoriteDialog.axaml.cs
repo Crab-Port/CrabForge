@@ -1,0 +1,38 @@
+/* RAGEFORGE - Favorite Dialog */
+
+using Avalonia.Controls;
+
+namespace RageForge.Gui.Views;
+
+public enum FavoriteDialogAction
+{
+    Cancel,
+    Save,
+    Remove,
+}
+
+public sealed record FavoriteDialogResult(FavoriteDialogAction Action, string Label);
+
+public partial class FavoriteDialog : Window
+{
+    public FavoriteDialog()
+    {
+        InitializeComponent();
+        SaveButton.Click += (_, _) => Close(new FavoriteDialogResult(FavoriteDialogAction.Save, NameBox.Text?.Trim() ?? string.Empty));
+        RemoveButton.Click += (_, _) => Close(new FavoriteDialogResult(FavoriteDialogAction.Remove, string.Empty));
+        CancelButton.Click += (_, _) => Close(new FavoriteDialogResult(FavoriteDialogAction.Cancel, string.Empty));
+        Opened += (_, _) =>
+        {
+            NameBox.Focus();
+            NameBox.SelectAll();
+        };
+    }
+
+    public FavoriteDialog(string currentLabel, string originalName, bool isExisting) : this()
+    {
+        Title = isExisting ? "Edit Favorite" : "Add to Favorites";
+        NameBox.Text = string.IsNullOrWhiteSpace(currentLabel) ? originalName : currentLabel;
+        OriginalText.Text = $"Original: {originalName}";
+        RemoveButton.IsVisible = isExisting;
+    }
+}

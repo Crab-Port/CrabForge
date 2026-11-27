@@ -15,11 +15,41 @@
         <Border DockPanel.Dock="Top" Background="{DynamicResource RfChrome}"
                 BorderBrush="{DynamicResource RfBorder}" BorderThickness="0,0,0,1" Padding="4,3">
             <DockPanel>
-                <StackPanel Orientation="Horizontal" Spacing="2">
+                <StackPanel DockPanel.Dock="Left" Orientation="Horizontal" Spacing="2">
+                    <Button Classes="tool" Name="ExportButton" ToolTip.Tip="Export (Ctrl+S)">
+                        <StackPanel Orientation="Horizontal" Spacing="6">
+                            <TextBlock Classes="icon" Text="&#xE74E;" />
+                            <TextBlock Text="Export..." VerticalAlignment="Center" />
+                        </StackPanel>
+                    </Button>
+                    <Button Classes="tool" Name="FavoriteButton" IsVisible="{Binding CanFavorite}" ToolTip.Tip="{Binding FavoriteTip}">
+                        <StackPanel Orientation="Horizontal" Spacing="6">
+                            <TextBlock Classes="icon" Text="{Binding FavoriteGlyph}" Foreground="#FFF59E0B" />
+                            <TextBlock Text="{Binding FavoriteLabel}" IsVisible="{Binding IsFavorite}" VerticalAlignment="Center" MaxWidth="180" TextTrimming="CharacterEllipsis" />
+                        </StackPanel>
+                    </Button>
+                    <Button Classes="tool" IsVisible="{Binding CanNavigate}" Command="{Binding PreviousItemCommand}" ToolTip.Tip="Previous file (Left / PageUp)">
+                        <TextBlock Classes="icon" Text="&#xE76B;" />
+                    </Button>
+                    <TextBlock IsVisible="{Binding CanNavigate}" Text="{Binding PositionText}" Foreground="{DynamicResource RfSubtle}"
+                               VerticalAlignment="Center" Margin="4,0" FontFamily="{StaticResource RfMono}" FontSize="11" />
+                    <Button Classes="tool" IsVisible="{Binding CanNavigate}" Command="{Binding NextItemCommand}" ToolTip.Tip="Next file (Right / PageDown)">
+                        <TextBlock Classes="icon" Text="&#xE76C;" />
+                    </Button>
+                </StackPanel>
+
+                <StackPanel Orientation="Horizontal" Spacing="2" Margin="8,0,0,0">
                     <Button Classes="tool" IsVisible="{Binding IsModel}" Name="ResetViewButton" ToolTip.Tip="Reset view (double-click)">
                         <StackPanel Orientation="Horizontal" Spacing="6">
                             <TextBlock Classes="icon" Text="&#xE8B3;" />
                             <TextBlock Text="Reset view" VerticalAlignment="Center" />
+                        </StackPanel>
+                    </Button>
+
+                    <Button Classes="tool" IsVisible="{Binding IsImage}" Command="{Binding ResetImageZoomCommand}" ToolTip.Tip="Reset zoom (double-click)">
+                        <StackPanel Orientation="Horizontal" Spacing="6">
+                            <TextBlock Classes="icon" Text="&#xE8B3;" />
+                            <TextBlock Text="{Binding ImageZoomText}" VerticalAlignment="Center" />
                         </StackPanel>
                     </Button>
 
@@ -35,6 +65,31 @@
                             <TextBlock Text="Stop" VerticalAlignment="Center" />
                         </StackPanel>
                     </Button>
+
+                    <Button Classes="tool" IsVisible="{Binding IsVideo}" Command="{Binding PlayVideoCommand}">
+                        <StackPanel Orientation="Horizontal" Spacing="6">
+                            <TextBlock Classes="icon" Text="&#xE768;" />
+                            <TextBlock Text="Play" VerticalAlignment="Center" />
+                        </StackPanel>
+                    </Button>
+                    <Button Classes="tool" IsVisible="{Binding IsVideo}" Command="{Binding StopVideoCommand}" IsEnabled="{Binding IsVideoPlaying}">
+                        <StackPanel Orientation="Horizontal" Spacing="6">
+                            <TextBlock Classes="icon" Text="&#xE71A;" />
+                            <TextBlock Text="Stop" VerticalAlignment="Center" />
+                        </StackPanel>
+                    </Button>
+                    <TextBlock IsVisible="{Binding IsVideo}" Text="{Binding VideoTimeText}" Foreground="{DynamicResource RfSubtle}"
+                               VerticalAlignment="Center" Margin="8,0,0,0" FontFamily="{StaticResource RfMono}" FontSize="11" />
+
+                    <Button Classes="tool" IsVisible="{Binding IsAudioOrVideo}" Command="{Binding ToggleMuteCommand}"
+                            ToolTip.Tip="Mute / Unmute (M)" Margin="8,0,0,0">
+                        <TextBlock Classes="icon" Text="{Binding VolumeGlyph}" />
+                    </Button>
+                    <Slider IsVisible="{Binding IsAudioOrVideo}" Minimum="0" Maximum="100" Value="{Binding VolumePercent}"
+                            Width="96" VerticalAlignment="Center" Margin="4,0" ToolTip.Tip="Volume" />
+                    <TextBlock IsVisible="{Binding IsAudioOrVideo}" Text="{Binding VolumeText}" Width="36"
+                               Foreground="{DynamicResource RfSubtle}" VerticalAlignment="Center"
+                               FontFamily="{StaticResource RfMono}" FontSize="11" />
 
                     <CheckBox IsVisible="{Binding IsShader}" IsChecked="{Binding ShowHlsl}" Content="Pseudo-HLSL" Margin="6,0" />
                 </StackPanel>
@@ -74,9 +129,19 @@
                     </ListBox.ItemTemplate>
                 </ListBox>
                 <GridSplitter Grid.Column="1" Width="1" IsVisible="{Binding HasDictionary}" Background="{DynamicResource RfBorder}" ResizeDirection="Columns" />
-                <ScrollViewer Grid.Column="2" HorizontalScrollBarVisibility="Auto" Background="{DynamicResource RfViewport}">
-                    <Image Source="{Binding Image}" Stretch="Uniform" StretchDirection="DownOnly" Margin="12" />
-                </ScrollViewer>
+                <Border Name="ImageHost" Grid.Column="2" Background="{DynamicResource RfViewport}" ClipToBounds="True">
+                    <Panel>
+                        <Image IsVisible="{Binding !IsImageZoomed}" Source="{Binding Image}" Stretch="Uniform" StretchDirection="DownOnly" Margin="12" IsHitTestVisible="False" />
+                        <ScrollViewer Name="ImageScroller" IsVisible="{Binding IsImageZoomed}"
+                                      HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Auto">
+                            <Image Name="ZoomedImage" Source="{Binding Image}" Stretch="Fill"
+                                   HorizontalAlignment="Center" VerticalAlignment="Center" />
+                        </ScrollViewer>
+                        <TextBlock Text="Wheel: zoom · Drag: pan · Double-click: fit" Foreground="#80FFFFFF"
+                                   FontSize="11" Margin="10,8" HorizontalAlignment="Left" VerticalAlignment="Bottom"
+                                   IsHitTestVisible="False" />
+                    </Panel>
+                </Border>
             </Grid>
 
             <ListBox IsVisible="{Binding IsAudio}" ItemsSource="{Binding Tracks}" SelectedItem="{Binding SelectedTrack}"
@@ -91,8 +156,29 @@
                 </ListBox.ItemTemplate>
             </ListBox>
 
-            <TextBox IsVisible="{Binding IsVideo}" Text="{Binding Text}" IsReadOnly="True" AcceptsReturn="True"
-                     FontFamily="{StaticResource RfMono}" BorderThickness="0" Padding="16,12" />
+            <Panel IsVisible="{Binding IsVideo}" Background="{DynamicResource RfViewport}">
+                <TextBox IsVisible="{Binding !HasVideoFrame}" Text="{Binding Text}" IsReadOnly="True" AcceptsReturn="True"
+                         FontFamily="{StaticResource RfMono}" BorderThickness="0" Padding="16,12" Background="{DynamicResource RfSurface}" />
+                <DockPanel IsVisible="{Binding HasVideoFrame}">
+                    <Border DockPanel.Dock="Bottom" Background="#CC000000" Padding="14,6">
+                        <Grid ColumnDefinitions="*,Auto">
+                            <Border Name="VideoTrackHit" Grid.Column="0" Background="Transparent" Padding="0,8" Cursor="Hand"
+                                    ToolTip.Tip="Click or drag to seek">
+                                <Panel Height="12" ClipToBounds="False">
+                                    <Border Height="4" CornerRadius="2" Background="#4DFFFFFF" VerticalAlignment="Center" />
+                                    <Border Name="VideoTrackFill" Height="4" CornerRadius="2" Background="#FF3B82F6"
+                                            HorizontalAlignment="Left" VerticalAlignment="Center" Width="0" />
+                                    <Border Name="VideoTrackThumb" Width="12" Height="12" CornerRadius="6" Background="#FFFFFFFF"
+                                            HorizontalAlignment="Left" VerticalAlignment="Center" Margin="-6,0,0,0" IsHitTestVisible="False" />
+                                </Panel>
+                            </Border>
+                            <TextBlock Grid.Column="1" Text="{Binding VideoTimeText}" Foreground="#E0FFFFFF"
+                                       FontFamily="{StaticResource RfMono}" FontSize="11" Margin="14,0,0,0" VerticalAlignment="Center" />
+                        </Grid>
+                    </Border>
+                    <Image Source="{Binding VideoFrame}" Stretch="Uniform" />
+                </DockPanel>
+            </Panel>
 
             <TextBox IsVisible="{Binding IsText}" Text="{Binding Text}" IsReadOnly="True" AcceptsReturn="True"
                      FontFamily="{StaticResource RfMono}" BorderThickness="0" Padding="10,8" TextWrapping="NoWrap"

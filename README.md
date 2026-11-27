@@ -1,82 +1,47 @@
 # RageForge
 
-Independent open-source research and visualization toolkit for Grand Theft Auto VI's RAGE engine files
-(`RPF9` archives and `TTPF` texture stores). GUI + CLI, Windows x64.
+Independent open-source research, visualization, and extraction toolkit for next-generation RAGE engine archives (`RPF9` archives and `TTPF` texture stores). GUI + CLI, Windows x64.
 
-Designed for local inspection of lawfully accessible files. RageForge does not export, extract or save game resources: everything is decoded in memory for display.
+> **Disclaimer:** This repository contains **source code only**. It contains **no copyrighted game files, game assets, encryption keys, or proprietary third-party binaries**. All tests use synthetic data. Users are solely responsible for ensuring they only inspect lawfully accessible local files.
 
-[![Discord](https://img.shields.io/badge/Discord-join-5865F2?logo=discord&logoColor=white)](https://discord.gg/4MGdMd2Jh9)
+## Credits & Lineage
+
+This edition combines the latest upstream viewer/assembler improvements with restored export capabilities and new quality-of-life features:
+
+- **[nullbrik/RageForge](https://github.com/nullbrik/RageForge) (`v0.7.271126`)** — Upstream base: RPF9 carving & TTPF decoding core, 3D World streaming viewer, 3D Peds character/animal assembler, Xbox BCPack BC1 support, RDNA2 shader disassembler, unit test suite, and safe browser-only update check.
+- **[zsy-miao/RageForge](https://github.com/zsy-miao/RageForge) (`v0.4.1`)** — Restored export & extraction layer: `Png` writer, `GltfExport` (`.glb`), `SceneExport`, `AwcDecoder.WriteWav`, GUI raw/batch texture export, and CLI export commands (`export`, `export-all`, `export-area`, `ttpf dump`, `ttpf dump-all`).
+
+### Added in this Fork
+
+- **In-App Bink 2 Video Player:** Play `.bk2` videos directly inside the viewer window with synchronized audio, Play/Stop (`Space`), time display, and a 1:1 clickable/draggable timeline scrub bar (uses locally installed `radvideo64.exe` from RAD Video Tools).
+- **Video Export to `.mp4` / `.mov`:** Export `.bk2` videos directly to H.264/AAC `.mp4` or `.mov` (when `radvideo64.exe` and `ffmpeg.exe` are available locally), or raw `.bk2`.
+- **Live Volume Slider & Mute:** Real-time volume control (`0–100%`) and Mute (`M`) in the viewer toolbar for both audio and video playback, persisted locally.
+- **Viewer Arrow-Key Navigation:** Browse through files in the current folder/archive directly inside the viewer using `<` / `>` buttons or `Left`/`Right`/`PageUp`/`PageDown` (and `Up`/`Down` for models, videos, and single images).
+- **Image Scroll-Wheel Zoom:** Smooth zoom (`10%–1600%`), left-drag panning, and double-click / `Fit` reset for textures and images.
+- **Peds `.glb` Export:** Export assembled 3D characters and animals directly from the **Peds** tab.
+- **Favorites & Archive Notes:**
+  - Dedicated **Favorites** tab (`Ctrl+4`) and **Favorites** root node in the Explorer tree.
+  - Star (`Ctrl+D` / `F2`) and assign custom names to any resource or texture from the Explorer or Viewer.
+  - Add custom notes to archives and folders in the Explorer tree (double-click, `F2`, or right-click).
 
 ## Features
 
-- **Explorer**: browse indexed resources by category (vehicles, weapons, characters,
-  props, world, audio, video...) or by archive, with search and sortable columns.
-- **World**: fly over the map in 3D. Map blocks stream around the camera with the
-  game's own LOD hierarchy (HD, LOD, SLOD1-3) up to 6 km, plus sky, time of day,
-  fog and sea. Interiors open as full 3D scenes.
-- **Peds**: cutscene and story characters, world peds and animals assembled from
-  their modular pieces (head, eyes, clothing, base hands and feet) and shown in 3D,
-  with the face texture of each head.
-- **3D viewer** (GPU): textured models, orbit / pan / zoom.
-- **Textures** (`.ttpf`) decoded to images: AMD Gfx10/RDNA2 detiling + BC1–BC7, Xbox BCPack
-  BC1 streams, and mip counts recovered from the store layout.
-- **Audio** (AWC / Opus): play audio.
-- **Video** (Bink 2): header information (resolution, frames, frame rate, duration). Videos are not played.
-- **Shaders**: RDNA2 pipeline cache parsed and disassembled (GFX10.3 ISA, pseudo-HLSL).
-- **Text / XML / hex** viewers.
+- **Explorer (`Ctrl+1`):** Browse indexed resources by category, archive, texture store, or favorites, with search and sortable columns.
+- **World (`Ctrl+2`):** Fly over the map in 3D with native LOD hierarchy streaming (HD, LOD, SLOD1-3) up to 6 km, sky, time of day, fog, and water.
+- **Peds (`Ctrl+3`):** Assemble modular characters and animals in 3D with face textures and export as `.glb`.
+- **Favorites (`Ctrl+4`):** Search, filter by type, rename, open, and organize starred assets.
+- **3D Viewer (GPU):** Textured models, orbit / pan / zoom, export to `.glb`.
+- **Textures (`.ttpf`):** AMD Gfx10/RDNA2 detiling + BC1–BC7 + Xbox BCPack BC1, export to `.png`.
+- **Audio (`AWC` / Opus):** Play audio with live volume control and export to `.wav`.
+- **Video (`Bink 2`):** Header inspection, in-app playback (requires `radvideo64.exe` from RAD Video Tools), and export to `.mp4`, `.mov` (requires `radvideo64.exe` + `ffmpeg.exe`), or raw `.bk2`.
+- **Shaders:** RDNA2 pipeline cache disassembly (GFX10.3 ISA and pseudo-HLSL).
 
-## Download
+## Optional External Tools (Not Bundled)
 
-Grab the latest build from [Releases](../../releases):
+To comply with third-party licenses, no proprietary binaries are included in this repository or its releases:
 
-- `RageForge-gui-win-x64.zip` — the desktop app
-- `RageForge-cli-win-x64.zip` — the command line tool
-
-Windows x64, self-contained, nothing to install.
-
-## Usage
-
-### First launch
-
-1. **File › Open game folder** (`Ctrl+O`) and pick the folder that contains the
-   game's `.rpf` archives.
-2. **Index › Build / update index**. This scans every archive once (a few
-   minutes) and is cached, so later launches only need **Index › Load index**.
-
-### Explorer (`Ctrl+1`)
-
-- The tree on the left lists **Categories** (vehicles, weapons, props, audio,
-  video...), **Archives** and texture stores. Click a node to list its files.
-- Type in the filter box to narrow the current folder; press `Enter` or
-  **Search all** to search every archive by name.
-- Double-click a file (or `Enter`) to open it in a viewer window:
-  - **models**: left drag rotates, right drag pans, wheel zooms, double-click resets;
-  - **textures**: shown as images;
-  - **audio**: pick a track and **Play**;
-  - **video**: header information only (resolution, frames, frame rate, duration);
-  - **shaders**: disassembly, tick **Pseudo-HLSL** for a readable version.
-- Right-click files for **Open in World**, **Copy name / path** and **Properties**.
-
-### World (`Ctrl+2`)
-
-- **Load world** streams the whole map: detail loads as you get closer.
-- To open one place, search it (house, gas, `tw2_20`...), choose **Interiors** or
-  **Map** in the filter, select it and press **Load selected**.
-- Camera: left drag to look, right drag to pan, wheel to zoom, `WASD` / `ZQSD` to
-  move, `E` / `Space` up, `C` down, `Shift` faster, `Ctrl` slower.
-- **View › Time of day** and **View › Show water** change the atmosphere.
-
-### Peds (`Ctrl+3`)
-
-- The list shows every character the index knows: cutscene and story characters,
-  players, world peds and animals. Search by name, or filter **People** / **Animals**.
-- Select one to assemble it: the head, eyes, clothing and the base hands and feet
-  of its body type are loaded and put together in their shared bind pose.
-- Faces use the head's own face texture when the game links one, otherwise one
-  borrowed from a head of the same body type and ethnicity. Clothing is shown in
-  grey with its fabric detail: its colours come from the game's runtime materials.
-  Hair and beards are not shown (they are not stored as meshes).
-- Camera: left drag rotates, right drag pans, wheel zooms, double-click resets.
+- **RAD Video Tools (`radvideo64.exe`):** Required for in-app `.bk2` video playback and `.mp4`/`.mov` video conversion. Download officially from [radgametools.com](https://www.radgametools.com/bnkdown.htm) and either install RAD Video Tools or place `radvideo64.exe` in the same folder as `RageForge.Gui.exe`.
+- **FFmpeg (`ffmpeg.exe`):** Required only for `.mp4` / `.mov` video encoding (must be in `PATH` or in the same folder as `RageForge.Gui.exe`). Raw `.bk2` export works without external tools.
 
 ## CLI
 
@@ -88,64 +53,37 @@ rageforge list <gameRoot> [category] [n]          List indexed files of a catego
 rageforge search <gameRoot> <text> [n]            Search every archive by name
 rageforge show <gameRoot> <name>                  Describe a model, textures, audio, video, place or text
 rageforge peds <gameRoot> [filter]                Characters and animals with their pieces
+rageforge export <gameRoot> <name> <out>          Export .glb, .png, .wav, .bk2, text, or raw
+rageforge export-all <gameRoot> <category> <out>  Export every file of a category
+rageforge export-area <gameRoot> <block> <radius> <out>  Export a map area as one .glb
 rageforge info <archive.rpf>                      Show an RPF9 header
 rageforge ttpf list <store.ttpf>                  List textures in a store
+rageforge ttpf dump <store.ttpf> <out> [format]   Decode every texture to PNG
+rageforge ttpf dump-all <gameRoot> <out>          Decode every store of the game
 rageforge shaders <shaders.rpf> [n] [--hlsl]      Shader cache summary or one shader's disassembly
 rageforge materials <gameRoot> <model>            Shader parameters and textures of a model
 ```
 
-Run `rageforge` without arguments for the full list.
+## Local Files & Privacy
 
-## Files, network and processes
+RageForge opens archives read-only and never modifies original files. It stores only local user data under `%LOCALAPPDATA%\RageForge\`:
 
-RageForge opens game archives read-only and never writes to them. It writes only the following,
-none of which contains game resources:
+- `index\` — cached scan metadata
+- `favorites.json` / `notes.json` — user-created favorites and archive/folder notes
+- `lastfolder.txt`, `theme.txt`, `volume.txt` — UI preferences
+- `crash.log` — local error log
 
-| What | Where | Content | Kept |
-|---|---|---|---|
-| Index cache | `%LOCALAPPDATA%\RageForge\index\` | per archive: offsets, sizes, kinds, categories, names found in resource data or generated, bounds, LOD links | until deleted |
-| Settings | `%LOCALAPPDATA%\RageForge\lastfolder.txt`, `theme.txt` | last game folder, theme | until deleted |
-| Crash log (GUI) | `%LOCALAPPDATA%\RageForge\crash.log` | exception messages and stack traces, OS and app version; may contain file paths | until deleted |
-| Benchmark log (GUI, opt-in) | the file named by the `RAGEFORGE_BENCH` environment variable | GPU name, frame times, draw and memory statistics | until deleted; only when the variable is set |
-
-At startup the GUI also deletes temporary files left by RageForge 0.6 and earlier
-(`%TEMP%\RageForge\*.bk2` and `%TEMP%\RageForge-update\`).
-
-**Network.** At startup the GUI sends one HTTPS request to
-`https://api.github.com/repos/nullbrik/RageForge/releases/latest` (User-Agent `RageForge-Updater`)
-to see whether a newer version exists. No game data, file names or user data are sent. When an
-update exists, a button opens the release page in your browser; RageForge does not download or
-install anything itself. The CLI makes no network requests.
-
-**Processes.** The GUI starts no other program, except your default browser when you click the
-update button.
-
-## Build from source
+## Build from Source
 
 Requires the .NET 10 SDK.
 
 ```
 dotnet build RageForge.slnx -c Release
+dotnet test -c Release
 ```
-
-## Community
-
-Questions, bug reports and findings: join the [Discord](https://discord.gg/4MGdMd2Jh9).
-
-## Project scope
-
-RageForge is independent and is not affiliated with or endorsed by Rockstar Games or Take-Two Interactive. It does not provide game files or encryption keys, decrypt archives, or modify original game files. Use only lawfully accessible data.
-
-See [LEGAL.md](LEGAL.md) for the project scope and legal framework, [CONTRIBUTING.md](CONTRIBUTING.md) for contribution rules, and [SECURITY.md](SECURITY.md) for security reporting.
 
 ## License
 
-RageForge is licensed under the [GNU Lesser General Public License v3.0](LICENSE)
-(LGPL-3.0-only). The LGPL supplements the [GNU GPL v3.0](COPYING), included as required.
-The BCPack rANS model tables come from Microsoft's MIT-licensed
-[silicon-rans](https://github.com/microsoft/silicon-rans); see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+RageForge is licensed under the [GNU Lesser General Public License v3.0](LICENSE) (`LGPL-3.0-only`). The LGPL supplements the [GNU GPL v3.0](COPYING), included as required. Third-party notices are listed in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
 
-## Status
-
-The RPF9 table of contents (TOC) is encrypted. RageForge identifies accessible, non-encrypted resources through file carving and builds an independent index without decrypting or reconstructing the TOC. Paths and names from the encrypted TOC are unavailable; displayed names come from resource metadata or are generated. TTPF texture decoding is supported. See
-[docs/RPF9.md](docs/RPF9.md) for the format notes.
+This project is independent and is not affiliated with or endorsed by Rockstar Games, Take-Two Interactive, or Epic Games.

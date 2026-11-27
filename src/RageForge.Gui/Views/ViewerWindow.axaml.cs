@@ -5,6 +5,7 @@ using System.Threading.Tasks;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
+using Avalonia.Interactivity;
 using Avalonia.Platform.Storage;
 using RageForge.Gui.ViewModels;
 
@@ -13,10 +14,14 @@ namespace RageForge.Gui.Views;
 public partial class ViewerWindow : Window
 {
     private Point? _lastDrag;
+    private Point? _lastImageDrag;
+    private bool _isScrubbingVideo;
 
     public ViewerWindow()
     {
         InitializeComponent();
+        ExportButton.Click += async (_, _) => await ExportAsync();
+        FavoriteButton.Click += async (_, _) => await EditFavoriteAsync();
         ResetViewButton.Click += (_, _) =>
         {
             Gpu.ResetView();
@@ -29,6 +34,10 @@ public partial class ViewerWindow : Window
             if (Vm is not { } vm) return;
             vm.PropertyChanged += async (_, e) =>
             {
+                if (e.PropertyName is nameof(PreviewViewModel.Image) or nameof(PreviewViewModel.ImageZoom))
+                    UpdateZoomedImageSize();
+                if (e.PropertyName is nameof(PreviewViewModel.VideoPosition) or nameof(PreviewViewModel.VideoDuration) && !_isScrubbingVideo)
+                    UpdateVideoTimelineVisual();
                 if (e.PropertyName != nameof(PreviewViewModel.IsModel) || !vm.IsModel) return;
                 await Task.Delay(2000);
                 if (!Gpu.IsReady)
@@ -36,6 +45,61 @@ public partial class ViewerWindow : Window
             };
         };
         TrackList.DoubleTapped += (_, _) => Vm?.PlayAudioCommand.Execute(null);
+
+        ImageHost.AddHandler(PointerWheelChangedEvent, OnImageWheel, RoutingStrategies.Tunnel);
+        ImageHost.PointerPressed += (_, e) =>
+        {
+            if (Vm is not { IsImageZoomed: true } || !e.GetCurrentPoint(ImageHost).Properties.IsLeftButtonPressed) return;
+            _lastImageDrag = e.GetPosition(ImageHost);
+            e.Pointer.Capture(ImageHost);
+        };
+        ImageHost.PointerReleased += (_, e) =>
+        {
+            _lastImageDrag = null;
+            if (e.Pointer.Captured == ImageHost)
+                e.Pointer.Capture(null);
+        };
+        ImageHost.PointerMoved += (_, e) =>
+        {
+            if (_lastImageDrag is not { } last || Vm is not { IsImageZoomed: true }) return;
+            var p = e.GetPosition(ImageHost);
+            var delta = p - last;
+            ImageScroller.Offset = new Vector(
+                Math.Max(0, ImageScroller.Offset.X - delta.X),
+                Math.Max(0, ImageScroller.Offset.Y - delta.Y));
+            _lastImageDrag = p;
+        };
+        ImageHost.DoubleTapped += (_, _) => Vm?.ResetImageZoom();
+        VideoTrackHit.SizeChanged += (_, _) => UpdateVideoTimelineVisual();
+        VideoTrackHit.PointerPressed += (_, e) =>
+        {
+            if (Vm is not { IsVideo: true } vm || !e.GetCurrentPoint(VideoTrackHit).Properties.IsLeftButtonPressed) return;
+            _isScrubbingVideo = true;
+            vm.StopVideo();
+            e.Pointer.Capture(VideoTrackHit);
+            ScrubToPointer(e);
+            e.Handled = true;
+        };
+        VideoTrackHit.PointerMoved += (_, e) =>
+        {
+            if (!_isScrubbingVideo || Vm is not { IsVideo: true }) return;
+            ScrubToPointer(e);
+            e.Handled = true;
+        };
+        VideoTrackHit.PointerReleased += async (_, e) =>
+        {
+            if (!_isScrubbingVideo) return;
+            _isScrubbingVideo = false;
+            if (e.Pointer.Captured == VideoTrackHit)
+                e.Pointer.Capture(null);
+            if (Vm is { IsVideo: true } vm && VideoTrackHit.Bounds.Width > 1)
+            {
+                double ratio = Math.Clamp(e.GetPosition(VideoTrackHit).X / VideoTrackHit.Bounds.Width, 0, 1);
+                UpdateVideoTimelineByRatio(ratio);
+                await vm.SeekVideoAsync(ratio * vm.VideoDuration);
+            }
+            e.Handled = true;
+        };
 
         Viewport.PointerPressed += (_, e) =>
         {
@@ -59,13 +123,133 @@ public partial class ViewerWindow : Window
         Viewport.SizeChanged += (_, e) =>
             Vm?.SetViewport((int)(e.NewSize.Width * RenderScaling), (int)(e.NewSize.Height * RenderScaling));
 
-        KeyDown += (_, e) =>
-        {
-            if (e.Key == Key.Escape)
-                Close();
-        };
+        AddHandler(KeyDownEvent, OnWindowKeyDown, RoutingStrategies.Tunnel);
         Closed += (_, _) => Vm?.Dispose();
     }
 
     private PreviewViewModel? Vm => DataContext as PreviewViewModel;
+
+    private async void OnWindowKeyDown(object? sender, KeyEventArgs e)
+    {
+        if (e.Key == Key.Escape)
+        {
+            Close();
+            return;
+        }
+        if (e.Key == Key.S && e.KeyModifiers.HasFlag(KeyModifiers.Control))
+        {
+            e.Handled = true;
+            await ExportAsync();
+            return;
+        }
+        if (e.Key == Key.D && e.KeyModifiers.HasFlag(KeyModifiers.Control) && Vm is { CanFavorite: true })
+        {
+            e.Handled = true;
+            await EditFavoriteAsync();
+            return;
+        }
+        if (Vm is not { } vm || e.Source is TextBox) return;
+
+        switch (e.Key)
+        {
+            case Key.M when vm.IsAudioOrVideo:
+                vm.ToggleMute();
+                e.Handled = true;
+                break;
+            case Key.Space when vm.IsVideo:
+                vm.PlayVideoCommand.Execute(null);
+                e.Handled = true;
+                break;
+            case Key.Left or Key.PageUp:
+                vm.NavigateBy(-1);
+                e.Handled = true;
+                break;
+            case Key.Right or Key.PageDown:
+                vm.NavigateBy(1);
+                e.Handled = true;
+                break;
+            case Key.Up or Key.Down when vm.IsModel || vm.IsVideo || (vm.IsImage && !vm.HasDictionary):
+                vm.NavigateBy(e.Key == Key.Up ? -1 : 1);
+                e.Handled = true;
+                break;
+        }
+    }
+
+    private void OnImageWheel(object? sender, PointerWheelEventArgs e)
+    {
+        if (Vm is not { IsImage: true, Image: { } bmp } vm || e.Delta.Y == 0) return;
+        double fitW = Math.Max(1, ImageHost.Bounds.Width - 24) / bmp.PixelSize.Width;
+        double fitH = Math.Max(1, ImageHost.Bounds.Height - 24) / bmp.PixelSize.Height;
+        double current = vm.ImageZoom ?? Math.Clamp(Math.Min(1.0, Math.Min(fitW, fitH)), 0.05, 1.0);
+        double next = Math.Clamp(current * (e.Delta.Y > 0 ? 1.2 : 1.0 / 1.2), 0.1, 16.0);
+        vm.ImageZoom = next;
+        UpdateZoomedImageSize();
+        e.Handled = true;
+    }
+
+    private void UpdateZoomedImageSize()
+    {
+        if (Vm is not { Image: { } bmp, ImageZoom: { } zoom }) return;
+        ZoomedImage.Width = Math.Max(1, bmp.PixelSize.Width * zoom);
+        ZoomedImage.Height = Math.Max(1, bmp.PixelSize.Height * zoom);
+    }
+
+    private void ScrubToPointer(PointerEventArgs e)
+    {
+        if (Vm is not { IsVideo: true } vm || VideoTrackHit.Bounds.Width <= 1) return;
+        double ratio = Math.Clamp(e.GetPosition(VideoTrackHit).X / VideoTrackHit.Bounds.Width, 0, 1);
+        UpdateVideoTimelineByRatio(ratio);
+        vm.PreviewScrubFrame(ratio * vm.VideoDuration);
+    }
+
+    private void UpdateVideoTimelineVisual()
+    {
+        if (Vm is not { VideoDuration: > 0 } vm) return;
+        double ratio = Math.Clamp(vm.VideoPosition / vm.VideoDuration, 0, 1);
+        UpdateVideoTimelineByRatio(ratio);
+    }
+
+    private void UpdateVideoTimelineByRatio(double ratio)
+    {
+        double w = Math.Max(0, VideoTrackHit.Bounds.Width);
+        double x = ratio * w;
+        VideoTrackFill.Width = x;
+        VideoTrackThumb.Margin = new Thickness(x - 6, 0, 0, 0);
+    }
+
+    private async Task EditFavoriteAsync()
+    {
+        if (Vm is not { CanFavorite: true } vm) return;
+        var dlg = new FavoriteDialog(vm.FavoriteLabel, vm.CurrentOriginalName, vm.IsFavorite);
+        var res = await dlg.ShowDialog<FavoriteDialogResult?>(this);
+        if (res is null) return;
+        if (res.Action == FavoriteDialogAction.Save)
+            vm.SetFavorite(res.Label);
+        else if (res.Action == FavoriteDialogAction.Remove)
+            vm.RemoveFavorite();
+    }
+
+    private async Task ExportAsync()
+    {
+        if (Vm is not { } vm) return;
+        var name = vm.SuggestedExportName();
+        var options = new FilePickerSaveOptions
+        {
+            Title = "Export",
+            SuggestedFileName = name,
+            DefaultExtension = Path.GetExtension(name).TrimStart('.'),
+        };
+        if (vm.IsVideo)
+        {
+            options.FileTypeChoices =
+            [
+                new FilePickerFileType("MP4 Video") { Patterns = ["*.mp4"] },
+                new FilePickerFileType("QuickTime Movie") { Patterns = ["*.mov"] },
+                new FilePickerFileType("Bink 2 Raw") { Patterns = ["*.bk2"] },
+            ];
+        }
+        var file = await StorageProvider.SaveFilePickerAsync(options);
+        if (file?.TryGetLocalPath() is { } path)
+            await vm.ExportAsync(path);
+    }
 }

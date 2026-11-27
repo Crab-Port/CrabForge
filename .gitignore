@@ -4,6 +4,8 @@ reference/
 # Build output
 bin/
 obj/
+publish/
+*.zip
 [Dd]ebug/
 [Rr]elease/
 artifacts/

@@ -1,6 +1,7 @@
 /* RAGEFORGE - Preview View Model */
 
 using System.Collections.ObjectModel;
+using System.Diagnostics;
 using System.IO;
 using System.Linq;
 using System.Text;
@@ -50,12 +51,22 @@ public sealed partial class PreviewViewModel : ViewModelBase, IDisposable
     private const int MaxTextBytes = 2 << 20;
     private const int HexBytes = 64 << 10;
 
-    private readonly RowItem _row;
+    private RowItem _row;
     private readonly string _gameRoot;
     private readonly Func<Task<TextureCatalog>> _catalog;
     private readonly AudioPlayer _player = new();
-    private readonly CancellationTokenSource _cts = new();
+    private readonly IReadOnlyList<RowItem> _siblings;
+    private int _siblingIndex;
+    private CancellationTokenSource _cts = new();
     private CancellationTokenSource? _shaderCts;
+    private CancellationTokenSource? _videoPlayCts;
+    private CancellationTokenSource? _videoDecodeCts;
+    private Process? _videoDecoderProc;
+    private string? _videoWorkDir;
+    private byte[]? _videoWavBytes;
+    private int _videoFrameDigits;
+    private double _videoFps = 30.0;
+    private int _videoTotalFrames;
 
     private byte[]? _data;
     private DecodedTexture? _texture;
@@ -66,19 +77,94 @@ public sealed partial class PreviewViewModel : ViewModelBase, IDisposable
     private int _viewW = 640, _viewH = 480;
     private bool _rendering, _renderPending;
 
-    private readonly Func<ModelLookup>? _modelEntries;
+    private static readonly string VolumePath =
+        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "RageForge", "volume.txt");
 
-    public PreviewViewModel(RowItem row, string gameRoot, Func<Task<TextureCatalog>> catalog, Func<ModelLookup>? modelEntries = null)
+    private readonly Func<ModelLookup>? _modelEntries;
+    private readonly FavoritesStore? _favorites;
+
+    public PreviewViewModel(
+        RowItem row,
+        string gameRoot,
+        Func<Task<TextureCatalog>> catalog,
+        Func<ModelLookup>? modelEntries = null,
+        IReadOnlyList<RowItem>? siblings = null,
+        int siblingIndex = -1,
+        FavoritesStore? favorites = null)
     {
         _row = row;
         _gameRoot = gameRoot;
         _catalog = catalog;
         _modelEntries = modelEntries;
+        _favorites = favorites;
+        _siblings = siblings is { Count: > 0 } ? siblings : [row];
+        _siblingIndex = siblingIndex >= 0 && siblingIndex < _siblings.Count ? siblingIndex : 0;
         Title = row.Name;
+        LoadSavedVolume();
+        UpdateFavoriteState();
+        if (_favorites is not null)
+            _favorites.Changed += OnFavoritesChanged;
         _player.Stopped += () => Avalonia.Threading.Dispatcher.UIThread.Post(() => IsPlaying = false);
     }
 
-    public string Title { get; }
+    [ObservableProperty] private string _title = string.Empty;
+    public bool CanFavorite => _favorites is not null && (_row.Entry is not null || (_row.Texture is not null && _row.Store is not null));
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(FavoriteGlyph), nameof(FavoriteTip))]
+    private bool _isFavorite;
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(FavoriteTip))]
+    private string _favoriteLabel = string.Empty;
+
+    public string FavoriteGlyph => IsFavorite ? "\uE735" : "\uE734";
+    public string FavoriteTip => IsFavorite
+        ? $"Favorite: {FavoriteLabel} (click or Ctrl+D to edit)"
+        : "Add to Favorites (Ctrl+D)";
+
+    public string CurrentOriginalName => _row.Name;
+
+    public void SetFavorite(string label)
+    {
+        if (_favorites is null) return;
+        var key = FavoritesStore.KeyOf(_row, _gameRoot);
+        if (string.IsNullOrEmpty(key)) return;
+        var finalLabel = string.IsNullOrWhiteSpace(label) ? _row.Name : label.Trim();
+        _favorites.Set(new FavoriteEntry(key, finalLabel, _row.Name, _row.Type, _row.Size, _row.Location));
+        Status = $"Saved favorite: {finalLabel}";
+    }
+
+    public void RemoveFavorite()
+    {
+        if (_favorites is null) return;
+        var key = FavoritesStore.KeyOf(_row, _gameRoot);
+        if (_favorites.Remove(key))
+            Status = "Removed from Favorites.";
+    }
+
+    private void OnFavoritesChanged() =>
+        Avalonia.Threading.Dispatcher.UIThread.Post(UpdateFavoriteState);
+
+    private void UpdateFavoriteState()
+    {
+        OnPropertyChanged(nameof(CanFavorite));
+        var key = FavoritesStore.KeyOf(_row, _gameRoot);
+        if (_favorites?.TryGet(key) is { } fav)
+        {
+            IsFavorite = true;
+            FavoriteLabel = fav.Label;
+            Title = fav.Label != _row.Name ? $"{fav.Label} [{_row.Name}]" : _row.Name;
+        }
+        else
+        {
+            IsFavorite = false;
+            FavoriteLabel = string.Empty;
+            Title = _row.Name;
+        }
+    }
+    public bool CanNavigate => _siblings.Count > 1;
+    public bool CanNavigatePrev => _siblingIndex > 0;
+    public bool CanNavigateNext => _siblingIndex >= 0 && _siblingIndex < _siblings.Count - 1;
+    public string PositionText => _siblings.Count > 1 ? $"{_siblingIndex + 1:N0} / {_siblings.Count:N0}" : string.Empty;
     public ObservableCollection<AudioTrack> Tracks { get; } = [];
     public ObservableCollection<DictTexture> DictTextures { get; } = [];
 
@@ -111,28 +197,113 @@ public sealed partial class PreviewViewModel : ViewModelBase, IDisposable
             return;
         }
         _texture = t;
+        ImageZoom = null;
         Image = BitmapFactory.FromRgba(t.Rgba, (int)t.Width, (int)t.Height);
         Info = $"{DictTextures.Count} textures    {value.Name}    {value.Width}x{value.Height}    {value.Format}";
     }
 
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(IsModel), nameof(IsImage), nameof(IsAudio), nameof(IsVideo), nameof(IsText), nameof(IsShader), nameof(IsLoading), nameof(IsGpuModel), nameof(IsSoftwareModel))]
+    [NotifyPropertyChangedFor(nameof(IsModel), nameof(IsImage), nameof(IsAudio), nameof(IsVideo), nameof(IsAudioOrVideo), nameof(IsText), nameof(IsShader), nameof(IsLoading), nameof(IsGpuModel), nameof(IsSoftwareModel))]
     private PreviewMode _mode;
 
     public bool IsModel => Mode == PreviewMode.Model;
     public bool IsImage => Mode == PreviewMode.Image;
     public bool IsAudio => Mode == PreviewMode.Audio;
     public bool IsVideo => Mode == PreviewMode.Video;
+    public bool IsAudioOrVideo => Mode is PreviewMode.Audio or PreviewMode.Video;
     public bool IsText => Mode == PreviewMode.Text;
     public bool IsShader => Mode == PreviewMode.Shader;
     public bool IsLoading => Mode == PreviewMode.None;
 
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(VolumeText), nameof(VolumeGlyph))]
+    private double _volumePercent = 80;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(VolumeText), nameof(VolumeGlyph))]
+    private bool _isMuted;
+
+    public string VolumeText => IsMuted ? "Mute" : $"{Math.Round(VolumePercent):0}%";
+    public string VolumeGlyph => IsMuted || VolumePercent < 0.5 ? "\uE74F" : "\uE767";
+
+    [RelayCommand]
+    public void ToggleMute() => IsMuted = !IsMuted;
+
+    private bool _loadingVolume;
+
+    partial void OnVolumePercentChanged(double value)
+    {
+        var clamped = Math.Clamp(value, 0, 100);
+        _player.Volume = (float)(clamped / 100.0);
+        if (!_loadingVolume && IsMuted && clamped > 0.5)
+            IsMuted = false;
+        SaveVolume();
+    }
+
+    partial void OnIsMutedChanged(bool value)
+    {
+        _player.IsMuted = value;
+        SaveVolume();
+    }
+
+    private void LoadSavedVolume()
+    {
+        _loadingVolume = true;
+        try
+        {
+            if (File.Exists(VolumePath))
+            {
+                var parts = File.ReadAllText(VolumePath).Trim().Split(':');
+                if (parts.Length >= 1 && double.TryParse(parts[0], System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var v))
+                    VolumePercent = Math.Clamp(v, 0, 100);
+                if (parts.Length >= 2 && bool.TryParse(parts[1], out var m))
+                    IsMuted = m;
+            }
+        }
+        catch { }
+        finally
+        {
+            _player.Volume = (float)(Math.Clamp(VolumePercent, 0, 100) / 100.0);
+            _player.IsMuted = IsMuted;
+            _loadingVolume = false;
+        }
+    }
+
+    private void SaveVolume()
+    {
+        if (_loadingVolume) return;
+        try
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(VolumePath)!);
+            File.WriteAllText(VolumePath, $"{VolumePercent.ToString("0.#", System.Globalization.CultureInfo.InvariantCulture)}:{IsMuted}");
+        }
+        catch { }
+    }
+
     [ObservableProperty] private string _info = "Loading...";
     [ObservableProperty] private string _status = string.Empty;
     [ObservableProperty] private Bitmap? _image;
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(IsImageZoomed), nameof(ImageZoomText))]
+    private double? _imageZoom;
+
+    public bool IsImageZoomed => ImageZoom is not null;
+    public string ImageZoomText => ImageZoom is { } z ? $"{Math.Round(z * 100):0}%" : "Fit";
+
+    [RelayCommand]
+    public void ResetImageZoom() => ImageZoom = null;
+
     [ObservableProperty] private string _text = string.Empty;
     [ObservableProperty] private AudioTrack? _selectedTrack;
     [ObservableProperty] private bool _isPlaying;
+    [ObservableProperty] private bool _isVideoPlaying;
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasVideoFrame))]
+    private Bitmap? _videoFrame;
+    public bool HasVideoFrame => VideoFrame is not null;
+    [ObservableProperty] private double _videoPosition;
+    [ObservableProperty] private double _videoDuration = 1.0;
+    [ObservableProperty] private string _videoTimeText = string.Empty;
     [ObservableProperty] private ObservableCollection<ShaderEntry> _shaders = [];
     [ObservableProperty] private ShaderEntry? _selectedShader;
     [ObservableProperty] private bool _showHlsl;
@@ -157,6 +328,13 @@ public sealed partial class PreviewViewModel : ViewModelBase, IDisposable
     private bool _disposed;
 
     partial void OnImageChanged(Bitmap? oldValue, Bitmap? newValue)
+    {
+        oldValue?.Dispose();
+        if (_disposed)
+            newValue?.Dispose();
+    }
+
+    partial void OnVideoFrameChanged(Bitmap? oldValue, Bitmap? newValue)
     {
         oldValue?.Dispose();
         if (_disposed)
@@ -213,6 +391,7 @@ public sealed partial class PreviewViewModel : ViewModelBase, IDisposable
         var decoded = await Task.Run(() => TtpfDecoder.Decode(store, t), ct);
         ct.ThrowIfCancellationRequested();
         _texture = decoded;
+        ImageZoom = null;
         Image = BitmapFactory.FromRgba(decoded.Rgba, (int)decoded.Width, (int)decoded.Height);
         Mode = PreviewMode.Image;
         Info = $"{t.Width} x {t.Height}  {t.FormatName}" + (decoded.Mip == 0 ? string.Empty : $"  (shown mip {decoded.Mip})");
@@ -302,8 +481,10 @@ public sealed partial class PreviewViewModel : ViewModelBase, IDisposable
 
             case ResourceKind.Video:
                 var v = Bk2Info.Parse(data, (ulong)data.Length);
+                var trackIds = Bk2Info.ReadAudioTrackIds(data);
                 Text = v is { } bk
                     ? $"Bink 2 video\n\nResolution   {bk.Width} x {bk.Height}\nFrames       {bk.Frames:N0}\nFrame rate   {bk.Fps:0.##} fps\nDuration     {bk.Seconds:F1} s\nSize         {RowItem.FormatSize((ulong)data.Length)}"
+                      + (trackIds.Length > 0 ? $"\nAudio tracks {trackIds.Length} (IDs: {string.Join(", ", trackIds)})" : string.Empty)
                     : "Bink 2 video (header not recognised)";
                 Mode = PreviewMode.Video;
                 Info = RowItem.FormatSize((ulong)data.Length);
@@ -323,6 +504,7 @@ public sealed partial class PreviewViewModel : ViewModelBase, IDisposable
                 break;
 
             case ResourceKind.Png:
+                ImageZoom = null;
                 using (var ms = new MemoryStream(data))
                     Image = new Bitmap(ms);
                 Mode = PreviewMode.Image;
@@ -446,6 +628,70 @@ public sealed partial class PreviewViewModel : ViewModelBase, IDisposable
             ShaderText = text;
     }
 
+    [RelayCommand(CanExecute = nameof(CanNavigatePrev))]
+    private void PreviousItem() => NavigateBy(-1);
+
+    [RelayCommand(CanExecute = nameof(CanNavigateNext))]
+    private void NextItem() => NavigateBy(1);
+
+    public void NavigateBy(int delta)
+    {
+        if (_disposed || _siblings.Count <= 1) return;
+        int next = _siblingIndex + delta;
+        if (next < 0 || next >= _siblings.Count) return;
+
+        _cts.Cancel();
+        _cts.Dispose();
+        _cts = new CancellationTokenSource();
+        _shaderCts?.Cancel();
+        _shaderCts?.Dispose();
+        _shaderCts = null;
+
+        _player.Stop();
+        IsPlaying = false;
+        CleanupVideoSession();
+
+        _data = null;
+        _texture = null;
+        _shaderCache = null;
+        _meshList = null;
+        _frame = null;
+        _yaw = 0.6f;
+        _pitch = 0.5f;
+        _zoom = 1f;
+        UseSoftware = false;
+
+        Meshes = null;
+        Scene = null;
+        Image = null;
+        ImageZoom = null;
+        Text = string.Empty;
+        ShaderText = string.Empty;
+        ShaderFilter = string.Empty;
+        Tracks.Clear();
+        SelectedTrack = null;
+        DictTextures.Clear();
+        SelectedDictTexture = null;
+        OnPropertyChanged(nameof(HasDictionary));
+        Shaders = [];
+        SelectedShader = null;
+        ShowHlsl = false;
+        Status = string.Empty;
+        Info = "Loading...";
+        Mode = PreviewMode.None;
+
+        _siblingIndex = next;
+        _row = _siblings[next];
+        UpdateFavoriteState();
+        OnPropertyChanged(nameof(CanNavigatePrev));
+        OnPropertyChanged(nameof(CanNavigateNext));
+        OnPropertyChanged(nameof(PositionText));
+        PreviousItemCommand.NotifyCanExecuteChanged();
+        NextItemCommand.NotifyCanExecuteChanged();
+
+        _ = LoadAsync();
+    }
+
     [RelayCommand]
     private void PlayAudio()
     {
@@ -466,6 +712,452 @@ public sealed partial class PreviewViewModel : ViewModelBase, IDisposable
     {
         _player.Stop();
         IsPlaying = false;
+    }
+
+    private static string? FindBinkPlayer()
+    {
+        string[] candidates =
+        [
+            Path.Combine(AppContext.BaseDirectory, "binkplay.exe"),
+            Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86), "RADVideo", "binkplay.exe"),
+            Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "RADVideo", "binkplay.exe"),
+        ];
+        return candidates.FirstOrDefault(File.Exists);
+    }
+
+    private static string? FindRadVideo()
+    {
+        string[] candidates =
+        [
+            Path.Combine(AppContext.BaseDirectory, "radvideo64.exe"),
+            Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86), "RADVideo", "radvideo64.exe"),
+            Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "RADVideo", "radvideo64.exe"),
+        ];
+        return candidates.FirstOrDefault(File.Exists);
+    }
+
+    private static string? FindFfmpeg()
+    {
+        var local = Path.Combine(AppContext.BaseDirectory, "ffmpeg.exe");
+        if (File.Exists(local)) return local;
+        var pathEnv = Environment.GetEnvironmentVariable("PATH") ?? string.Empty;
+        foreach (var dir in pathEnv.Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries))
+        {
+            var candidate = Path.Combine(dir.Trim('"'), "ffmpeg.exe");
+            if (File.Exists(candidate)) return candidate;
+        }
+        return null;
+    }
+
+    [RelayCommand]
+    private async Task PlayVideoAsync()
+    {
+        if (_data is null || _row.Entry is not { } e) return;
+        if (IsVideoPlaying)
+        {
+            StopVideo();
+            return;
+        }
+        if (FindRadVideo() is not { } rad)
+        {
+            Status = "radvideo64.exe not found next to RageForge.";
+            return;
+        }
+
+        double resumeAt = VideoPosition > 0 && VideoPosition < VideoDuration - 0.2 ? VideoPosition : 0;
+        await StartVideoPlaybackAsync(rad, e, startSeconds: resumeAt);
+    }
+
+    [RelayCommand]
+    public void StopVideo()
+    {
+        _videoPlayCts?.Cancel();
+        _videoPlayCts?.Dispose();
+        _videoPlayCts = null;
+        _player.Stop();
+        IsVideoPlaying = false;
+    }
+
+    public void PreviewScrubFrame(double targetSeconds)
+    {
+        targetSeconds = Math.Clamp(targetSeconds, 0, Math.Max(0, VideoDuration));
+        VideoPosition = targetSeconds;
+        VideoTimeText = $"{FormatClock(VideoPosition)} / {FormatClock(VideoDuration)}";
+        if (_videoWorkDir is not { } dir || _videoFrameDigits <= 0) return;
+
+        int frameIdx = Math.Max(0, (int)(targetSeconds * _videoFps));
+        if (_videoTotalFrames > 0)
+            frameIdx = Math.Min(_videoTotalFrames - 1, frameIdx);
+
+        bool decoderDone = _videoDecoderProc?.HasExited == true;
+        string curPath = FramePath(dir, frameIdx, _videoFrameDigits);
+        string nextPath = FramePath(dir, frameIdx + 1, _videoFrameDigits);
+        if (File.Exists(curPath) && (decoderDone || File.Exists(nextPath)))
+        {
+            try
+            {
+                using var fs = new FileStream(curPath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
+                VideoFrame = new Bitmap(fs);
+            }
+            catch (Exception ex) when (ex is IOException or ArgumentException)
+            {
+            }
+        }
+    }
+
+    public async Task SeekVideoAsync(double targetSeconds)
+    {
+        if (_data is null || _row.Entry is not { } e || FindRadVideo() is not { } rad) return;
+        targetSeconds = Math.Clamp(targetSeconds, 0, Math.Max(0, VideoDuration - 0.05));
+        await StartVideoPlaybackAsync(rad, e, targetSeconds);
+    }
+
+    private async Task StartVideoPlaybackAsync(string rad, IndexEntry e, double startSeconds)
+    {
+        StopVideo();
+        var playCts = _videoPlayCts = new CancellationTokenSource();
+        var ct = playCts.Token;
+
+        try
+        {
+            var info = Bk2Info.Parse(_data!, (ulong)_data!.Length);
+            _videoFps = info is { Fps: > 0 } bk ? bk.Fps : 30.0;
+            _videoTotalFrames = info is { Frames: > 0 } bkf ? (int)bkf.Frames : 0;
+            VideoDuration = info is { Seconds: > 0 } bks ? bks.Seconds : 1.0;
+
+            if (_videoWorkDir is null || !Directory.Exists(_videoWorkDir))
+            {
+                var bk2Path = Path.Combine(Path.GetTempPath(), "RageForge", e.Name + ".bk2");
+                Directory.CreateDirectory(Path.GetDirectoryName(bk2Path)!);
+                if (!File.Exists(bk2Path) || new FileInfo(bk2Path).Length != _data.Length)
+                {
+                    Status = "Preparing video...";
+                    await File.WriteAllBytesAsync(bk2Path, _data, ct);
+                }
+
+                var workDir = Path.Combine(Path.GetTempPath(), "RageForge", "vidplay_" + Guid.NewGuid().ToString("N")[..8]);
+                Directory.CreateDirectory(workDir);
+                _videoWorkDir = workDir;
+                _videoWavBytes = null;
+                _videoFrameDigits = 0;
+
+                var tracks = Bk2Info.ReadAudioTrackIds(_data);
+                if (tracks.Length > 0)
+                {
+                    Status = "Decoding audio...";
+                    var wavPath = Path.Combine(workDir, "audio.wav");
+                    await RunToolAsync(rad, $"BinkConv \"{bk2Path}\" \"{wavPath}\" /NoVideo /InputTrack{tracks.Min()} /O /#");
+                    ct.ThrowIfCancellationRequested();
+                    if (File.Exists(wavPath) && new FileInfo(wavPath).Length > 44)
+                        _videoWavBytes = await File.ReadAllBytesAsync(wavPath, ct);
+                }
+
+                _videoDecodeCts?.Cancel();
+                _videoDecodeCts?.Dispose();
+                var decodeCts = _videoDecodeCts = new CancellationTokenSource();
+                string scaleArg = info is { Width: > 1280 } ? " /Scale1280,720" : string.Empty;
+                var frameOut = Path.Combine(workDir, "frame.jpg");
+                var proc = new Process
+                {
+                    StartInfo = new ProcessStartInfo(rad, $"BinkConv \"{bk2Path}\" \"{frameOut}\" /NoAudio{scaleArg} /O /#")
+                    {
+                        CreateNoWindow = true,
+                        UseShellExecute = false,
+                    }
+                };
+                proc.Start();
+                _videoDecoderProc = proc;
+                _ = proc.WaitForExitAsync(decodeCts.Token);
+            }
+
+            var dir = _videoWorkDir!;
+            Status = "Buffering frames...";
+            int startFrame = Math.Max(0, (int)(startSeconds * _videoFps));
+            int neededFrame = _videoTotalFrames > 0 ? Math.Min(_videoTotalFrames - 1, startFrame + 15) : startFrame + 5;
+
+            for (int wait = 0; wait < 200; wait++)
+            {
+                ct.ThrowIfCancellationRequested();
+                if (_videoFrameDigits == 0)
+                {
+                    var sample = Directory.EnumerateFiles(dir, "frame*.jpg").FirstOrDefault();
+                    if (sample is not null)
+                        _videoFrameDigits = Math.Max(1, Path.GetFileNameWithoutExtension(sample).Length - "frame".Length);
+                }
+                if (_videoFrameDigits > 0)
+                {
+                    string checkPath = FramePath(dir, neededFrame, _videoFrameDigits);
+                    if (File.Exists(checkPath) || (_videoDecoderProc?.HasExited == true))
+                        break;
+                }
+                await Task.Delay(25, ct);
+            }
+
+            if (_videoFrameDigits == 0)
+            {
+                Status = "Could not decode video frames.";
+                return;
+            }
+
+            IsVideoPlaying = true;
+            Status = string.Empty;
+            if (_videoWavBytes is { } wav)
+                _player.PlayWavBytes(wav, TimeSpan.FromSeconds(startSeconds));
+
+            var sw = Stopwatch.StartNew();
+            int lastShown = -1;
+            while (!ct.IsCancellationRequested && !_disposed)
+            {
+                double elapsed = startSeconds + sw.Elapsed.TotalSeconds;
+                VideoPosition = Math.Min(VideoDuration, elapsed);
+                VideoTimeText = $"{FormatClock(VideoPosition)} / {FormatClock(VideoDuration)}";
+
+                int frameIdx = (int)(elapsed * _videoFps);
+                if (_videoTotalFrames > 0 && frameIdx >= _videoTotalFrames)
+                    break;
+
+                if (frameIdx != lastShown)
+                {
+                    bool decoderDone = _videoDecoderProc?.HasExited == true;
+                    string curPath = FramePath(dir, frameIdx, _videoFrameDigits);
+                    string nextPath = FramePath(dir, frameIdx + 1, _videoFrameDigits);
+                    if (File.Exists(curPath) && (decoderDone || File.Exists(nextPath)))
+                    {
+                        try
+                        {
+                            using var fs = new FileStream(curPath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
+                            VideoFrame = new Bitmap(fs);
+                            lastShown = frameIdx;
+                        }
+                        catch (Exception ex) when (ex is IOException or ArgumentException)
+                        {
+                        }
+                    }
+                    else if (decoderDone && !File.Exists(curPath))
+                    {
+                        break;
+                    }
+                }
+
+                await Task.Delay(12, ct);
+            }
+
+            if (!ct.IsCancellationRequested)
+            {
+                _player.Stop();
+                IsVideoPlaying = false;
+                VideoPosition = VideoDuration;
+                VideoTimeText = $"{FormatClock(VideoDuration)} / {FormatClock(VideoDuration)}";
+            }
+        }
+        catch (OperationCanceledException)
+        {
+        }
+        catch (Exception ex)
+        {
+            Status = $"Playback failed: {ex.Message}";
+            IsVideoPlaying = false;
+            _player.Stop();
+        }
+    }
+
+    private static string FramePath(string dir, int index, int digits) =>
+        Path.Combine(dir, "frame" + index.ToString($"D{digits}", System.Globalization.CultureInfo.InvariantCulture) + ".jpg");
+
+    private static string FormatClock(double seconds)
+    {
+        var ts = TimeSpan.FromSeconds(Math.Max(0, seconds));
+        return ts.TotalHours >= 1 ? ts.ToString(@"h\:mm\:ss") : ts.ToString(@"mm\:ss");
+    }
+
+    private void CleanupVideoSession()
+    {
+        StopVideo();
+        _videoDecodeCts?.Cancel();
+        _videoDecodeCts?.Dispose();
+        _videoDecodeCts = null;
+
+        var proc = _videoDecoderProc;
+        _videoDecoderProc = null;
+        try
+        {
+            if (proc is { HasExited: false })
+                proc.Kill(entireProcessTree: true);
+        }
+        catch { }
+        proc?.Dispose();
+
+        _videoWavBytes = null;
+        _videoFrameDigits = 0;
+        VideoFrame = null;
+        VideoPosition = 0;
+        VideoTimeText = string.Empty;
+
+        var dir = _videoWorkDir;
+        _videoWorkDir = null;
+        if (dir is not null)
+        {
+            _ = Task.Run(async () =>
+            {
+                for (int i = 0; i < 10; i++)
+                {
+                    try
+                    {
+                        if (Directory.Exists(dir))
+                            Directory.Delete(dir, recursive: true);
+                        break;
+                    }
+                    catch
+                    {
+                        await Task.Delay(200);
+                    }
+                }
+            });
+        }
+    }
+
+    public string SuggestedExportName()
+    {
+        string ext = Mode switch
+        {
+            PreviewMode.Model => "glb",
+            PreviewMode.Audio => "wav",
+            PreviewMode.Video => FindRadVideo() is not null && FindFfmpeg() is not null ? "mp4" : "bk2",
+            PreviewMode.Shader => ShowHlsl ? "hlsl" : "s",
+            PreviewMode.Image => "png",
+            _ => _row.Entry?.Kind switch { ResourceKind.Xml => "xml", ResourceKind.Text => "txt", _ => "bin" },
+        };
+        string stem = Mode == PreviewMode.Shader && SelectedShader is { } s ? $"shader_{s.Index:D5}"
+            : SelectedDictTexture is { } dt ? dt.Name
+            : _row.Entry?.Name ?? _row.Name;
+        foreach (var c in Path.GetInvalidFileNameChars()) stem = stem.Replace(c, '_');
+        return $"{stem}.{ext}";
+    }
+
+    public async Task ExportAsync(string path)
+    {
+        try
+        {
+            switch (Mode)
+            {
+                case PreviewMode.Model when _meshList is { } meshes:
+                    await Task.Run(() => GltfExport.WriteGlb(meshes, path));
+                    break;
+                case PreviewMode.Model when Scene is not null:
+                    Status = "Use CLI 'export' to export map placements or interiors.";
+                    return;
+                case PreviewMode.Video when Path.GetExtension(path).ToLowerInvariant() is ".mp4" or ".mov":
+                    await ExportVideoConvertedAsync(path);
+                    break;
+                case PreviewMode.Audio when SelectedTrack is { } t:
+                    await Task.Run(() =>
+                    {
+                        using var fs = File.Create(path);
+                        AwcDecoder.WriteWav(fs, t.Audio);
+                    });
+                    break;
+                case PreviewMode.Shader:
+                    await File.WriteAllTextAsync(path, ShaderText);
+                    break;
+                case PreviewMode.Image when _texture is { } tx:
+                    await Task.Run(() => Png.Write(path, tx.Rgba, tx.Width, tx.Height));
+                    break;
+                default:
+                    if (_data is null)
+                    {
+                        Status = "Nothing to export.";
+                        return;
+                    }
+                    await File.WriteAllBytesAsync(path, _data);
+                    break;
+            }
+            Status = $"Exported to {path}";
+        }
+        catch (Exception ex)
+        {
+            Status = $"Export failed: {ex.Message}";
+        }
+    }
+
+    private async Task ExportVideoConvertedAsync(string outputPath)
+    {
+        if (_data is null || _row.Entry is not { } e)
+            throw new InvalidOperationException("No video data loaded.");
+        var rad = FindRadVideo() ?? throw new FileNotFoundException("radvideo64.exe not found next to RageForge or in RADVideo.");
+        var ffmpeg = FindFfmpeg() ?? throw new FileNotFoundException("ffmpeg.exe not found in PATH or next to RageForge.");
+
+        var bk2Path = Path.Combine(Path.GetTempPath(), "RageForge", e.Name + ".bk2");
+        Directory.CreateDirectory(Path.GetDirectoryName(bk2Path)!);
+        if (!File.Exists(bk2Path) || new FileInfo(bk2Path).Length != _data.Length)
+            await File.WriteAllBytesAsync(bk2Path, _data);
+
+        var workDir = Path.Combine(Path.GetTempPath(), "RageForge", "conv_" + Guid.NewGuid().ToString("N")[..8]);
+        Directory.CreateDirectory(workDir);
+        try
+        {
+            var info = Bk2Info.Parse(_data, (ulong)_data.Length);
+            double fps = info is { Fps: > 0 } bk ? bk.Fps : 30.0;
+            var tracks = Bk2Info.ReadAudioTrackIds(_data);
+
+            var wavPath = Path.Combine(workDir, "audio.wav");
+            bool hasAudio = false;
+            if (tracks.Length > 0)
+            {
+                Status = "Exporting video: decoding audio...";
+                await RunToolAsync(rad, $"BinkConv \"{bk2Path}\" \"{wavPath}\" /NoVideo /InputTrack{tracks.Min()} /O /#");
+                hasAudio = File.Exists(wavPath) && new FileInfo(wavPath).Length > 44;
+            }
+
+            Status = "Exporting video: decoding frames...";
+            var frameOut = Path.Combine(workDir, "frame.jpg");
+            await RunToolAsync(rad, $"BinkConv \"{bk2Path}\" \"{frameOut}\" /NoAudio /O /#");
+
+            var firstFrame = Directory.GetFiles(workDir, "frame*.jpg").OrderBy(f => f, StringComparer.Ordinal).FirstOrDefault()
+                ?? throw new InvalidOperationException("radvideo64.exe did not output any video frames.");
+            int digits = Path.GetFileNameWithoutExtension(firstFrame).Length - "frame".Length;
+            string pattern = digits > 1 ? $"frame%0{digits}d.jpg" : "frame%d.jpg";
+            string framePattern = Path.Combine(workDir, pattern);
+
+            Status = $"Exporting video: encoding {Path.GetExtension(outputPath).TrimStart('.').ToUpperInvariant()}...";
+            string fpsStr = fps.ToString("0.###", System.Globalization.CultureInfo.InvariantCulture);
+            bool isMp4 = Path.GetExtension(outputPath).Equals(".mp4", StringComparison.OrdinalIgnoreCase);
+            var ffArgs = new StringBuilder();
+            ffArgs.Append($"-y -framerate {fpsStr} -start_number 0 -i \"{framePattern}\" ");
+            if (hasAudio)
+                ffArgs.Append($"-i \"{wavPath}\" ");
+            ffArgs.Append("-vf \"pad=ceil(iw/2)*2:ceil(ih/2)*2\" -c:v libx264 -crf 18 -preset medium -pix_fmt yuv420p ");
+            if (hasAudio)
+                ffArgs.Append("-c:a aac -b:a 192k -shortest ");
+            if (isMp4)
+                ffArgs.Append("-movflags +faststart ");
+            ffArgs.Append($"\"{outputPath}\"");
+
+            var (code, err) = await RunToolAsync(ffmpeg, ffArgs.ToString());
+            if (code != 0)
+                throw new InvalidOperationException($"ffmpeg exited with code {code}: {err.Split('\n').LastOrDefault(l => !string.IsNullOrWhiteSpace(l))}");
+        }
+        finally
+        {
+            try { Directory.Delete(workDir, recursive: true); } catch { }
+        }
+    }
+
+    private static async Task<(int ExitCode, string Stderr)> RunToolAsync(string exe, string args)
+    {
+        using var proc = new Process
+        {
+            StartInfo = new ProcessStartInfo(exe, args)
+            {
+                CreateNoWindow = true,
+                UseShellExecute = false,
+                RedirectStandardError = true,
+            }
+        };
+        proc.Start();
+        var errTask = proc.StandardError.ReadToEndAsync();
+        await proc.WaitForExitAsync();
+        var err = await errTask;
+        return (proc.ExitCode, err);
     }
 
     private void ShowModel(IndexEntry e, List<DecodedMesh> meshes)
@@ -551,6 +1243,9 @@ public sealed partial class PreviewViewModel : ViewModelBase, IDisposable
     public void Dispose()
     {
         _disposed = true;
+        if (_favorites is not null)
+            _favorites.Changed -= OnFavoritesChanged;
+        CleanupVideoSession();
         _player.Dispose();
         _cts.Cancel();
         _shaderCts?.Cancel();

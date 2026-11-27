@@ -13,7 +13,7 @@ public sealed record UpdateInfo(Version Version, string Tag, string PageUrl);
 
 public static class Updater
 {
-    private const string Repository = "nullbrik/RageForge";
+    private const string Repository = "SKBwastaken/RageForge";
     private const string ReleasesPage = "https://github.com/" + Repository + "/releases";
 
     private static readonly HttpClient Http = CreateClient();
