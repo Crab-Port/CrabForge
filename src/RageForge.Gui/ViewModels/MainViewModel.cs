@@ -64,6 +64,13 @@ public sealed partial class MainViewModel : ViewModelBase, IDisposable
         catch (IOException)
         {
         }
+        var cols = ColumnLayoutStore.Load();
+        _showTypeColumn = cols.ShowType;
+        _showSizeColumn = cols.ShowSize;
+        _showLocationColumn = cols.ShowLocation;
+        _typeColumnWidth = cols.TypeWidth;
+        _sizeColumnWidth = cols.SizeWidth;
+        _locationColumnWidth = cols.LocationWidth;
         ApplyTheme(_isDark);
     }
 
@@ -204,13 +211,48 @@ public sealed partial class MainViewModel : ViewModelBase, IDisposable
 
     partial void OnSelectedRowChanged(RowItem? value)
     {
-        if (value?.Entry?.Kind == ResourceKind.Audio)
+        if (value?.Entry?.Kind is ResourceKind.Audio or ResourceKind.Video)
             AudioPreview.LoadRow(value);
     }
     [ObservableProperty] private string _searchText = string.Empty;
     [ObservableProperty] private string _sortColumn = "Name";
     [ObservableProperty] private bool _sortDescending;
     [ObservableProperty] private bool _isDark;
+
+    [ObservableProperty] private bool _showTypeColumn = true;
+    [ObservableProperty] private bool _showSizeColumn = true;
+    [ObservableProperty] private bool _showLocationColumn = true;
+    [ObservableProperty] private double _typeColumnWidth = 160;
+    [ObservableProperty] private double _sizeColumnWidth = 90;
+    [ObservableProperty] private double _locationColumnWidth = 180;
+
+    partial void OnShowTypeColumnChanged(bool value) => SaveColumnLayout();
+    partial void OnShowSizeColumnChanged(bool value) => SaveColumnLayout();
+    partial void OnShowLocationColumnChanged(bool value) => SaveColumnLayout();
+    partial void OnTypeColumnWidthChanged(double value) => SaveColumnLayout();
+    partial void OnSizeColumnWidthChanged(double value) => SaveColumnLayout();
+    partial void OnLocationColumnWidthChanged(double value) => SaveColumnLayout();
+
+    [RelayCommand]
+    private void ResetColumns()
+    {
+        ShowTypeColumn = true;
+        ShowSizeColumn = true;
+        ShowLocationColumn = true;
+        TypeColumnWidth = 160;
+        SizeColumnWidth = 90;
+        LocationColumnWidth = 180;
+    }
+
+    private void SaveColumnLayout() => ColumnLayoutStore.Save(new ColumnLayout
+    {
+        ShowType = ShowTypeColumn,
+        ShowSize = ShowSizeColumn,
+        ShowLocation = ShowLocationColumn,
+        TypeWidth = TypeColumnWidth,
+        SizeWidth = SizeColumnWidth,
+        LocationWidth = LocationColumnWidth,
+    });
 
     [ObservableProperty]
     [NotifyCanExecuteChangedFor(nameof(BackCommand))]

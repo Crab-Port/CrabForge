@@ -13,12 +13,55 @@ public sealed class AudioPlayer : IDisposable
     private WaveOutEvent? _out;
     private WaveStream? _stream;
     private VolumeSampleProvider? _volumeProvider;
+    private TimeSpan _startOffset;
     private float _volume = 0.8f;
     private bool _muted;
 
     public event Action? Stopped;
 
     public bool IsPlaying => _out?.PlaybackState == PlaybackState.Playing;
+
+    public double? PlaybackPositionSeconds
+    {
+        get
+        {
+            var o = _out;
+            if (o is null || o.PlaybackState != PlaybackState.Playing) return null;
+            try
+            {
+                long bytes = o.GetPosition();
+                int bps = o.OutputWaveFormat.AverageBytesPerSecond;
+                if (bps <= 0) return null;
+                return _startOffset.TotalSeconds + (double)bytes / bps;
+            }
+            catch
+            {
+                return null;
+            }
+        }
+    }
+
+    public TimeSpan Position
+    {
+        get
+        {
+            var s = _stream;
+            if (s is null) return TimeSpan.Zero;
+            try { return s.CurrentTime; }
+            catch { return TimeSpan.Zero; }
+        }
+    }
+
+    public TimeSpan Duration
+    {
+        get
+        {
+            var s = _stream;
+            if (s is null) return TimeSpan.Zero;
+            try { return s.TotalTime; }
+            catch { return TimeSpan.Zero; }
+        }
+    }
 
     public float Volume
     {
@@ -42,11 +85,21 @@ public sealed class AudioPlayer : IDisposable
         }
     }
 
-    public void Play(DecodedAudio audio)
+    public void Play(DecodedAudio audio, TimeSpan? startAt = null)
     {
         Stop();
         var bytes = MemoryMarshal.AsBytes(audio.Samples.AsSpan()).ToArray();
-        _stream = new RawSourceWaveStream(new MemoryStream(bytes), new WaveFormat(audio.SampleRate, 16, audio.Channels));
+        var fmt = new WaveFormat(audio.SampleRate, 16, audio.Channels);
+        var stream = new RawSourceWaveStream(new MemoryStream(bytes), fmt);
+        _startOffset = TimeSpan.Zero;
+        if (startAt is { } pos && pos > TimeSpan.Zero && stream.Length > fmt.BlockAlign)
+        {
+            long bytePos = (long)(pos.TotalSeconds * fmt.AverageBytesPerSecond);
+            bytePos -= bytePos % fmt.BlockAlign;
+            stream.Position = Math.Clamp(bytePos, 0, stream.Length - fmt.BlockAlign);
+            _startOffset = stream.CurrentTime;
+        }
+        _stream = stream;
         StartOutput();
     }
 
@@ -54,8 +107,12 @@ public sealed class AudioPlayer : IDisposable
     {
         Stop();
         var reader = new WaveFileReader(new MemoryStream(wavBytes));
+        _startOffset = TimeSpan.Zero;
         if (startAt is { } pos && pos > TimeSpan.Zero && pos < reader.TotalTime)
+        {
             reader.CurrentTime = pos;
+            _startOffset = reader.CurrentTime;
+        }
         _stream = reader;
         StartOutput();
     }

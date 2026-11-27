@@ -488,6 +488,8 @@ public sealed partial class PreviewViewModel : ViewModelBase, IDisposable
                     : "Bink 2 video (header not recognised)";
                 Mode = PreviewMode.Video;
                 Info = RowItem.FormatSize((ulong)data.Length);
+                if (FindRadVideo() is not null)
+                    _ = PlayVideoAsync();
                 return;
 
             case ResourceKind.Shader:
@@ -871,6 +873,7 @@ public sealed partial class PreviewViewModel : ViewModelBase, IDisposable
                 _videoWorkDir = workDir;
                 _videoWavBytes = null;
                 _videoFrameDigits = 0;
+                _videoFrameBase = 0;
 
                 var tracks = Bk2Info.ReadAudioTrackIds(_data);
                 if (tracks.Length > 0)
@@ -894,10 +897,12 @@ public sealed partial class PreviewViewModel : ViewModelBase, IDisposable
                     {
                         CreateNoWindow = true,
                         UseShellExecute = false,
+                        WindowStyle = ProcessWindowStyle.Hidden,
                     }
                 };
                 proc.Start();
                 _videoDecoderProc = proc;
+                _ = HideProcessWindowsAsync(proc, decodeCts.Token);
                 _ = proc.WaitForExitAsync(decodeCts.Token);
             }
 
@@ -911,9 +916,13 @@ public sealed partial class PreviewViewModel : ViewModelBase, IDisposable
                 ct.ThrowIfCancellationRequested();
                 if (_videoFrameDigits == 0)
                 {
-                    var sample = Directory.EnumerateFiles(dir, "frame*.jpg").FirstOrDefault();
+                    var sample = Directory.EnumerateFiles(dir, "frame*.jpg").OrderBy(f => f, StringComparer.Ordinal).FirstOrDefault();
                     if (sample is not null)
-                        _videoFrameDigits = Math.Max(1, Path.GetFileNameWithoutExtension(sample).Length - "frame".Length);
+                    {
+                        var numStr = Path.GetFileNameWithoutExtension(sample)["frame".Length..];
+                        _videoFrameDigits = Math.Max(1, numStr.Length);
+                        _videoFrameBase = int.TryParse(numStr, out var firstIdx) ? firstIdx : 0;
+                    }
                 }
                 if (_videoFrameDigits > 0)
                 {
@@ -936,14 +945,25 @@ public sealed partial class PreviewViewModel : ViewModelBase, IDisposable
                 _player.PlayWavBytes(wav, TimeSpan.FromSeconds(startSeconds));
 
             var sw = Stopwatch.StartNew();
+            double clockOffset = startSeconds;
             int lastShown = -1;
             while (!ct.IsCancellationRequested && !_disposed)
             {
-                double elapsed = startSeconds + sw.Elapsed.TotalSeconds;
-                VideoPosition = Math.Min(VideoDuration, elapsed);
+                double elapsed;
+                if (_videoWavBytes is not null && _player.PlaybackPositionSeconds is { } audioSec)
+                {
+                    elapsed = audioSec;
+                    clockOffset = audioSec - sw.Elapsed.TotalSeconds;
+                }
+                else
+                {
+                    elapsed = clockOffset + sw.Elapsed.TotalSeconds;
+                }
+
+                VideoPosition = Math.Clamp(elapsed, 0, VideoDuration);
                 VideoTimeText = $"{FormatClock(VideoPosition)} / {FormatClock(VideoDuration)}";
 
-                int frameIdx = (int)(elapsed * _videoFps);
+                int frameIdx = Math.Max(0, (int)(elapsed * _videoFps));
                 if (_videoTotalFrames > 0 && frameIdx >= _videoTotalFrames)
                     break;
 
@@ -956,9 +976,16 @@ public sealed partial class PreviewViewModel : ViewModelBase, IDisposable
                     {
                         try
                         {
-                            using var fs = new FileStream(curPath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
-                            VideoFrame = new Bitmap(fs);
-                            lastShown = frameIdx;
+                            var bmp = await Task.Run(() =>
+                            {
+                                using var fs = new FileStream(curPath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
+                                return new Bitmap(fs);
+                            }, ct);
+                            if (!ct.IsCancellationRequested && !_disposed)
+                            {
+                                VideoFrame = bmp;
+                                lastShown = frameIdx;
+                            }
                         }
                         catch (Exception ex) when (ex is IOException or ArgumentException)
                         {
@@ -970,7 +997,7 @@ public sealed partial class PreviewViewModel : ViewModelBase, IDisposable
                     }
                 }
 
-                await Task.Delay(12, ct);
+                await Task.Delay(8, ct);
             }
 
             if (!ct.IsCancellationRequested)
@@ -992,8 +1019,10 @@ public sealed partial class PreviewViewModel : ViewModelBase, IDisposable
         }
     }
 
-    private static string FramePath(string dir, int index, int digits) =>
-        Path.Combine(dir, "frame" + index.ToString($"D{digits}", System.Globalization.CultureInfo.InvariantCulture) + ".jpg");
+    private int _videoFrameBase;
+
+    private string FramePath(string dir, int index, int digits) =>
+        Path.Combine(dir, "frame" + (index + _videoFrameBase).ToString($"D{digits}", System.Globalization.CultureInfo.InvariantCulture) + ".jpg");
 
     private static string FormatClock(double seconds)
     {
@@ -1181,14 +1210,54 @@ public sealed partial class PreviewViewModel : ViewModelBase, IDisposable
             {
                 CreateNoWindow = true,
                 UseShellExecute = false,
+                WindowStyle = ProcessWindowStyle.Hidden,
                 RedirectStandardError = true,
             }
         };
         proc.Start();
+        using var hideCts = new CancellationTokenSource();
+        _ = HideProcessWindowsAsync(proc, hideCts.Token);
         var errTask = proc.StandardError.ReadToEndAsync();
         await proc.WaitForExitAsync();
+        hideCts.Cancel();
         var err = await errTask;
         return (proc.ExitCode, err);
+    }
+
+    private delegate bool EnumWindowsProc(nint hWnd, nint lParam);
+
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    private static extern bool EnumWindows(EnumWindowsProc lpEnumFunc, nint lParam);
+
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    private static extern uint GetWindowThreadProcessId(nint hWnd, out uint lpdwProcessId);
+
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    private static extern bool ShowWindow(nint hWnd, int nCmdShow);
+
+    private static async Task HideProcessWindowsAsync(Process proc, CancellationToken ct)
+    {
+        if (!OperatingSystem.IsWindows()) return;
+        int pid;
+        try { pid = proc.Id; } catch { return; }
+
+        for (int i = 0; i < 200 && !ct.IsCancellationRequested; i++)
+        {
+            bool exited;
+            try { exited = proc.HasExited; } catch { return; }
+            if (exited) return;
+
+            EnumWindows((hWnd, _) =>
+            {
+                GetWindowThreadProcessId(hWnd, out uint wPid);
+                if (wPid == (uint)pid)
+                    ShowWindow(hWnd, 0);
+                return true;
+            }, 0);
+
+            try { await Task.Delay(15, ct); }
+            catch (OperationCanceledException) { return; }
+        }
     }
 
     private void ShowModel(IndexEntry e, List<DecodedMesh> meshes)

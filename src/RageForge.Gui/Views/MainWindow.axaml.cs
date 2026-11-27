@@ -20,6 +20,8 @@ public partial class MainWindow : Window
 {
     private static readonly IBrush ActivePaneBrush = new SolidColorBrush(Color.Parse("#3B82F6"));
     private bool _audioPaneActive;
+    private bool _isScrubbingAudio;
+    private double _audioPaneWidth = 340;
 
     public MainWindow()
     {
@@ -51,6 +53,40 @@ public partial class MainWindow : Window
         AudioPreviewTrackList.DoubleTapped += (_, _) => Vm?.AudioPreview.PlayCommand.Execute(null);
         AudioPreviewFavButton.Click += async (_, _) => await FavoriteRowAsync(Vm?.AudioPreview.CurrentRow);
         AudioPreviewExportButton.Click += async (_, _) => await ExportAudioPreviewWavAsync();
+        VideoPreviewPlayButton.Click += (_, _) =>
+        {
+            if (Vm?.AudioPreview.CurrentRow is { } r)
+                Vm.Open(r);
+        };
+        AudioTrackHit.SizeChanged += (_, _) => UpdateAudioTimelineVisual();
+        AudioTrackHit.PointerPressed += (_, e) =>
+        {
+            if (Vm is not { AudioPreview.DurationSeconds: > 0 } vm || !e.GetCurrentPoint(AudioTrackHit).Properties.IsLeftButtonPressed) return;
+            _isScrubbingAudio = true;
+            e.Pointer.Capture(AudioTrackHit);
+            ScrubAudioToPointer(e);
+            e.Handled = true;
+        };
+        AudioTrackHit.PointerMoved += (_, e) =>
+        {
+            if (!_isScrubbingAudio || Vm is not { AudioPreview.DurationSeconds: > 0 }) return;
+            ScrubAudioToPointer(e);
+            e.Handled = true;
+        };
+        AudioTrackHit.PointerReleased += (_, e) =>
+        {
+            if (!_isScrubbingAudio) return;
+            _isScrubbingAudio = false;
+            if (e.Pointer.Captured == AudioTrackHit)
+                e.Pointer.Capture(null);
+            if (Vm is { AudioPreview.DurationSeconds: > 0 } vm && AudioTrackHit.Bounds.Width > 1)
+            {
+                double ratio = Math.Clamp(e.GetPosition(AudioTrackHit).X / AudioTrackHit.Bounds.Width, 0, 1);
+                UpdateAudioTimelineByRatio(ratio);
+                vm.AudioPreview.SeekTo(ratio * vm.AudioPreview.DurationSeconds);
+            }
+            e.Handled = true;
+        };
         FavOpenButton.Click += (_, _) => Vm?.Open(FavList.SelectedItem as RowItem, Vm.Favorites.Items);
         FavRenameButton.Click += async (_, _) => await FavoriteRowAsync(FavList.SelectedItem as RowItem);
         FavRemoveButton.Click += (_, _) => UnfavoriteRow(FavList.SelectedItem as RowItem);
@@ -87,6 +123,9 @@ public partial class MainWindow : Window
 
         List.DoubleTapped += (_, _) => Vm?.Open(List.SelectedItem as RowItem);
         List.KeyDown += OnListKeyDown;
+        AttachColumnResizer(ResizeTypeHandle, () => Vm?.TypeColumnWidth ?? 160, w => { if (Vm is { } v) v.TypeColumnWidth = w; }, 60, 500);
+        AttachColumnResizer(ResizeSizeHandle, () => Vm?.SizeColumnWidth ?? 90, w => { if (Vm is { } v) v.SizeColumnWidth = w; }, 55, 300);
+        AttachColumnResizer(ResizeLocationHandle, () => Vm?.LocationColumnWidth ?? 180, w => { if (Vm is { } v) v.LocationColumnWidth = w; }, 70, 600);
         List.AddHandler(PointerPressedEvent, (_, _) => SetAudioPaneActive(false, focusControl: false), RoutingStrategies.Tunnel);
         List.GotFocus += (_, _) => SetAudioPaneActive(false, focusControl: false);
         AudioPreviewPane.AddHandler(PointerPressedEvent, (_, _) => SetAudioPaneActive(true, focusControl: false), RoutingStrategies.Tunnel);
@@ -106,7 +145,18 @@ public partial class MainWindow : Window
             {
                 if (e.PropertyName == nameof(AudioPreviewViewModel.SelectedTrack) && vm.AudioPreview.SelectedTrack is { } tr)
                     AudioPreviewTrackList.ScrollIntoView(tr);
+                if (e.PropertyName is nameof(AudioPreviewViewModel.PositionSeconds) or nameof(AudioPreviewViewModel.DurationSeconds) && !_isScrubbingAudio)
+                    UpdateAudioTimelineVisual();
+                if (e.PropertyName == nameof(AudioPreviewViewModel.IsVideoMode))
+                {
+                    if (vm.AudioPreview.IsVideoMode)
+                        SetAudioPaneActive(false, focusControl: false);
+                    else
+                        UpdatePaneFocusVisuals();
+                    return;
+                }
                 if (e.PropertyName != nameof(AudioPreviewViewModel.IsOpen)) return;
+                UpdateAudioPaneColumnWidth(vm.AudioPreview.IsOpen);
                 if (!vm.AudioPreview.IsOpen)
                     SetAudioPaneActive(false, focusControl: false);
                 else
@@ -196,11 +246,19 @@ public partial class MainWindow : Window
 
             if (e.Key == kb.PlayPause && vm.AudioPreview.IsOpen)
             {
-                vm.AudioPreview.TogglePlayStop();
+                if (vm.AudioPreview.IsVideoMode)
+                {
+                    if (vm.AudioPreview.CurrentRow is { } vr)
+                        vm.Open(vr);
+                }
+                else
+                {
+                    vm.AudioPreview.TogglePlayStop();
+                }
                 e.Handled = true;
                 return;
             }
-            if (e.Key == kb.ToggleMute && vm.AudioPreview.IsOpen)
+            if (e.Key == kb.ToggleMute && vm.AudioPreview.IsOpen && vm.AudioPreview.IsAudioMode)
             {
                 vm.AudioPreview.ToggleMute();
                 e.Handled = true;
@@ -214,7 +272,7 @@ public partial class MainWindow : Window
             {
                 if (inTree && e.Key == Key.Right)
                     return;
-                if (vm.AudioPreview.IsOpen && !_audioPaneActive)
+                if (vm.AudioPreview.IsOpen && vm.AudioPreview.IsAudioMode && !_audioPaneActive)
                     SetAudioPaneActive(true, focusControl: true);
                 e.Handled = true;
                 return;
@@ -231,12 +289,12 @@ public partial class MainWindow : Window
 
             bool isUp = e.Key == kb.PrevFile || e.Key == Key.Up;
             bool isDown = e.Key == kb.NextFile || e.Key == Key.Down;
-            if (isUp || isDown)
+                if (isUp || isDown)
             {
                 if (inTree && e.Key is Key.Up or Key.Down)
                     return;
                 int delta = isUp ? -1 : 1;
-                if (_audioPaneActive && vm.AudioPreview.IsOpen)
+                if (_audioPaneActive && vm.AudioPreview.IsOpen && vm.AudioPreview.IsAudioMode)
                 {
                     vm.AudioPreview.StepTrack(delta);
                     if (vm.AudioPreview.SelectedTrack is { } tr)
@@ -291,9 +349,83 @@ public partial class MainWindow : Window
 
     private void UpdatePaneFocusVisuals()
     {
-        bool open = Vm?.AudioPreview.IsOpen == true;
-        ExplorerListFocusBar.Background = open && !_audioPaneActive ? ActivePaneBrush : Brushes.Transparent;
-        AudioPreviewFocusBar.Background = open && _audioPaneActive ? ActivePaneBrush : Brushes.Transparent;
+        bool openAudio = Vm?.AudioPreview.IsOpen == true && Vm.AudioPreview.IsAudioMode;
+        ExplorerListFocusBar.Background = openAudio && !_audioPaneActive ? ActivePaneBrush : Brushes.Transparent;
+        AudioPreviewFocusBar.Background = openAudio && _audioPaneActive ? ActivePaneBrush : Brushes.Transparent;
+    }
+
+    private void UpdateAudioPaneColumnWidth(bool open)
+    {
+        if (ExplorerGrid.ColumnDefinitions.Count < 5) return;
+        var col = ExplorerGrid.ColumnDefinitions[4];
+        if (open)
+        {
+            col.MinWidth = 260;
+            col.Width = new GridLength(Math.Max(260, _audioPaneWidth), GridUnitType.Pixel);
+        }
+        else
+        {
+            if (col.ActualWidth >= 260)
+                _audioPaneWidth = col.ActualWidth;
+            col.MinWidth = 0;
+            col.Width = new GridLength(0, GridUnitType.Pixel);
+        }
+    }
+
+    private void ScrubAudioToPointer(PointerEventArgs e)
+    {
+        if (Vm is not { AudioPreview.DurationSeconds: > 0 } vm || AudioTrackHit.Bounds.Width <= 1) return;
+        double ratio = Math.Clamp(e.GetPosition(AudioTrackHit).X / AudioTrackHit.Bounds.Width, 0, 1);
+        UpdateAudioTimelineByRatio(ratio);
+        vm.AudioPreview.PreviewScrub(ratio * vm.AudioPreview.DurationSeconds);
+    }
+
+    private void UpdateAudioTimelineVisual()
+    {
+        if (Vm is not { AudioPreview: { } ap }) return;
+        double ratio = ap.DurationSeconds > 0 ? Math.Clamp(ap.PositionSeconds / ap.DurationSeconds, 0, 1) : 0;
+        UpdateAudioTimelineByRatio(ratio);
+    }
+
+    private void UpdateAudioTimelineByRatio(double ratio)
+    {
+        double w = AudioTrackHit.Bounds.Width;
+        if (w <= 0) return;
+        double x = Math.Clamp(ratio, 0, 1) * w;
+        AudioTrackFill.Width = x;
+        AudioTrackThumb.Margin = new Thickness(x - 5, 0, 0, 0);
+    }
+
+    private void AttachColumnResizer(Border handle, Func<double> getWidth, Action<double> setWidth, double min, double max)
+    {
+        bool dragging = false;
+        double startX = 0;
+        double startWidth = 0;
+
+        handle.PointerPressed += (_, e) =>
+        {
+            if (!e.GetCurrentPoint(handle).Properties.IsLeftButtonPressed) return;
+            dragging = true;
+            startX = e.GetPosition(this).X;
+            startWidth = getWidth();
+            e.Pointer.Capture(handle);
+            e.Handled = true;
+        };
+        handle.PointerMoved += (_, e) =>
+        {
+            if (!dragging) return;
+            double dx = e.GetPosition(this).X - startX;
+            setWidth(Math.Clamp(startWidth - dx, min, max));
+            e.Handled = true;
+        };
+        handle.PointerReleased += (_, e) =>
+        {
+            if (!dragging) return;
+            dragging = false;
+            if (e.Pointer.Captured == handle)
+                e.Pointer.Capture(null);
+            e.Handled = true;
+        };
     }
 
     private void StepExplorerFile(int delta)

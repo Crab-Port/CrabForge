@@ -23,6 +23,7 @@ public sealed partial class AudioPreviewViewModel : ViewModelBase, IDisposable
     private readonly FavoritesStore _favorites;
     private readonly Action<string> _status;
     private readonly AudioPlayer _player = new();
+    private readonly Avalonia.Threading.DispatcherTimer _timer;
     private CancellationTokenSource? _loadCts;
     private bool _loadingVolume;
     private bool _disposed;
@@ -35,6 +36,12 @@ public sealed partial class AudioPreviewViewModel : ViewModelBase, IDisposable
         LoadSavedVolume();
         _favorites.Changed += OnFavoritesChanged;
         _player.Stopped += () => Avalonia.Threading.Dispatcher.UIThread.Post(OnPlaybackFinished);
+        _timer = new Avalonia.Threading.DispatcherTimer { Interval = TimeSpan.FromMilliseconds(33) };
+        _timer.Tick += (_, _) =>
+        {
+            if (IsPlaying)
+                PositionSeconds = Math.Clamp(_player.PlaybackPositionSeconds ?? _player.Position.TotalSeconds, 0, Math.Max(0, DurationSeconds));
+        };
     }
 
     public ObservableCollection<AudioTrack> Tracks { get; } = [];
@@ -47,6 +54,47 @@ public sealed partial class AudioPreviewViewModel : ViewModelBase, IDisposable
     [ObservableProperty] private bool _isPlaying;
     [ObservableProperty] private bool _autoPlay;
     [ObservableProperty] private RowItem? _currentRow;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(IsAudioMode))]
+    private bool _isVideoMode;
+
+    public bool IsAudioMode => !IsVideoMode;
+
+    [ObservableProperty] private string _videoMetadata = string.Empty;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(TimeText))]
+    private double _positionSeconds;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(TimeText))]
+    private double _durationSeconds;
+
+    public string TimeText => $"{FormatTime(PositionSeconds)} / {FormatTime(DurationSeconds)}";
+
+    private static string FormatTime(double seconds)
+    {
+        if (!double.IsFinite(seconds) || seconds <= 0) return "00:00";
+        var ts = TimeSpan.FromSeconds(seconds);
+        return ts.TotalHours >= 1
+            ? $"{(int)ts.TotalHours}:{ts.Minutes:D2}:{ts.Seconds:D2}"
+            : $"{ts.Minutes:D2}:{ts.Seconds:D2}";
+    }
+
+    partial void OnSelectedTrackChanged(AudioTrack? value)
+    {
+        PositionSeconds = 0;
+        if (value is null)
+        {
+            DurationSeconds = 0;
+            return;
+        }
+        var a = value.Audio;
+        DurationSeconds = a.SampleRate > 0 && a.Channels > 0
+            ? (double)a.Samples.Length / (a.SampleRate * a.Channels)
+            : 0;
+    }
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(FavoriteGlyph), nameof(FavoriteTip))]
@@ -92,12 +140,82 @@ public sealed partial class AudioPreviewViewModel : ViewModelBase, IDisposable
 
     public void LoadRow(RowItem row)
     {
-        if (row.Entry is not { Kind: ResourceKind.Audio } e) return;
-        CurrentRow = row;
-        IsOpen = true;
-        LoadSavedVolume();
-        UpdateFavoriteState();
-        _ = LoadAudioAsync(row, e);
+        if (row.Entry is { Kind: ResourceKind.Audio } e)
+        {
+            IsVideoMode = false;
+            VideoMetadata = string.Empty;
+            CurrentRow = row;
+            IsOpen = true;
+            LoadSavedVolume();
+            UpdateFavoriteState();
+            _ = LoadAudioAsync(row, e);
+            return;
+        }
+        if (row.Entry is { Kind: ResourceKind.Video } ve)
+        {
+            IsVideoMode = true;
+            CurrentRow = row;
+            IsOpen = true;
+            Stop();
+            Tracks.Clear();
+            SelectedTrack = null;
+            UpdateFavoriteState();
+            _ = LoadVideoMetaAsync(row, ve);
+        }
+    }
+
+    private async Task LoadVideoMetaAsync(RowItem row, RageForge.Core.Index.IndexEntry e)
+    {
+        _loadCts?.Cancel();
+        _loadCts?.Dispose();
+        var cts = _loadCts = new CancellationTokenSource();
+        var ct = cts.Token;
+
+        IsLoading = true;
+        VideoMetadata = "Reading video metadata...";
+        Info = RowItem.FormatSize(e.Size);
+
+        try
+        {
+            await Task.Delay(80, ct);
+            var path = Path.Combine(_gameRoot(), e.Archive);
+            var (text, summary) = await Task.Run(() =>
+            {
+                var data = RageResource.ReadAll(path, e.ToCarved());
+                ct.ThrowIfCancellationRequested();
+                var v = RageForge.Core.Video.Bk2Info.Parse(data, (ulong)data.Length);
+                var trackIds = RageForge.Core.Video.Bk2Info.ReadAudioTrackIds(data);
+                if (v is { } bk)
+                {
+                    var meta =
+                        $"Format       Bink 2 video\n" +
+                        $"Resolution   {bk.Width} x {bk.Height}\n" +
+                        $"Frames       {bk.Frames:N0}\n" +
+                        $"Frame rate   {bk.Fps:0.##} fps\n" +
+                        $"Duration     {bk.Seconds:F1} s\n" +
+                        $"Size         {RowItem.FormatSize((ulong)data.Length)}" +
+                        (trackIds.Length > 0 ? $"\nAudio tracks {trackIds.Length} (IDs: {string.Join(", ", trackIds)})" : string.Empty);
+                    return (meta, $"{bk.Width}x{bk.Height} · {bk.Seconds:F1} s · {RowItem.FormatSize((ulong)data.Length)}");
+                }
+                return ("Bink 2 video (header not recognised)", RowItem.FormatSize((ulong)data.Length));
+            }, ct);
+            if (ct.IsCancellationRequested || _disposed || !ReferenceEquals(CurrentRow, row)) return;
+            VideoMetadata = text;
+            Info = summary;
+        }
+        catch (OperationCanceledException)
+        {
+        }
+        catch (Exception ex)
+        {
+            if (!ct.IsCancellationRequested)
+                VideoMetadata = $"Failed: {ex.Message}";
+        }
+        finally
+        {
+            if (!ct.IsCancellationRequested)
+                IsLoading = false;
+        }
     }
 
     private async Task LoadAudioAsync(RowItem row, RageForge.Core.Index.IndexEntry e)
@@ -107,8 +225,11 @@ public sealed partial class AudioPreviewViewModel : ViewModelBase, IDisposable
         var cts = _loadCts = new CancellationTokenSource();
         var ct = cts.Token;
 
+        _timer.Stop();
         _player.Stop();
         IsPlaying = false;
+        PositionSeconds = 0;
+        DurationSeconds = 0;
         IsLoading = true;
         Tracks.Clear();
         SelectedTrack = null;
@@ -152,8 +273,12 @@ public sealed partial class AudioPreviewViewModel : ViewModelBase, IDisposable
         if (SelectedTrack is not { } t) return;
         try
         {
-            _player.Play(t.Audio);
+            TimeSpan? startAt = PositionSeconds > 0.05 && PositionSeconds < DurationSeconds - 0.05
+                ? TimeSpan.FromSeconds(PositionSeconds)
+                : null;
+            _player.Play(t.Audio, startAt);
             IsPlaying = true;
+            _timer.Start();
         }
         catch (Exception ex)
         {
@@ -164,8 +289,35 @@ public sealed partial class AudioPreviewViewModel : ViewModelBase, IDisposable
     [RelayCommand]
     public void Stop()
     {
+        _timer.Stop();
         _player.Stop();
         IsPlaying = false;
+        PositionSeconds = 0;
+    }
+
+    public void SeekTo(double seconds)
+    {
+        if (SelectedTrack is not { } t || DurationSeconds <= 0) return;
+        double clamped = Math.Clamp(seconds, 0, DurationSeconds);
+        PositionSeconds = clamped;
+        if (IsPlaying)
+        {
+            try
+            {
+                _player.Play(t.Audio, TimeSpan.FromSeconds(clamped));
+                _timer.Start();
+            }
+            catch (Exception ex)
+            {
+                _status($"Seek failed: {ex.Message}");
+            }
+        }
+    }
+
+    public void PreviewScrub(double seconds)
+    {
+        if (DurationSeconds <= 0) return;
+        PositionSeconds = Math.Clamp(seconds, 0, DurationSeconds);
     }
 
     public void TogglePlayStop()
@@ -176,7 +328,9 @@ public sealed partial class AudioPreviewViewModel : ViewModelBase, IDisposable
 
     private void OnPlaybackFinished()
     {
+        _timer.Stop();
         IsPlaying = false;
+        PositionSeconds = 0;
         if (_disposed || !IsOpen || !AutoPlay || Tracks.Count == 0) return;
         int cur = SelectedTrack is null ? -1 : Tracks.IndexOf(SelectedTrack);
         int next = cur + 1;
@@ -292,6 +446,7 @@ public sealed partial class AudioPreviewViewModel : ViewModelBase, IDisposable
     public void Dispose()
     {
         _disposed = true;
+        _timer.Stop();
         _favorites.Changed -= OnFavoritesChanged;
         _loadCts?.Cancel();
         _loadCts?.Dispose();
