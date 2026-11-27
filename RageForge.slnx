@@ -1,0 +1,13 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/RageForge.Cli/RageForge.Cli.csproj" />
+    <Project Path="src/RageForge.Core/RageForge.Core.csproj" />
+    <Project Path="src/RageForge.Gui/RageForge.Gui.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/RageForge.Core.Tests/RageForge.Core.Tests.csproj" />
+  </Folder>
+  <Folder Name="/tools/">
+    <Project Path="tools/RageForge.Probe/RageForge.Probe.csproj" />
+  </Folder>
+</Solution>
