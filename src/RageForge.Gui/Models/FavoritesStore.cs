@@ -25,9 +25,13 @@ public sealed class FavoritesStore
     private static readonly string NotesPath =
         Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "RageForge", "notes.json");
 
+    private static readonly string LabelsPath =
+        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "RageForge", "labels.json");
+
     private readonly Lock _gate = new();
     private readonly Dictionary<string, FavoriteEntry> _items = new(StringComparer.Ordinal);
     private readonly Dictionary<string, string> _notes = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, string> _labels = new(StringComparer.Ordinal);
 
     public event Action? Changed;
 
@@ -114,6 +118,36 @@ public sealed class FavoritesStore
         Changed?.Invoke();
     }
 
+    public string? GetLabel(string? key)
+    {
+        if (string.IsNullOrEmpty(key)) return null;
+        lock (_gate) return _labels.GetValueOrDefault(key);
+    }
+
+    public void SetLabel(string? key, string? label)
+    {
+        if (string.IsNullOrEmpty(key)) return;
+        var clean = label?.Trim();
+        lock (_gate)
+        {
+            if (string.IsNullOrEmpty(clean))
+            {
+                _labels.Remove(key);
+            }
+            else
+            {
+                _labels[key] = clean;
+                if (_items.TryGetValue(key, out var fav))
+                {
+                    _items[key] = fav with { Label = clean };
+                    SaveLocked();
+                }
+            }
+            SaveLabelsLocked();
+        }
+        Changed?.Invoke();
+    }
+
     private void Load()
     {
         try
@@ -152,6 +186,36 @@ public sealed class FavoritesStore
                     }
                 }
             }
+            if (File.Exists(LabelsPath))
+            {
+                var lJson = File.ReadAllText(LabelsPath);
+                var dict = JsonSerializer.Deserialize<Dictionary<string, string>>(lJson);
+                if (dict is not null)
+                {
+                    lock (_gate)
+                    {
+                        _labels.Clear();
+                        foreach (var (k, v) in dict)
+                        {
+                            if (!string.IsNullOrWhiteSpace(k) && !string.IsNullOrWhiteSpace(v))
+                                _labels[k] = v;
+                        }
+                    }
+                }
+            }
+        }
+        catch
+        {
+        }
+    }
+
+    private void SaveLabelsLocked()
+    {
+        try
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(LabelsPath)!);
+            var json = JsonSerializer.Serialize(_labels, JsonOptions);
+            File.WriteAllText(LabelsPath, json);
         }
         catch
         {

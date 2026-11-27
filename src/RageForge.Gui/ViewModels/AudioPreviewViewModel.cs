@@ -401,6 +401,12 @@ public sealed partial class AudioPreviewViewModel : ViewModelBase, IDisposable
             FavoriteLabel = fav.Label;
             Title = fav.Label != row.Name ? $"{fav.Label}  [{row.Name}]" : row.Name;
         }
+        else if (_favorites.GetLabel(key) is { } lbl)
+        {
+            IsFavorite = false;
+            FavoriteLabel = lbl;
+            Title = lbl != row.Name ? $"{lbl}  [{row.Name}]" : row.Name;
+        }
         else
         {
             IsFavorite = false;

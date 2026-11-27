@@ -81,6 +81,8 @@ public sealed class RowItem
     public string? FavoriteKey { get; init; }
     public bool IsFavorite { get; init; }
     public string? FavoriteLabel { get; init; }
+    public int RowNumber { get; set; }
+    public string RowNumberText => RowNumber > 0 ? RowNumber.ToString() : string.Empty;
 
     public string DisplayName => IsFolder
         ? (FavoriteLabel is { Length: > 0 } note ? $"{Name}  — {note}" : Name)
@@ -103,6 +105,25 @@ public sealed class RowItem
         FavoriteKey = FavoriteKey,
         IsFavorite = true,
         FavoriteLabel = fav.Label,
+        RowNumber = RowNumber,
+    };
+
+    public RowItem WithCustomLabel(string? label) => string.IsNullOrWhiteSpace(label) ? this : new()
+    {
+        Name = Name,
+        Type = Type,
+        Size = Size,
+        Location = Location,
+        Offset = Offset,
+        Glyph = Glyph,
+        Folder = Folder,
+        Entry = Entry,
+        Store = Store,
+        Texture = Texture,
+        FavoriteKey = FavoriteKey,
+        IsFavorite = IsFavorite,
+        FavoriteLabel = label,
+        RowNumber = RowNumber,
     };
 
     public bool IsFolder => Folder is not null;

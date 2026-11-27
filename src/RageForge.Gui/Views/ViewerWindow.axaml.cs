@@ -150,9 +150,15 @@ public partial class ViewerWindow : Window
             await EditFavoriteAsync();
             return;
         }
-        if (Vm is not { } vm || e.Source is TextBox) return;
+        if (e.Key == Key.F2 && Vm is { CanFavorite: true })
+        {
+            e.Handled = true;
+            await RenameCurrentAsync();
+            return;
+        }
+        if (Vm is not { } vm || e.Source is TextBox { IsReadOnly: false }) return;
 
-        if (e.KeyModifiers == KeyModifiers.None)
+        if (!e.KeyModifiers.HasFlag(KeyModifiers.Control) && !e.KeyModifiers.HasFlag(KeyModifiers.Alt) && !e.KeyModifiers.HasFlag(KeyModifiers.Meta))
         {
             var kb = RageForge.Gui.Models.KeybindingsStore.Shared;
             if (e.Key == kb.ToggleMute && vm.IsAudioOrVideo)
@@ -212,7 +218,7 @@ public partial class ViewerWindow : Window
                 vm.NavigateBy(1);
                 e.Handled = true;
                 break;
-            case Key.Up or Key.Down when vm.IsModel || vm.IsVideo || (vm.IsImage && !vm.HasDictionary):
+            case Key.Up or Key.Down when vm.IsLoading || vm.IsModel || vm.IsVideo || (vm.IsImage && !vm.HasDictionary):
                 vm.NavigateBy(e.Key == Key.Up ? -1 : 1);
                 e.Handled = true;
                 break;
@@ -259,6 +265,18 @@ public partial class ViewerWindow : Window
         double x = ratio * w;
         VideoTrackFill.Width = x;
         VideoTrackThumb.Margin = new Thickness(x - 6, 0, 0, 0);
+    }
+
+    private async Task RenameCurrentAsync()
+    {
+        if (Vm is not { CanFavorite: true } vm) return;
+        var dlg = FavoriteDialog.ForRename(vm.FavoriteLabel, vm.CurrentOriginalName, vm.HasCustomLabel);
+        var res = await dlg.ShowDialog<FavoriteDialogResult?>(this);
+        if (res is null) return;
+        if (res.Action == FavoriteDialogAction.Save)
+            vm.SetCustomLabel(res.Label);
+        else if (res.Action == FavoriteDialogAction.Remove)
+            vm.SetCustomLabel(null);
     }
 
     private async Task EditFavoriteAsync()

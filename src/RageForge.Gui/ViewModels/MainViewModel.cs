@@ -768,6 +768,10 @@ public sealed partial class MainViewModel : ViewModelBase, IDisposable
         }
         if (cts.IsCancellationRequested || node != CurrentNode) return;
 
+        int num = 0;
+        foreach (var r in rows)
+            if (!r.IsFolder) r.RowNumber = ++num;
+
         Rows = new ObservableCollection<RowItem>(rows);
         ItemsText = total > rows.Count ? $"{total:N0} items ({rows.Count:N0} shown, refine with search)" : $"{total:N0} items";
         if (node.Kind == NodeKind.Archive && node.Children.Count == 0)
@@ -823,7 +827,8 @@ public sealed partial class MainViewModel : ViewModelBase, IDisposable
             if ((i & 0xFFFF) == 0) ct.ThrowIfCancellationRequested();
             var e = source[i];
             if (needle.Length == 0 || e.Name.Contains(needle, StringComparison.OrdinalIgnoreCase)
-                || (FavoritesStore.TryGet(FavoritesStore.KeyOf(e))?.Label.Contains(needle, StringComparison.OrdinalIgnoreCase) ?? false))
+                || (FavoritesStore.TryGet(FavoritesStore.KeyOf(e))?.Label.Contains(needle, StringComparison.OrdinalIgnoreCase) ?? false)
+                || (FavoritesStore.GetLabel(FavoritesStore.KeyOf(e))?.Contains(needle, StringComparison.OrdinalIgnoreCase) ?? false))
                 matched.Add(e);
         }
         int total = folderRows.Count + matched.Count;
@@ -855,7 +860,9 @@ public sealed partial class MainViewModel : ViewModelBase, IDisposable
     }
 
     private RowItem AnnotateFavorite(RowItem row) =>
-        FavoritesStore.TryGet(row.FavoriteKey) is { } fav ? row.WithFavorite(fav) : row;
+        FavoritesStore.TryGet(row.FavoriteKey) is { } fav ? row.WithFavorite(fav)
+        : FavoritesStore.GetLabel(row.FavoriteKey) is { } lbl ? row.WithCustomLabel(lbl)
+        : row;
 
     public void Open(RowItem? row, IReadOnlyList<RowItem>? siblingSource = null)
     {
@@ -878,6 +885,15 @@ public sealed partial class MainViewModel : ViewModelBase, IDisposable
         var vm = new PreviewViewModel(row, FolderPath, GetCatalogAsync, ModelEntries, siblings, index, FavoritesStore);
         ViewerRequested?.Invoke(vm);
         _ = vm.LoadAsync();
+    }
+
+    public void SetCustomLabel(RowItem row, string? label)
+    {
+        var key = FavoritesStore.KeyOf(row, FolderPath);
+        if (string.IsNullOrEmpty(key)) return;
+        var clean = string.IsNullOrWhiteSpace(label) || label.Trim().Equals(row.Name, StringComparison.Ordinal) ? null : label.Trim();
+        FavoritesStore.SetLabel(key, clean);
+        Status = clean is null ? $"Cleared custom name for {row.Name}" : $"Renamed {row.Name} -> {clean}";
     }
 
     public void SetFavorite(RowItem row, string label)

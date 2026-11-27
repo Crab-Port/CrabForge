@@ -154,12 +154,31 @@ public sealed partial class PreviewViewModel : ViewModelBase, IDisposable
             FavoriteLabel = fav.Label;
             Title = fav.Label != _row.Name ? $"{fav.Label} [{_row.Name}]" : _row.Name;
         }
+        else if (_favorites?.GetLabel(key) is { } lbl)
+        {
+            IsFavorite = false;
+            FavoriteLabel = lbl;
+            Title = lbl != _row.Name ? $"{lbl} [{_row.Name}]" : _row.Name;
+        }
         else
         {
             IsFavorite = false;
             FavoriteLabel = string.Empty;
             Title = _row.Name;
         }
+    }
+
+    public bool HasCustomLabel => !string.IsNullOrEmpty(FavoriteLabel) && !FavoriteLabel.Equals(_row.Name, StringComparison.Ordinal);
+
+    public void SetCustomLabel(string? label)
+    {
+        if (_favorites is null) return;
+        var key = FavoritesStore.KeyOf(_row, _gameRoot);
+        if (string.IsNullOrEmpty(key)) return;
+        var clean = string.IsNullOrWhiteSpace(label) || label.Trim().Equals(_row.Name, StringComparison.Ordinal) ? null : label.Trim();
+        _favorites.SetLabel(key, clean);
+        UpdateFavoriteState();
+        Status = clean is null ? $"Cleared custom name for {_row.Name}" : $"Renamed -> {clean}";
     }
     public bool CanNavigate => _siblings.Count > 1;
     public bool CanNavigatePrev => _siblingIndex > 0;
@@ -489,7 +508,7 @@ public sealed partial class PreviewViewModel : ViewModelBase, IDisposable
                 Mode = PreviewMode.Video;
                 Info = RowItem.FormatSize((ulong)data.Length);
                 if (FindRadVideo() is not null)
-                    _ = PlayVideoAsync();
+                    _ = AutoPlayVideoDebouncedAsync(ct);
                 return;
 
             case ResourceKind.Shader:
@@ -782,6 +801,19 @@ public sealed partial class PreviewViewModel : ViewModelBase, IDisposable
         return null;
     }
 
+    private async Task AutoPlayVideoDebouncedAsync(CancellationToken ct)
+    {
+        try
+        {
+            await Task.Delay(200, ct);
+            if (!ct.IsCancellationRequested && !_disposed && Mode == PreviewMode.Video)
+                await PlayVideoAsync();
+        }
+        catch (OperationCanceledException)
+        {
+        }
+    }
+
     [RelayCommand]
     private async Task PlayVideoAsync()
     {
@@ -880,7 +912,7 @@ public sealed partial class PreviewViewModel : ViewModelBase, IDisposable
                 {
                     Status = "Decoding audio...";
                     var wavPath = Path.Combine(workDir, "audio.wav");
-                    await RunToolAsync(rad, $"BinkConv \"{bk2Path}\" \"{wavPath}\" /NoVideo /InputTrack{tracks.Min()} /O /#");
+                    await RunToolAsync(rad, $"BinkConv \"{bk2Path}\" \"{wavPath}\" /NoVideo /InputTrack{tracks.Min()} /O /#", ct);
                     ct.ThrowIfCancellationRequested();
                     if (File.Exists(wavPath) && new FileInfo(wavPath).Length > 44)
                         _videoWavBytes = await File.ReadAllBytesAsync(wavPath, ct);
@@ -1202,7 +1234,7 @@ public sealed partial class PreviewViewModel : ViewModelBase, IDisposable
         }
     }
 
-    private static async Task<(int ExitCode, string Stderr)> RunToolAsync(string exe, string args)
+    private static async Task<(int ExitCode, string Stderr)> RunToolAsync(string exe, string args, CancellationToken ct = default)
     {
         using var proc = new Process
         {
@@ -1215,10 +1247,19 @@ public sealed partial class PreviewViewModel : ViewModelBase, IDisposable
             }
         };
         proc.Start();
-        using var hideCts = new CancellationTokenSource();
+        using var killReg = ct.Register(() =>
+        {
+            try
+            {
+                if (!proc.HasExited)
+                    proc.Kill(entireProcessTree: true);
+            }
+            catch { }
+        });
+        using var hideCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
         _ = HideProcessWindowsAsync(proc, hideCts.Token);
         var errTask = proc.StandardError.ReadToEndAsync();
-        await proc.WaitForExitAsync();
+        await proc.WaitForExitAsync(ct);
         hideCts.Cancel();
         var err = await errTask;
         return (proc.ExitCode, err);
@@ -1235,11 +1276,18 @@ public sealed partial class PreviewViewModel : ViewModelBase, IDisposable
     [System.Runtime.InteropServices.DllImport("user32.dll")]
     private static extern bool ShowWindow(nint hWnd, int nCmdShow);
 
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    private static extern nint GetForegroundWindow();
+
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    private static extern bool SetForegroundWindow(nint hWnd);
+
     private static async Task HideProcessWindowsAsync(Process proc, CancellationToken ct)
     {
         if (!OperatingSystem.IsWindows()) return;
         int pid;
         try { pid = proc.Id; } catch { return; }
+        nint prevFg = GetForegroundWindow();
 
         for (int i = 0; i < 200 && !ct.IsCancellationRequested; i++)
         {
@@ -1247,13 +1295,21 @@ public sealed partial class PreviewViewModel : ViewModelBase, IDisposable
             try { exited = proc.HasExited; } catch { return; }
             if (exited) return;
 
+            bool stoleFocus = false;
             EnumWindows((hWnd, _) =>
             {
                 GetWindowThreadProcessId(hWnd, out uint wPid);
                 if (wPid == (uint)pid)
+                {
+                    if (GetForegroundWindow() == hWnd)
+                        stoleFocus = true;
                     ShowWindow(hWnd, 0);
+                }
                 return true;
             }, 0);
+
+            if (stoleFocus && prevFg != 0)
+                SetForegroundWindow(prevFg);
 
             try { await Task.Delay(15, ct); }
             catch (OperationCanceledException) { return; }

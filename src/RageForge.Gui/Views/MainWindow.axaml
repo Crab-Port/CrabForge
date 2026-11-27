@@ -29,6 +29,7 @@
                 <MenuItem Header="_Open" Name="MenuOpen" InputGesture="Enter" />
                 <MenuItem Header="_Extract to folder..." Name="MenuExtract" InputGesture="Ctrl+E" HotKey="Ctrl+E" />
                 <Separator />
+                <MenuItem Header="Re_name..." Name="MenuRename" InputGesture="F2" />
                 <MenuItem Header="Add / _Rename Favorite..." Name="MenuFavorite" InputGesture="Ctrl+D" HotKey="Ctrl+D" />
                 <MenuItem Header="Re_move from Favorites" Name="MenuUnfavorite" />
                 <Separator />
@@ -350,6 +351,8 @@
                 <Border DockPanel.Dock="Top" BorderBrush="{DynamicResource RfBorder}" BorderThickness="0,0,0,1"
                         Background="{DynamicResource RfSurface}">
                     <DockPanel Margin="0,0,14,0">
+                        <TextBlock DockPanel.Dock="Left" Text="#" Width="48" Padding="0,0,8,0" TextAlignment="Right"
+                                   VerticalAlignment="Center" Foreground="{DynamicResource RfSubtle}" FontFamily="{StaticResource RfMono}" FontSize="11" />
                         <Grid DockPanel.Dock="Right" Width="{Binding LocationColumnWidth}" IsVisible="{Binding ShowLocationColumn}" ColumnDefinitions="6,*">
                             <Border Name="ResizeLocationHandle" Grid.Column="0" Background="Transparent" Cursor="SizeWestEast" ToolTip.Tip="Drag to resize Location">
                                 <Border Width="1" Background="{DynamicResource RfBorder}" HorizontalAlignment="Center" Margin="0,4" />
@@ -380,6 +383,7 @@
                             <MenuItem Header="Open" Name="CtxOpen" FontWeight="SemiBold" />
                             <MenuItem Header="Extract to folder..." Name="CtxExtract" />
                             <Separator />
+                            <MenuItem Header="Rename..." Name="CtxRename" />
                             <MenuItem Header="Add / Rename Favorite..." Name="CtxFavorite" />
                             <MenuItem Header="Remove from Favorites" Name="CtxUnfavorite" />
                             <Separator />
@@ -394,6 +398,9 @@
                     <ListBox.ItemTemplate>
                         <DataTemplate DataType="m:RowItem">
                             <DockPanel Background="Transparent">
+                                <TextBlock DockPanel.Dock="Left" Text="{Binding RowNumberText}" Width="48" Padding="0,0,8,0"
+                                           TextAlignment="Right" VerticalAlignment="Center" Foreground="{DynamicResource RfSubtle}"
+                                           FontFamily="{StaticResource RfMono}" FontSize="11" />
                                 <TextBlock DockPanel.Dock="Right" Text="{Binding Location}" Padding="6,0" VerticalAlignment="Center"
                                            Width="{Binding $parent[Window].((vm:MainViewModel)DataContext).LocationColumnWidth}"
                                            IsVisible="{Binding $parent[Window].((vm:MainViewModel)DataContext).ShowLocationColumn}"

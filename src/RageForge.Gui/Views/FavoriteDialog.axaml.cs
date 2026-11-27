@@ -35,4 +35,14 @@ public partial class FavoriteDialog : Window
         OriginalText.Text = $"Original: {originalName}";
         RemoveButton.IsVisible = isExisting;
     }
+
+    public static FavoriteDialog ForRename(string currentLabel, string originalName, bool hasCustomLabel)
+    {
+        var dlg = new FavoriteDialog(currentLabel, originalName, hasCustomLabel)
+        {
+            Title = "Rename item",
+        };
+        dlg.RemoveButton.Content = "Clear name";
+        return dlg;
+    }
 }

@@ -33,6 +33,8 @@ public partial class MainWindow : Window
         CtxOpen.Click += (_, _) => Vm?.Open(List.SelectedItem as RowItem);
         MenuExtract.Click += async (_, _) => await ExtractAsync();
         CtxExtract.Click += async (_, _) => await ExtractAsync();
+        MenuRename.Click += async (_, _) => await RenameRowAsync(ActiveSelectedRow());
+        CtxRename.Click += async (_, _) => await RenameRowAsync(List.SelectedItem as RowItem);
         MenuFavorite.Click += async (_, _) => await FavoriteRowAsync(ActiveSelectedRow());
         CtxFavorite.Click += async (_, _) => await FavoriteRowAsync(List.SelectedItem as RowItem);
         MenuUnfavorite.Click += (_, _) => UnfavoriteRow(ActiveSelectedRow());
@@ -190,7 +192,7 @@ public partial class MainWindow : Window
                 e.Handled = true;
                 break;
             case Key.F2:
-                _ = FavoriteRowAsync(List.SelectedItem as RowItem);
+                _ = RenameRowAsync(List.SelectedItem as RowItem);
                 e.Handled = true;
                 break;
         }
@@ -538,6 +540,27 @@ public partial class MainWindow : Window
             vm.SetNodeNote(node, null);
     }
 
+    private async Task RenameRowAsync(RowItem? row)
+    {
+        if (Vm is not { } vm || row is null) return;
+        if (row.Folder is { } folder)
+        {
+            await EditTreeNoteAsync(folder);
+            return;
+        }
+        var key = FavoritesStore.KeyOf(row, vm.FolderPath);
+        if (string.IsNullOrEmpty(key)) return;
+        var current = vm.FavoritesStore.TryGet(key)?.Label ?? vm.FavoritesStore.GetLabel(key) ?? string.Empty;
+        bool hasCustom = !string.IsNullOrWhiteSpace(current) && !current.Equals(row.Name, StringComparison.Ordinal);
+        var dlg = FavoriteDialog.ForRename(current, row.Name, hasCustom);
+        var res = await dlg.ShowDialog<FavoriteDialogResult?>(this);
+        if (res is null) return;
+        if (res.Action == FavoriteDialogAction.Save)
+            vm.SetCustomLabel(row, res.Label);
+        else if (res.Action == FavoriteDialogAction.Remove)
+            vm.SetCustomLabel(row, null);
+    }
+
     private async Task FavoriteRowAsync(RowItem? row)
     {
         if (Vm is not { } vm || row is null) return;
@@ -549,7 +572,8 @@ public partial class MainWindow : Window
         var key = FavoritesStore.KeyOf(row, vm.FolderPath);
         if (string.IsNullOrEmpty(key)) return;
         var existing = vm.FavoritesStore.TryGet(key);
-        var dlg = new FavoriteDialog(existing?.Label ?? row.Name, row.Name, existing is not null);
+        var initial = existing?.Label ?? vm.FavoritesStore.GetLabel(key) ?? row.Name;
+        var dlg = new FavoriteDialog(initial, row.Name, existing is not null);
         var res = await dlg.ShowDialog<FavoriteDialogResult?>(this);
         if (res is null) return;
         if (res.Action == FavoriteDialogAction.Save)
