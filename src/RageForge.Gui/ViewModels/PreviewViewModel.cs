@@ -820,7 +820,7 @@ public sealed partial class PreviewViewModel : ViewModelBase, IDisposable
         if (_data is null || _row.Entry is not { } e) return;
         if (IsVideoPlaying)
         {
-            StopVideo();
+            PauseVideo();
             return;
         }
         if (FindRadVideo() is not { } rad)
@@ -834,13 +834,22 @@ public sealed partial class PreviewViewModel : ViewModelBase, IDisposable
     }
 
     [RelayCommand]
-    public void StopVideo()
+    public void PauseVideo()
     {
         _videoPlayCts?.Cancel();
         _videoPlayCts?.Dispose();
         _videoPlayCts = null;
         _player.Stop();
         IsVideoPlaying = false;
+    }
+
+    [RelayCommand]
+    public void StopVideo()
+    {
+        PauseVideo();
+        VideoPosition = 0;
+        if (VideoDuration > 0)
+            VideoTimeText = $"{FormatClock(0)} / {FormatClock(VideoDuration)}";
     }
 
     public void PreviewScrubFrame(double targetSeconds)
@@ -879,7 +888,7 @@ public sealed partial class PreviewViewModel : ViewModelBase, IDisposable
 
     private async Task StartVideoPlaybackAsync(string rad, IndexEntry e, double startSeconds)
     {
-        StopVideo();
+        PauseVideo();
         var playCts = _videoPlayCts = new CancellationTokenSource();
         var ct = playCts.Token;
 

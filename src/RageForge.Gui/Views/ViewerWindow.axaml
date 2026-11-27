@@ -74,7 +74,13 @@
                             <TextBlock Text="Play" VerticalAlignment="Center" />
                         </StackPanel>
                     </Button>
-                    <Button Classes="tool" IsVisible="{Binding IsVideo}" Command="{Binding StopVideoCommand}" IsEnabled="{Binding IsVideoPlaying}">
+                    <Button Classes="tool" IsVisible="{Binding IsVideo}" Command="{Binding PauseVideoCommand}" IsEnabled="{Binding IsVideoPlaying}">
+                        <StackPanel Orientation="Horizontal" Spacing="6">
+                            <TextBlock Classes="icon" Text="&#xE769;" />
+                            <TextBlock Text="Pause" VerticalAlignment="Center" />
+                        </StackPanel>
+                    </Button>
+                    <Button Classes="tool" IsVisible="{Binding IsVideo}" Command="{Binding StopVideoCommand}">
                         <StackPanel Orientation="Horizontal" Spacing="6">
                             <TextBlock Classes="icon" Text="&#xE71A;" />
                             <TextBlock Text="Stop" VerticalAlignment="Center" />

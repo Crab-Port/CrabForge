@@ -51,7 +51,9 @@ public sealed partial class AudioPreviewViewModel : ViewModelBase, IDisposable
     [ObservableProperty] private string _title = string.Empty;
     [ObservableProperty] private string _info = string.Empty;
     [ObservableProperty] private AudioTrack? _selectedTrack;
-    [ObservableProperty] private bool _isPlaying;
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(CanStop))]
+    private bool _isPlaying;
     [ObservableProperty] private bool _autoPlay;
     [ObservableProperty] private RowItem? _currentRow;
 
@@ -64,8 +66,10 @@ public sealed partial class AudioPreviewViewModel : ViewModelBase, IDisposable
     [ObservableProperty] private string _videoMetadata = string.Empty;
 
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(TimeText))]
+    [NotifyPropertyChangedFor(nameof(TimeText), nameof(CanStop))]
     private double _positionSeconds;
+
+    public bool CanStop => IsPlaying || PositionSeconds > 0.01;
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(TimeText))]
@@ -287,6 +291,16 @@ public sealed partial class AudioPreviewViewModel : ViewModelBase, IDisposable
     }
 
     [RelayCommand]
+    public void Pause()
+    {
+        if (!IsPlaying) return;
+        PositionSeconds = Math.Clamp(_player.PlaybackPositionSeconds ?? _player.Position.TotalSeconds, 0, Math.Max(0, DurationSeconds));
+        _timer.Stop();
+        _player.Stop();
+        IsPlaying = false;
+    }
+
+    [RelayCommand]
     public void Stop()
     {
         _timer.Stop();
@@ -322,7 +336,7 @@ public sealed partial class AudioPreviewViewModel : ViewModelBase, IDisposable
 
     public void TogglePlayStop()
     {
-        if (IsPlaying) Stop();
+        if (IsPlaying) Pause();
         else Play();
     }
 

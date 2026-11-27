@@ -77,7 +77,7 @@ public partial class ViewerWindow : Window
         {
             if (Vm is not { IsVideo: true } vm || !e.GetCurrentPoint(VideoTrackHit).Properties.IsLeftButtonPressed) return;
             _isScrubbingVideo = true;
-            vm.StopVideo();
+            vm.PauseVideo();
             e.Pointer.Capture(VideoTrackHit);
             ScrubToPointer(e);
             e.Handled = true;
