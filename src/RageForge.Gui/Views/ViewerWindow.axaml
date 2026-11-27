@@ -39,16 +39,10 @@
                 </StackPanel>
 
                 <StackPanel Orientation="Horizontal" Spacing="2" Margin="8,0,0,0">
-                    <Button Classes="tool" IsVisible="{Binding IsModel}" Name="ResetViewButton" ToolTip.Tip="Reset camera to default (clears saved view)">
+                    <Button Classes="tool" IsVisible="{Binding IsModel}" Name="ResetViewButton" ToolTip.Tip="Reset camera to default (double-click)">
                         <StackPanel Orientation="Horizontal" Spacing="6">
                             <TextBlock Classes="icon" Text="&#xE8B3;" />
                             <TextBlock Text="Reset view" VerticalAlignment="Center" />
-                        </StackPanel>
-                    </Button>
-                    <Button Classes="tool" IsVisible="{Binding IsModel}" Name="SaveCameraButton" ToolTip.Tip="Save current camera angle &amp; zoom as default for 3D models">
-                        <StackPanel Orientation="Horizontal" Spacing="6">
-                            <TextBlock Classes="icon" Text="&#xE722;" />
-                            <TextBlock Text="Save camera" VerticalAlignment="Center" />
                         </StackPanel>
                     </Button>
                     <CheckBox IsVisible="{Binding IsModel}" Name="LockCameraCheck" Content="Lock camera" Margin="6,0"

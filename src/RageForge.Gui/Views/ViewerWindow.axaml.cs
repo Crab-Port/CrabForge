@@ -22,17 +22,11 @@ public partial class ViewerWindow : Window
         InitializeComponent();
         ExportButton.Click += async (_, _) => await ExportAsync();
         FavoriteButton.Click += async (_, _) => await EditFavoriteAsync();
-        Gpu.UseSavedCamera = true;
         ResetViewButton.Click += (_, _) =>
         {
             Gpu.ResetView(clearSaved: true);
             Vm?.ResetView();
             if (Vm is { } vm) vm.Status = "Reset 3D camera to default.";
-        };
-        SaveCameraButton.Click += (_, _) =>
-        {
-            Gpu.SaveCurrentCamera();
-            if (Vm is { } vm) vm.Status = "Saved 3D camera view.";
         };
         LockCameraCheck.IsCheckedChanged += (_, _) => Gpu.LockCamera = LockCameraCheck.IsChecked == true;
         Gpu.SceneLost += () => Avalonia.Threading.Dispatcher.UIThread.Post(() => Vm?.ReloadScene());
