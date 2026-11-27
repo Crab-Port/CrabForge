@@ -714,6 +714,37 @@ public sealed partial class PreviewViewModel : ViewModelBase, IDisposable
         IsPlaying = false;
     }
 
+    public void ToggleAudioPlayStop()
+    {
+        if (IsPlaying) StopAudio();
+        else PlayAudio();
+    }
+
+    public bool StepSubItem(int delta)
+    {
+        if (IsAudio && Tracks.Count > 1)
+        {
+            int cur = SelectedTrack is null ? 0 : Tracks.IndexOf(SelectedTrack);
+            int next = Math.Clamp(cur + delta, 0, Tracks.Count - 1);
+            if (next != cur)
+            {
+                bool wasPlaying = IsPlaying;
+                SelectedTrack = Tracks[next];
+                if (wasPlaying) PlayAudio();
+            }
+            return true;
+        }
+        if (IsImage && HasDictionary && DictTextures.Count > 1)
+        {
+            int cur = SelectedDictTexture is null ? 0 : DictTextures.IndexOf(SelectedDictTexture);
+            int next = Math.Clamp(cur + delta, 0, DictTextures.Count - 1);
+            if (next != cur)
+                SelectedDictTexture = DictTextures[next];
+            return true;
+        }
+        return false;
+    }
+
     private static string? FindBinkPlayer()
     {
         string[] candidates =

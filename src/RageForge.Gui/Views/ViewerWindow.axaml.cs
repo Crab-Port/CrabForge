@@ -22,11 +22,19 @@ public partial class ViewerWindow : Window
         InitializeComponent();
         ExportButton.Click += async (_, _) => await ExportAsync();
         FavoriteButton.Click += async (_, _) => await EditFavoriteAsync();
+        Gpu.UseSavedCamera = true;
         ResetViewButton.Click += (_, _) =>
         {
-            Gpu.ResetView();
+            Gpu.ResetView(clearSaved: true);
             Vm?.ResetView();
+            if (Vm is { } vm) vm.Status = "Reset 3D camera to default.";
         };
+        SaveCameraButton.Click += (_, _) =>
+        {
+            Gpu.SaveCurrentCamera();
+            if (Vm is { } vm) vm.Status = "Saved 3D camera view.";
+        };
+        LockCameraCheck.IsCheckedChanged += (_, _) => Gpu.LockCamera = LockCameraCheck.IsChecked == true;
         Gpu.SceneLost += () => Avalonia.Threading.Dispatcher.UIThread.Post(() => Vm?.ReloadScene());
         Gpu.InitFailed += () => { if (Vm is { } vm) vm.UseSoftware = true; };
         DataContextChanged += (_, _) =>
@@ -150,16 +158,58 @@ public partial class ViewerWindow : Window
         }
         if (Vm is not { } vm || e.Source is TextBox) return;
 
-        switch (e.Key)
+        if (e.KeyModifiers == KeyModifiers.None)
         {
-            case Key.M when vm.IsAudioOrVideo:
+            var kb = RageForge.Gui.Models.KeybindingsStore.Shared;
+            if (e.Key == kb.ToggleMute && vm.IsAudioOrVideo)
+            {
                 vm.ToggleMute();
                 e.Handled = true;
-                break;
-            case Key.Space when vm.IsVideo:
-                vm.PlayVideoCommand.Execute(null);
+                return;
+            }
+            if (e.Key == kb.PlayPause)
+            {
+                if (vm.IsVideo)
+                {
+                    vm.PlayVideoCommand.Execute(null);
+                    e.Handled = true;
+                    return;
+                }
+                if (vm.IsAudio)
+                {
+                    vm.ToggleAudioPlayStop();
+                    e.Handled = true;
+                    return;
+                }
+            }
+            if (e.Key == kb.PrevFile && vm.Scene is null)
+            {
+                vm.NavigateBy(-1);
                 e.Handled = true;
-                break;
+                return;
+            }
+            if (e.Key == kb.NextFile && vm.Scene is null)
+            {
+                vm.NavigateBy(1);
+                e.Handled = true;
+                return;
+            }
+            if (e.Key == kb.PrevSubItem && vm.Scene is null)
+            {
+                if (!vm.StepSubItem(-1)) vm.NavigateBy(-1);
+                e.Handled = true;
+                return;
+            }
+            if (e.Key == kb.NextSubItem && vm.Scene is null)
+            {
+                if (!vm.StepSubItem(1)) vm.NavigateBy(1);
+                e.Handled = true;
+                return;
+            }
+        }
+
+        switch (e.Key)
+        {
             case Key.Left or Key.PageUp:
                 vm.NavigateBy(-1);
                 e.Handled = true;

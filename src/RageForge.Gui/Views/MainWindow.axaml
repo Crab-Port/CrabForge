@@ -62,6 +62,12 @@
             <MenuItem Header="_Tools">
                 <MenuItem Header="Export all _textures..." Name="MenuExportTextures" />
             </MenuItem>
+            <MenuItem Header="_Settings">
+                <MenuItem Header="_Keybindings..." Name="MenuKeybindings" />
+                <Separator />
+                <MenuItem Header="Check for _updates" Command="{Binding CheckForUpdateManualCommand}" />
+                <MenuItem Header="_Update from Git / Release" Command="{Binding InstallUpdateCommand}" />
+            </MenuItem>
         </Menu>
 
         <Border DockPanel.Dock="Top" Background="{DynamicResource RfChrome}"
@@ -122,7 +128,7 @@
                 </TextBox>
                 <Button Grid.Column="7" Classes="tool" Margin="4,0,0,0" Command="{Binding GlobalSearchCommand}"
                         Content="Search all" ToolTip.Tip="Search every indexed file by name" />
-                <Button Grid.Column="8" Classes="tool" Margin="6,0,0,0" Command="{Binding OpenUpdatePageCommand}"
+                <Button Grid.Column="8" Classes="tool" Margin="6,0,0,0" Command="{Binding InstallUpdateCommand}"
                         IsVisible="{Binding HasUpdate}" ToolTip.Tip="{Binding UpdateTip}">
                     <TextBlock Classes="icon" Text="&#xE896;" Foreground="#2EA043" FontWeight="Bold" />
                 </Button>
@@ -297,7 +303,7 @@
             </DockPanel>
         </Panel>
 
-        <Grid ColumnDefinitions="290,Auto,*" IsVisible="{Binding IsExplorerMode}">
+        <Grid ColumnDefinitions="290,Auto,*,Auto,Auto" IsVisible="{Binding IsExplorerMode}">
 
             <TreeView Grid.Column="0" Name="Tree" ItemsSource="{Binding Roots}" SelectedItem="{Binding SelectedTreeNode}"
                       Background="{DynamicResource RfSurface}" Padding="2,4">
@@ -325,6 +331,7 @@
             <GridSplitter Grid.Column="1" Width="1" Background="{DynamicResource RfBorder}" ResizeDirection="Columns" />
 
             <DockPanel Grid.Column="2">
+                <Border Name="ExplorerListFocusBar" DockPanel.Dock="Top" Height="2" Background="Transparent" />
                 <Border DockPanel.Dock="Top" BorderBrush="{DynamicResource RfBorder}" BorderThickness="0,0,0,1"
                         Background="{DynamicResource RfSurface}">
                     <Grid ColumnDefinitions="*,220,110,200" Margin="0,0,14,0">
@@ -375,6 +382,85 @@
                     </ListBox.ItemTemplate>
                 </ListBox>
             </DockPanel>
+
+            <GridSplitter Grid.Column="3" Width="1" IsVisible="{Binding AudioPreview.IsOpen}" Background="{DynamicResource RfBorder}" ResizeDirection="Columns" />
+
+            <Border Name="AudioPreviewPane" Grid.Column="4" Width="340" IsVisible="{Binding AudioPreview.IsOpen}"
+                    Background="{DynamicResource RfSurface}">
+                <DockPanel DataContext="{Binding AudioPreview}" x:DataType="vm:AudioPreviewViewModel">
+                    <Border Name="AudioPreviewFocusBar" DockPanel.Dock="Top" Height="2" Background="Transparent" />
+                    <Border DockPanel.Dock="Top" Background="{DynamicResource RfChrome}"
+                            BorderBrush="{DynamicResource RfBorder}" BorderThickness="0,0,0,1" Padding="8,6">
+                        <DockPanel>
+                            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Spacing="2">
+                                <Button Classes="tool" Name="AudioPreviewFavButton" ToolTip.Tip="{Binding FavoriteTip}">
+                                    <TextBlock Classes="icon" Text="{Binding FavoriteGlyph}" Foreground="#FFF59E0B" />
+                                </Button>
+                                <Button Classes="tool" Name="AudioPreviewExportButton" ToolTip.Tip="Export selected track as WAV">
+                                    <TextBlock Classes="icon" Text="&#xE74E;" />
+                                </Button>
+                                <Button Classes="tool" Command="{Binding CloseCommand}" ToolTip.Tip="Close audio preview">
+                                    <TextBlock Classes="icon" Text="&#xE711;" />
+                                </Button>
+                            </StackPanel>
+                            <TextBlock Text="{Binding Title}" FontWeight="SemiBold" VerticalAlignment="Center"
+                                       TextTrimming="CharacterEllipsis" Margin="0,0,8,0" />
+                        </DockPanel>
+                    </Border>
+
+                    <StackPanel DockPanel.Dock="Top" Spacing="6" Margin="8,8,8,6">
+                        <StackPanel Orientation="Horizontal" Spacing="4">
+                            <Button Classes="tool" Command="{Binding PlayCommand}">
+                                <StackPanel Orientation="Horizontal" Spacing="6">
+                                    <TextBlock Classes="icon" Text="&#xE768;" />
+                                    <TextBlock Text="Play" VerticalAlignment="Center" />
+                                </StackPanel>
+                            </Button>
+                            <Button Classes="tool" Command="{Binding StopCommand}" IsEnabled="{Binding IsPlaying}">
+                                <StackPanel Orientation="Horizontal" Spacing="6">
+                                    <TextBlock Classes="icon" Text="&#xE71A;" />
+                                    <TextBlock Text="Stop" VerticalAlignment="Center" />
+                                </StackPanel>
+                            </Button>
+                            <CheckBox IsChecked="{Binding AutoPlay}" Content="Auto-play" Margin="8,0,0,0" VerticalAlignment="Center"
+                                      ToolTip.Tip="Automatically play the next track in this audio archive when the current track finishes" />
+                        </StackPanel>
+
+                        <Grid ColumnDefinitions="Auto,*,Auto">
+                            <Button Grid.Column="0" Classes="tool" Command="{Binding ToggleMuteCommand}" ToolTip.Tip="Mute / Unmute">
+                                <TextBlock Classes="icon" Text="{Binding VolumeGlyph}" />
+                            </Button>
+                            <Slider Grid.Column="1" Minimum="0" Maximum="100" Value="{Binding VolumePercent}"
+                                    VerticalAlignment="Center" Margin="6,0" ToolTip.Tip="Volume" />
+                            <TextBlock Grid.Column="2" Text="{Binding VolumeText}" Width="36"
+                                       Foreground="{DynamicResource RfSubtle}" VerticalAlignment="Center"
+                                       FontFamily="{StaticResource RfMono}" FontSize="11" />
+                        </Grid>
+                    </StackPanel>
+
+                    <Border DockPanel.Dock="Bottom" Background="{DynamicResource RfChrome}"
+                            BorderBrush="{DynamicResource RfBorder}" BorderThickness="0,1,0,0" Padding="8,4">
+                        <Grid ColumnDefinitions="*,Auto">
+                            <TextBlock Text="{Binding Info}" Foreground="{DynamicResource RfSubtle}" FontSize="11"
+                                       TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
+                            <ProgressBar Grid.Column="1" IsIndeterminate="True" IsVisible="{Binding IsLoading}"
+                                         Width="60" Height="4" MinHeight="4" VerticalAlignment="Center" Margin="8,0,0,0" />
+                        </Grid>
+                    </Border>
+
+                    <ListBox Name="AudioPreviewTrackList" ItemsSource="{Binding Tracks}" SelectedItem="{Binding SelectedTrack}"
+                             Background="{DynamicResource RfSurface}" BorderThickness="0,1,0,0" BorderBrush="{DynamicResource RfBorder}">
+                        <ListBox.ItemTemplate>
+                            <DataTemplate x:DataType="vm:AudioTrack">
+                                <StackPanel Orientation="Horizontal" Spacing="8" Margin="4,2">
+                                    <TextBlock Classes="icon" Text="&#xE8D6;" Foreground="{DynamicResource RfFileGlyph}" />
+                                    <TextBlock Text="{Binding Display}" FontFamily="{StaticResource RfMono}" FontSize="11" VerticalAlignment="Center" />
+                                </StackPanel>
+                            </DataTemplate>
+                        </ListBox.ItemTemplate>
+                    </ListBox>
+                </DockPanel>
+            </Border>
         </Grid>
         </Panel>
     </DockPanel>

@@ -253,7 +253,7 @@ public sealed class ModelViewport : OpenGlControlBase, Avalonia.Rendering.ICusto
     private Vector3 _pan;
     private Vector3 _reportedEye = new(float.NaN);
     private Point? _last;
-    private bool _panning, _aerial, _streaming;
+    private bool _panning, _aerial, _streaming, _hasModelCamera;
     private double _lastFrame, _statsAt, _frameMs;
     private int _frames, _drawCalls, _triangles;
 
@@ -299,6 +299,10 @@ public sealed class ModelViewport : OpenGlControlBase, Avalonia.Rendering.ICusto
     }
 
     public bool IsReady { get; private set; }
+
+    public bool LockCamera { get; set; }
+
+    public bool UseSavedCamera { get; set; }
 
     public Func<ulong, uint, MipChain?>? TextureSource { get; set; }
 
@@ -361,6 +365,21 @@ public sealed class ModelViewport : OpenGlControlBase, Avalonia.Rendering.ICusto
         ResetView();
     }
 
+    public void SaveCurrentCamera()
+    {
+        float zoomFactor = _radius > 1e-4f ? _distance / _radius : 2.6f;
+        var relPan = _radius > 1e-4f ? _pan / _radius : Vector3.Zero;
+        RageForge.Gui.Models.CameraStore.Save(
+            new RageForge.Gui.Models.SavedCamera(_yaw, _pitch, zoomFactor, relPan.X, relPan.Y, relPan.Z));
+    }
+
+    public void ResetView(bool clearSaved)
+    {
+        if (clearSaved)
+            RageForge.Gui.Models.CameraStore.Clear();
+        ResetView();
+    }
+
     public void ResetView()
     {
         _yaw = 0.7f;
@@ -379,6 +398,7 @@ public sealed class ModelViewport : OpenGlControlBase, Avalonia.Rendering.ICusto
         {
             _pitch = 0.45f;
             _distance = _radius * 2.6f;
+            _hasModelCamera = true;
         }
         RequestNextFrameRendering();
     }
@@ -416,8 +436,32 @@ public sealed class ModelViewport : OpenGlControlBase, Avalonia.Rendering.ICusto
                     Add(new Vector3(p.X, p.Y, p.Z));
         }
         if (min.X > max.X) return;
+        float oldRadius = _radius;
         _center = (min + max) * 0.5f;
         _radius = MathF.Max(0.01f, (max - min).Length() * 0.5f);
+
+        if (Scene is null && !_streaming)
+        {
+            if (LockCamera && _hasModelCamera)
+            {
+                float zoomFactor = oldRadius > 1e-4f ? _distance / oldRadius : 2.6f;
+                float scale = oldRadius > 1e-4f ? _radius / oldRadius : 1f;
+                _distance = MathF.Max(0.05f, _radius * zoomFactor);
+                _pan *= scale;
+                RequestNextFrameRendering();
+                return;
+            }
+            if (UseSavedCamera && RageForge.Gui.Models.CameraStore.Load() is { } saved)
+            {
+                _yaw = saved.Yaw;
+                _pitch = Math.Clamp(saved.Pitch, -1.55f, 1.55f);
+                _distance = MathF.Max(0.05f, _radius * Math.Clamp(saved.ZoomFactor, 0.05f, 40f));
+                _pan = new Vector3(saved.PanX, saved.PanY, saved.PanZ) * _radius;
+                _hasModelCamera = true;
+                RequestNextFrameRendering();
+                return;
+            }
+        }
         ResetView();
     }
 

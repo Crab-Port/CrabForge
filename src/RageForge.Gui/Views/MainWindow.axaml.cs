@@ -3,10 +3,14 @@
 using System.IO;
 using System.Linq;
 using System.Threading.Tasks;
+using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Input.Platform;
+using Avalonia.Interactivity;
+using Avalonia.Media;
 using Avalonia.Platform.Storage;
+using Avalonia.VisualTree;
 using RageForge.Gui.Models;
 using RageForge.Gui.ViewModels;
 
@@ -14,6 +18,9 @@ namespace RageForge.Gui.Views;
 
 public partial class MainWindow : Window
 {
+    private static readonly IBrush ActivePaneBrush = new SolidColorBrush(Color.Parse("#3B82F6"));
+    private bool _audioPaneActive;
+
     public MainWindow()
     {
         InitializeComponent();
@@ -33,11 +40,6 @@ public partial class MainWindow : Window
         {
             if (Tree.SelectedItem is TreeNode n) Vm?.SetNodeNote(n, null);
         };
-        Tree.DoubleTapped += async (_, _) =>
-        {
-            if (Tree.SelectedItem is TreeNode n && n.Kind is NodeKind.Archive or NodeKind.ArchiveCategory or NodeKind.Category or NodeKind.TextureStore)
-                await EditTreeNoteAsync(n);
-        };
         Tree.KeyDown += async (_, e) =>
         {
             if (e.Key == Key.F2 && Tree.SelectedItem is TreeNode n)
@@ -46,6 +48,9 @@ public partial class MainWindow : Window
                 e.Handled = true;
             }
         };
+        AudioPreviewTrackList.DoubleTapped += (_, _) => Vm?.AudioPreview.PlayCommand.Execute(null);
+        AudioPreviewFavButton.Click += async (_, _) => await FavoriteRowAsync(Vm?.AudioPreview.CurrentRow);
+        AudioPreviewExportButton.Click += async (_, _) => await ExportAudioPreviewWavAsync();
         FavOpenButton.Click += (_, _) => Vm?.Open(FavList.SelectedItem as RowItem, Vm.Favorites.Items);
         FavRenameButton.Click += async (_, _) => await FavoriteRowAsync(FavList.SelectedItem as RowItem);
         FavRemoveButton.Click += (_, _) => UnfavoriteRow(FavList.SelectedItem as RowItem);
@@ -72,6 +77,7 @@ public partial class MainWindow : Window
         MenuProperties.Click += (_, _) => Properties();
         CtxProperties.Click += (_, _) => Properties();
         MenuExportTextures.Click += async (_, _) => await ExportTexturesAsync();
+        MenuKeybindings.Click += async (_, _) => await new KeybindingsDialog().ShowDialog(this);
         PedExportButton.Click += async (_, _) => await ExportPedAsync();
         CtxOpenWorld.Click += (_, _) => Vm?.OpenInWorld(List.SelectedItem as RowItem);
         PlaceList.DoubleTapped += (_, _) => Vm?.World.LoadSelectedCommand.Execute(null);
@@ -81,17 +87,31 @@ public partial class MainWindow : Window
 
         List.DoubleTapped += (_, _) => Vm?.Open(List.SelectedItem as RowItem);
         List.KeyDown += OnListKeyDown;
+        List.AddHandler(PointerPressedEvent, (_, _) => SetAudioPaneActive(false, focusControl: false), RoutingStrategies.Tunnel);
+        List.GotFocus += (_, _) => SetAudioPaneActive(false, focusControl: false);
+        AudioPreviewPane.AddHandler(PointerPressedEvent, (_, _) => SetAudioPaneActive(true, focusControl: false), RoutingStrategies.Tunnel);
+        AudioPreviewTrackList.GotFocus += (_, _) => SetAudioPaneActive(true, focusControl: false);
         SearchBox.KeyDown += (_, e) =>
         {
             if (e.Key != Key.Down || List.ItemCount == 0) return;
             if (List.SelectedIndex < 0) List.SelectedIndex = 0;
-            (List.ContainerFromIndex(List.SelectedIndex) as Control ?? List).Focus();
+            SetAudioPaneActive(false, focusControl: true);
             e.Handled = true;
         };
-        AddHandler(KeyDownEvent, OnWindowKeyDown, Avalonia.Interactivity.RoutingStrategies.Tunnel);
+        AddHandler(KeyDownEvent, OnWindowKeyDown, RoutingStrategies.Tunnel);
         DataContextChanged += (_, _) =>
         {
             if (Vm is not { } vm) return;
+            vm.AudioPreview.PropertyChanged += (_, e) =>
+            {
+                if (e.PropertyName == nameof(AudioPreviewViewModel.SelectedTrack) && vm.AudioPreview.SelectedTrack is { } tr)
+                    AudioPreviewTrackList.ScrollIntoView(tr);
+                if (e.PropertyName != nameof(AudioPreviewViewModel.IsOpen)) return;
+                if (!vm.AudioPreview.IsOpen)
+                    SetAudioPaneActive(false, focusControl: false);
+                else
+                    UpdatePaneFocusVisuals();
+            };
             vm.ViewerRequested += ShowViewer;
             vm.World.ChunkReady += (chunk, scene) => WorldViewport.AddChunk(chunk, scene, chunk.Level);
             vm.World.ChunkDropped += cell => WorldViewport.RemoveChunk(cell);
@@ -150,6 +170,146 @@ public partial class MainWindow : Window
                 SearchBox.SelectAll();
             }
             e.Handled = true;
+            return;
+        }
+
+        if (Vm is { IsPedsMode: true } pedVm && e.Source is not TextBox && e.KeyModifiers == KeyModifiers.None && pedVm.Peds.Peds.Count > 0)
+        {
+            var kb = KeybindingsStore.Shared;
+            int delta = e.Key == kb.PrevFile || e.Key == kb.PrevSubItem ? -1
+                : e.Key == kb.NextFile || e.Key == kb.NextSubItem ? 1 : 0;
+            if (delta != 0)
+            {
+                int cur = PedList.SelectedIndex;
+                int next = cur < 0 ? 0 : Math.Clamp(cur + delta, 0, pedVm.Peds.Peds.Count - 1);
+                PedList.SelectedIndex = next;
+                PedList.ScrollIntoView(pedVm.Peds.Peds[next]);
+                e.Handled = true;
+                return;
+            }
+        }
+
+        if (Vm is { IsExplorerMode: true } vm && e.Source is not TextBox && e.KeyModifiers == KeyModifiers.None)
+        {
+            var kb = KeybindingsStore.Shared;
+            bool inTree = IsInside(e.Source, Tree);
+
+            if (e.Key == kb.PlayPause && vm.AudioPreview.IsOpen)
+            {
+                vm.AudioPreview.TogglePlayStop();
+                e.Handled = true;
+                return;
+            }
+            if (e.Key == kb.ToggleMute && vm.AudioPreview.IsOpen)
+            {
+                vm.AudioPreview.ToggleMute();
+                e.Handled = true;
+                return;
+            }
+
+            bool isRight = e.Key == Key.Right || e.Key == kb.NextSubItem;
+            bool isLeft = e.Key == Key.Left || e.Key == kb.PrevSubItem;
+
+            if (isRight)
+            {
+                if (inTree && e.Key == Key.Right)
+                    return;
+                if (vm.AudioPreview.IsOpen && !_audioPaneActive)
+                    SetAudioPaneActive(true, focusControl: true);
+                e.Handled = true;
+                return;
+            }
+            if (isLeft)
+            {
+                if (inTree && e.Key == Key.Left)
+                    return;
+                if (_audioPaneActive)
+                    SetAudioPaneActive(false, focusControl: true);
+                e.Handled = true;
+                return;
+            }
+
+            bool isUp = e.Key == kb.PrevFile || e.Key == Key.Up;
+            bool isDown = e.Key == kb.NextFile || e.Key == Key.Down;
+            if (isUp || isDown)
+            {
+                if (inTree && e.Key is Key.Up or Key.Down)
+                    return;
+                int delta = isUp ? -1 : 1;
+                if (_audioPaneActive && vm.AudioPreview.IsOpen)
+                {
+                    vm.AudioPreview.StepTrack(delta);
+                    if (vm.AudioPreview.SelectedTrack is { } tr)
+                        AudioPreviewTrackList.ScrollIntoView(tr);
+                }
+                else
+                {
+                    if (inTree)
+                        SetAudioPaneActive(false, focusControl: true);
+                    StepExplorerFile(delta);
+                }
+                e.Handled = true;
+                return;
+            }
+        }
+    }
+
+    private static bool IsInside(object? source, Visual ancestor)
+        => source is Visual v && (ReferenceEquals(v, ancestor) || v.GetVisualAncestors().Any(a => ReferenceEquals(a, ancestor)));
+
+    private void SetAudioPaneActive(bool active, bool focusControl)
+    {
+        bool open = Vm?.AudioPreview.IsOpen == true;
+        _audioPaneActive = active && open;
+        UpdatePaneFocusVisuals();
+        if (!focusControl) return;
+
+        if (_audioPaneActive)
+        {
+            var ap = Vm!.AudioPreview;
+            if (ap.SelectedTrack is null && ap.Tracks.Count > 0)
+                ap.SelectedTrack = ap.Tracks[0];
+            if (ap.SelectedTrack is { } tr)
+            {
+                AudioPreviewTrackList.ScrollIntoView(tr);
+                int idx = ap.Tracks.IndexOf(tr);
+                (idx >= 0 ? AudioPreviewTrackList.ContainerFromIndex(idx) as Control : null)?.Focus();
+            }
+            else
+            {
+                AudioPreviewTrackList.Focus();
+            }
+        }
+        else
+        {
+            if (List.SelectedIndex >= 0)
+                (List.ContainerFromIndex(List.SelectedIndex) as Control ?? List).Focus();
+            else
+                List.Focus();
+        }
+    }
+
+    private void UpdatePaneFocusVisuals()
+    {
+        bool open = Vm?.AudioPreview.IsOpen == true;
+        ExplorerListFocusBar.Background = open && !_audioPaneActive ? ActivePaneBrush : Brushes.Transparent;
+        AudioPreviewFocusBar.Background = open && _audioPaneActive ? ActivePaneBrush : Brushes.Transparent;
+    }
+
+    private void StepExplorerFile(int delta)
+    {
+        if (Vm is not { } vm || vm.Rows.Count == 0) return;
+        int cur = List.SelectedIndex;
+        int idx = cur;
+        if (idx < 0)
+            idx = delta > 0 ? -1 : vm.Rows.Count;
+
+        for (int step = idx + delta; step >= 0 && step < vm.Rows.Count; step += delta)
+        {
+            if (vm.Rows[step].IsFolder) continue;
+            List.SelectedIndex = step;
+            List.ScrollIntoView(vm.Rows[step]);
+            return;
         }
     }
 
@@ -270,6 +430,20 @@ public partial class MainWindow : Window
     {
         if (Vm is not { } vm || row is null || row.IsFolder) return;
         vm.RemoveFavorite(row);
+    }
+
+    private async Task ExportAudioPreviewWavAsync()
+    {
+        if (Vm is not { } vm || vm.AudioPreview.SelectedTrack is null) return;
+        var name = vm.AudioPreview.SuggestedWavName();
+        var file = await StorageProvider.SaveFilePickerAsync(new FilePickerSaveOptions
+        {
+            Title = "Export Audio as WAV",
+            SuggestedFileName = name,
+            DefaultExtension = "wav",
+        });
+        if (file?.TryGetLocalPath() is { } path)
+            await vm.AudioPreview.ExportSelectedWavAsync(path);
     }
 
     private async Task CopyAsync(Func<RowItem, string> pick)

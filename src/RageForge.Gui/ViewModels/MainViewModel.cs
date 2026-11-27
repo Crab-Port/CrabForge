@@ -52,6 +52,7 @@ public sealed partial class MainViewModel : ViewModelBase, IDisposable
         World = new WorldViewModel(() => FolderPath, () => _all, ModelEntries, GetCatalogAsync, s => Status = s);
         Peds = new PedsViewModel(() => FolderPath, () => _all, GetCatalogAsync, s => Status = s);
         Favorites = new FavoritesViewModel(FavoritesStore, () => FolderPath, () => _all, () => _stores);
+        AudioPreview = new AudioPreviewViewModel(() => FolderPath, FavoritesStore, s => Status = s);
         _favoritesRoot.Count = FavoritesStore.Count;
         FavoritesStore.Changed += OnFavoritesChanged;
         try
@@ -75,6 +76,8 @@ public sealed partial class MainViewModel : ViewModelBase, IDisposable
     public PedsViewModel Peds { get; }
 
     public FavoritesViewModel Favorites { get; }
+
+    public AudioPreviewViewModel AudioPreview { get; }
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(IsExplorerMode))]
@@ -198,6 +201,12 @@ public sealed partial class MainViewModel : ViewModelBase, IDisposable
     [ObservableProperty] private TreeNode? _selectedTreeNode;
     [ObservableProperty] private ObservableCollection<RowItem> _rows = [];
     [ObservableProperty] private RowItem? _selectedRow;
+
+    partial void OnSelectedRowChanged(RowItem? value)
+    {
+        if (value?.Entry?.Kind == ResourceKind.Audio)
+            AudioPreview.LoadRow(value);
+    }
     [ObservableProperty] private string _searchText = string.Empty;
     [ObservableProperty] private string _sortColumn = "Name";
     [ObservableProperty] private bool _sortDescending;
@@ -244,7 +253,7 @@ public sealed partial class MainViewModel : ViewModelBase, IDisposable
     public bool HasUpdate => Update is not null;
 
     public string UpdateTip => Update is { } u
-        ? $"RageForge {u.Tag} is available (you have v{RageForge.Gui.Update.Updater.CurrentVersion}). Click to open the release page."
+        ? $"RageForge {u.Tag} is available (you have v{RageForge.Gui.Update.Updater.CurrentVersion}). Click to update and restart."
         : string.Empty;
 
     public async Task CheckForUpdateAsync()
@@ -256,6 +265,56 @@ public sealed partial class MainViewModel : ViewModelBase, IDisposable
         catch (Exception)
         {
             Update = null;
+        }
+    }
+
+    [RelayCommand]
+    private async Task CheckForUpdateManualAsync()
+    {
+        Status = "Checking for updates...";
+        try
+        {
+            Update = await RageForge.Gui.Update.Updater.CheckAsync();
+            Status = Update is { } u
+                ? $"Update available: {u.Tag} (Settings > Update from Git / Release)"
+                : $"Up to date (v{RageForge.Gui.Update.Updater.CurrentVersion}).";
+        }
+        catch (Exception ex)
+        {
+            Status = $"Update check failed: {ex.Message}";
+        }
+    }
+
+    [RelayCommand]
+    private async Task InstallUpdateAsync()
+    {
+        if (IsBusy) return;
+        IsBusy = true;
+        try
+        {
+            var u = Update ?? await RageForge.Gui.Update.Updater.CheckAsync();
+            if (u is null)
+            {
+                if (RageForge.Gui.Update.Updater.FindGitRepoRoot() is { } gitRoot)
+                {
+                    u = new Update.UpdateInfo(RageForge.Gui.Update.Updater.CurrentVersion, "git-main", "", null, gitRoot);
+                }
+                else
+                {
+                    Status = $"Already up to date (v{RageForge.Gui.Update.Updater.CurrentVersion}).";
+                    IsBusy = false;
+                    return;
+                }
+            }
+
+            await RageForge.Gui.Update.Updater.InstallAsync(u, new Progress<string>(s => Status = s));
+            if (Avalonia.Application.Current?.ApplicationLifetime is Avalonia.Controls.ApplicationLifetimes.IClassicDesktopStyleApplicationLifetime desktop)
+                desktop.Shutdown();
+        }
+        catch (Exception ex)
+        {
+            Status = $"Update failed: {ex.Message}";
+            IsBusy = false;
         }
     }
 
@@ -769,6 +828,8 @@ public sealed partial class MainViewModel : ViewModelBase, IDisposable
             Status = "Load the index or open the matching game folder to preview this favorite.";
             return;
         }
+        if (row.Entry?.Kind == ResourceKind.Audio)
+            AudioPreview.Stop();
         var source = siblingSource ?? Rows;
         var siblings = source.Where(r => !r.IsFolder && (r.Entry is not null || r.Texture is not null)).ToList();
         int index = siblings.IndexOf(row);
@@ -982,6 +1043,7 @@ public sealed partial class MainViewModel : ViewModelBase, IDisposable
     public void Dispose()
     {
         FavoritesStore.Changed -= OnFavoritesChanged;
+        AudioPreview.Dispose();
         World.Dispose();
         Peds.Dispose();
         _rowsCts?.Cancel();
