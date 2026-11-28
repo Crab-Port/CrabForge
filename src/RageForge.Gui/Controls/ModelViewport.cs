@@ -176,6 +176,9 @@ public sealed class ModelViewport : OpenGlControlBase, Avalonia.Rendering.ICusto
         public GpuTexture? Mask { get; init; }
         public GpuTexture[] Layers { get; init; } = [];
         public int IndexType { get; init; } = GL_UNSIGNED_INT;
+        public uint[]? RawIndices { get; init; }
+        public int WireIbo { get; set; }
+        public int WireCount { get; set; }
     }
 
     private sealed record GpuBatch(GpuMesh Mesh, Vector3 Center, float Radius, bool Small, int Triangles);
@@ -303,6 +306,19 @@ public sealed class ModelViewport : OpenGlControlBase, Avalonia.Rendering.ICusto
     public bool LockCamera { get; set; }
 
     public bool UseSavedCamera { get; set; }
+
+    private bool _wireframe;
+
+    public bool Wireframe
+    {
+        get => _wireframe;
+        set
+        {
+            if (_wireframe == value) return;
+            _wireframe = value;
+            RequestNextFrameRendering();
+        }
+    }
 
     public Func<ulong, uint, MipChain?>? TextureSource { get; set; }
 
@@ -1014,6 +1030,7 @@ public sealed class ModelViewport : OpenGlControlBase, Avalonia.Rendering.ICusto
         gl.DeleteVertexArray(m.Vao);
         gl.DeleteBuffer(m.Vbo);
         gl.DeleteBuffer(m.Ibo);
+        if (m.WireIbo != 0) gl.DeleteBuffer(m.WireIbo);
     }
 
     private void FreeAll(GlInterface gl)
@@ -1335,7 +1352,13 @@ public sealed class ModelViewport : OpenGlControlBase, Avalonia.Rendering.ICusto
         GpuTexture[] layerNames = maskName is null || layers is null
             ? []
             : [.. layers.Where(l => l is not null).Take(4).Select(l => AcquireTexture(gl, chunk, l!.Value))];
-        return new GpuMesh(vao, vbo, ibo, indices.Length, tex, nrm, cutout, blend) { Mask = maskName, Layers = layerNames, IndexType = shortIndices ? GL_UNSIGNED_SHORT : GL_UNSIGNED_INT };
+        return new GpuMesh(vao, vbo, ibo, indices.Length, tex, nrm, cutout, blend)
+        {
+            Mask = maskName,
+            Layers = layerNames,
+            IndexType = shortIndices ? GL_UNSIGNED_SHORT : GL_UNSIGNED_INT,
+            RawIndices = Scene is null && !_streaming ? [.. indices] : null,
+        };
     }
 
     private static void BindVertexLayout(GlInterface gl)
@@ -1711,7 +1734,16 @@ public sealed class ModelViewport : OpenGlControlBase, Avalonia.Rendering.ICusto
                         if (b.Mesh.Blend != blended || !InView(planes, eye, b.Center, b.Radius, b.Small)) continue;
                         Bind(gl, b.Mesh, ref state);
                         gl.BindVertexArray(b.Mesh.Vao);
-                        gl.DrawElements(GL_TRIANGLES, b.Mesh.Count, b.Mesh.IndexType, IntPtr.Zero);
+                        if (_wireframe && EnsureWireIbo(gl, b.Mesh))
+                        {
+                            gl.BindBuffer(GL_ELEMENT_ARRAY_BUFFER, b.Mesh.WireIbo);
+                            gl.DrawElements(GL_LINES, b.Mesh.WireCount, GL_UNSIGNED_INT, IntPtr.Zero);
+                            gl.BindBuffer(GL_ELEMENT_ARRAY_BUFFER, b.Mesh.Ibo);
+                        }
+                        else
+                        {
+                            gl.DrawElements(GL_TRIANGLES, b.Mesh.Count, b.Mesh.IndexType, IntPtr.Zero);
+                        }
                         _drawCalls++;
                         _triangles += b.Triangles;
                     }
@@ -1748,6 +1780,28 @@ public sealed class ModelViewport : OpenGlControlBase, Avalonia.Rendering.ICusto
                 gl.Disable(GL_BLEND);
             }
         }
+    }
+
+    private static unsafe bool EnsureWireIbo(GlInterface gl, GpuMesh m)
+    {
+        if (m.WireIbo != 0) return true;
+        if (m.RawIndices is not { Length: >= 3 } src) return false;
+        int tris = src.Length / 3;
+        var lines = new uint[tris * 6];
+        for (int i = 0, o = 0; i < tris; i++)
+        {
+            uint a = src[i * 3], b = src[i * 3 + 1], c = src[i * 3 + 2];
+            lines[o++] = a; lines[o++] = b;
+            lines[o++] = b; lines[o++] = c;
+            lines[o++] = c; lines[o++] = a;
+        }
+        int ibo = gl.GenBuffer();
+        gl.BindBuffer(GL_ELEMENT_ARRAY_BUFFER, ibo);
+        fixed (uint* p = lines)
+            gl.BufferData(GL_ELEMENT_ARRAY_BUFFER, (IntPtr)((long)lines.Length * sizeof(uint)), (IntPtr)p, GL_STATIC_DRAW);
+        m.WireIbo = ibo;
+        m.WireCount = lines.Length;
+        return true;
     }
 
     private static bool InView(Vector4[] planes, Vector3 eye, Vector3 c, float radius, bool small)

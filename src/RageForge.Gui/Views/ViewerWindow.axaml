@@ -47,6 +47,8 @@
                     </Button>
                     <CheckBox IsVisible="{Binding IsModel}" Name="LockCameraCheck" Content="Lock camera" Margin="6,0"
                               VerticalAlignment="Center" ToolTip.Tip="Keep current camera rotation &amp; zoom when switching 3D assets" />
+                    <CheckBox IsVisible="{Binding IsModel}" Name="WireframeCheck" Content="Wireframe" Margin="4,0"
+                              VerticalAlignment="Center" ToolTip.Tip="Toggle wireframe mesh view" />
 
                     <Button Classes="tool" IsVisible="{Binding IsImage}" Command="{Binding ResetImageZoomCommand}" ToolTip.Tip="Reset zoom (double-click)">
                         <StackPanel Orientation="Horizontal" Spacing="6">

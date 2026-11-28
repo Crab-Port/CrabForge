@@ -165,6 +165,8 @@ public partial class MainWindow : Window
                     UpdatePaneFocusVisuals();
             };
             vm.ViewerRequested += ShowViewer;
+            vm.FirstLaunchPromptRequested += () => Avalonia.Threading.Dispatcher.UIThread.Post(async () => await ShowFirstLaunchPromptAsync());
+            vm.IndexScanPromptRequested += count => Avalonia.Threading.Dispatcher.UIThread.Post(async () => await ShowIndexScanPromptAsync(count));
             vm.World.ChunkReady += (chunk, scene) => WorldViewport.AddChunk(chunk, scene, chunk.Level);
             vm.World.ChunkDropped += cell => WorldViewport.RemoveChunk(cell);
             vm.World.UploadBacklog = () => WorldViewport.UploadBacklog;
@@ -458,6 +460,44 @@ public partial class MainWindow : Window
         if (Vm is not { } vm) return;
         var row = List.SelectedItem as RowItem ?? (vm.CurrentNode is { } n ? RowItem.ForFolder(n) : null);
         vm.ShowProperties(row);
+    }
+
+    private bool _autoScanAfterFolderPick;
+    private bool _indexPromptShown;
+
+    private async Task ShowFirstLaunchPromptAsync()
+    {
+        if (Vm is null) return;
+        var choice = await IndexPromptDialog.ForFirstLaunch().ShowDialog<IndexPromptChoice?>(this);
+        if (choice == IndexPromptChoice.SelectFolderAndScan)
+        {
+            _autoScanAfterFolderPick = true;
+            await PickGameFolderAsync();
+            _autoScanAfterFolderPick = false;
+        }
+        else if (choice == IndexPromptChoice.SelectFolderOnly)
+        {
+            _indexPromptShown = true;
+            await PickGameFolderAsync();
+        }
+    }
+
+    private async Task ShowIndexScanPromptAsync(int archiveCount)
+    {
+        if (Vm is not { HasIndex: false } vm) return;
+        if (_autoScanAfterFolderPick)
+        {
+            _autoScanAfterFolderPick = false;
+            _indexPromptShown = true;
+            vm.BuildIndexCommand.Execute(null);
+            return;
+        }
+        if (_indexPromptShown) return;
+        _indexPromptShown = true;
+
+        var choice = await IndexPromptDialog.ForUnindexedFolder(archiveCount).ShowDialog<IndexPromptChoice?>(this);
+        if (choice == IndexPromptChoice.BuildIndexNow)
+            vm.BuildIndexCommand.Execute(null);
     }
 
     private async Task PickGameFolderAsync()

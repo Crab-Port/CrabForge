@@ -199,6 +199,8 @@ public sealed partial class MainViewModel : ViewModelBase, IDisposable
     }
 
     public event Action<PreviewViewModel>? ViewerRequested;
+    public event Action? FirstLaunchPromptRequested;
+    public event Action<int>? IndexScanPromptRequested;
 
     [ObservableProperty] private string _folderPath = string.Empty;
     [ObservableProperty] private string _status = "Ready.";
@@ -470,6 +472,7 @@ public sealed partial class MainViewModel : ViewModelBase, IDisposable
         {
             Status = "Use File > Open game folder to start.";
             Navigate(_archivesRoot);
+            FirstLaunchPromptRequested?.Invoke();
             return;
         }
 
@@ -491,6 +494,8 @@ public sealed partial class MainViewModel : ViewModelBase, IDisposable
 
         await LoadIndexAsync();
         _ = LoadTextureStoresAsync();
+        if (_archiveNodes.Count > 0 && !HasIndex)
+            IndexScanPromptRequested?.Invoke(_archiveNodes.Count);
     }
 
     private TreeNode DirectoryNode(Dictionary<string, TreeNode> dirs, string rel)

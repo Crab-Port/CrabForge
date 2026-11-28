@@ -1,0 +1,33 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        x:Class="RageForge.Gui.Views.IndexPromptDialog"
+        Icon="/Assets/rageforge.ico"
+        Width="480" SizeToContent="Height" CanResize="False"
+        WindowStartupLocation="CenterOwner"
+        Title="Welcome to RageForge">
+
+    <Border Background="{DynamicResource RfSurface}" Padding="20,18">
+        <StackPanel Spacing="12">
+            <StackPanel Orientation="Horizontal" Spacing="10">
+                <TextBlock Classes="icon" Name="IconGlyph" Text="&#xE721;" FontSize="20"
+                           Foreground="#FF3B82F6" VerticalAlignment="Center" />
+                <TextBlock Name="HeadlineText" Text="Recommended: Build the Asset Index"
+                           FontSize="15" FontWeight="SemiBold" VerticalAlignment="Center" />
+            </StackPanel>
+
+            <TextBlock Name="BodyText" TextWrapping="Wrap" LineHeight="20"
+                       Foreground="{DynamicResource RfSubtle}" />
+
+            <Border Background="{DynamicResource RfChrome}" BorderBrush="{DynamicResource RfBorder}"
+                    BorderThickness="1" CornerRadius="4" Padding="12,9">
+                <TextBlock Name="HintText" TextWrapping="Wrap" FontSize="12" LineHeight="18" />
+            </Border>
+
+            <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="8" Margin="0,6,0,0">
+                <Button Name="LaterButton" Content="Later" IsCancel="True" Padding="14,6" />
+                <Button Name="SecondaryButton" Content="Select Folder Only" Padding="14,6" IsVisible="False" />
+                <Button Name="PrimaryButton" Classes="accent" Content="Build Index Now" IsDefault="True" Padding="16,6" />
+            </StackPanel>
+        </StackPanel>
+    </Border>
+</Window>

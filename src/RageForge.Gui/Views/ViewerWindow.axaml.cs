@@ -29,6 +29,7 @@ public partial class ViewerWindow : Window
             if (Vm is { } vm) vm.Status = "Reset 3D camera to default.";
         };
         LockCameraCheck.IsCheckedChanged += (_, _) => Gpu.LockCamera = LockCameraCheck.IsChecked == true;
+        WireframeCheck.IsCheckedChanged += (_, _) => Gpu.Wireframe = WireframeCheck.IsChecked == true;
         Gpu.SceneLost += () => Avalonia.Threading.Dispatcher.UIThread.Post(() => Vm?.ReloadScene());
         Gpu.InitFailed += () => { if (Vm is { } vm) vm.UseSoftware = true; };
         DataContextChanged += (_, _) =>
