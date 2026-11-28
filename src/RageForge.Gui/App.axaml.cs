@@ -29,7 +29,6 @@ public partial class App : Application
             string? open = at >= 0 && at + 1 < args.Length ? args[at + 1] : null;
             window.Opened += async (_, _) =>
             {
-                _ = vm.CheckForUpdateAsync();
                 await vm.InitializeAsync();
                 if (open is not null)
                     vm.OpenByName(open);
@@ -39,6 +38,11 @@ public partial class App : Application
                 int w = Array.IndexOf(args, "--world");
                 if (w >= 0 && w + 1 < args.Length)
                     vm.OpenWorldByName(args[w + 1]);
+                _ = Task.Run(async () =>
+                {
+                    await Task.Delay(3000);
+                    await Avalonia.Threading.Dispatcher.UIThread.InvokeAsync(vm.CheckForUpdateAsync);
+                });
             };
             desktop.MainWindow = window;
         }

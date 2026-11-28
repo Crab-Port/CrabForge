@@ -13,6 +13,8 @@ namespace RageForge.Gui.Update;
 
 public sealed record UpdateInfo(Version Version, string Tag, string PageUrl, string? AssetUrl, string? GitRepoRoot);
 
+public sealed record StagedUpdate(UpdateInfo Info, string ScriptPath);
+
 public static class Updater
 {
     private const string Repository = "SKBwastaken/RageForge";
@@ -37,7 +39,7 @@ public static class Updater
             var info = assembly?.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion;
             var text = info?.Split('+')[0];
             var v = Version.TryParse(text, out var parsed) ? parsed : assembly?.GetName().Version ?? new Version(0, 0, 0);
-            return new Version(v.Major, v.Minor, Math.Max(0, v.Build));
+            return new Version(v.Major, v.Minor, Math.Max(0, v.Build), Math.Max(0, v.Revision));
         }
     }
 
@@ -68,7 +70,7 @@ public static class Updater
                 var tag = root.GetProperty("tag_name").GetString() ?? string.Empty;
                 if (Version.TryParse(tag.TrimStart('v', 'V'), out var latest))
                 {
-                    latest = new Version(latest.Major, latest.Minor, Math.Max(0, latest.Build));
+                    latest = new Version(latest.Major, latest.Minor, Math.Max(0, latest.Build), Math.Max(0, latest.Revision));
                     if (latest > CurrentVersion)
                     {
                         string? asset = null;
@@ -110,13 +112,15 @@ public static class Updater
         }
     }
 
-    public static async Task InstallAsync(UpdateInfo info, IProgress<string> progress, CancellationToken ct = default)
+    public static async Task<StagedUpdate?> PrepareAsync(UpdateInfo info, IProgress<string> progress, CancellationToken ct = default)
     {
         var exe = Environment.ProcessPath ?? throw new InvalidOperationException("Unknown executable path.");
 
         if (info.GitRepoRoot is { } repoRoot)
         {
-            progress.Report("Launching Git updater...");
+            progress.Report("Fetching latest changes from Git...");
+            await RunHiddenAsync("git", $"-C \"{repoRoot}\" fetch origin --quiet", ct);
+
             var work = Path.Combine(Path.GetTempPath(), "RageForge-update");
             Directory.CreateDirectory(work);
             var script = Path.Combine(work, "update-git.cmd");
@@ -148,18 +152,13 @@ public static class Updater
                 ":cleanup\r\n" +
                 "del \"%~f0\" >nul 2>&1\r\n", ct);
 
-            Process.Start(new ProcessStartInfo("cmd.exe", $"/c \"{script}\"")
-            {
-                UseShellExecute = true,
-                WindowStyle = ProcessWindowStyle.Normal,
-            });
-            return;
+            return new StagedUpdate(info, script);
         }
 
         if (string.IsNullOrEmpty(info.AssetUrl))
         {
             OpenReleasePage(info);
-            return;
+            return null;
         }
 
         var appDir = AppContext.BaseDirectory.TrimEnd(Path.DirectorySeparatorChar);
@@ -192,7 +191,7 @@ public static class Updater
             }
         }
 
-        progress.Report($"Installing {info.Tag}...");
+        progress.Report($"Extracting {info.Tag}...");
         ZipFile.ExtractToDirectory(zip, unpacked, overwriteFiles: true);
 
         var apply = Path.Combine(zipWork, "apply.cmd");
@@ -217,7 +216,12 @@ public static class Updater
             $"rmdir /S /Q \"{unpacked}\" >nul 2>&1\r\n" +
             "del \"%~f0\" >nul 2>&1\r\n", ct);
 
-        Process.Start(new ProcessStartInfo("cmd.exe", $"/c \"{apply}\"")
+        return new StagedUpdate(info, apply);
+    }
+
+    public static void LaunchStaged(StagedUpdate staged)
+    {
+        Process.Start(new ProcessStartInfo("cmd.exe", $"/c \"{staged.ScriptPath}\"")
         {
             UseShellExecute = true,
             WindowStyle = ProcessWindowStyle.Normal,

@@ -14,8 +14,17 @@ public static class ChangelogStore
     public static IReadOnlyList<ChangelogRelease> Releases { get; } =
     [
         new(
-            "v0.8.3",
+            "v0.8.3.1",
             "Current Release",
+            "Two-Step Updater & Explorer Polish",
+            [
+                "Update checks now run 3 seconds after startup with a clean top-bar Update pill visible across all tabs.",
+                "Split updating into two explicit steps: Download/Prepare first, then Apply & Restart only when you click it.",
+                "Removed the duplicate Favorites node from the left Files tree (Favorites remains available in the top tab bar).",
+            ]),
+        new(
+            "v0.8.3",
+            "Previous Release",
             "Visual Gallery Browser, Datamining Tools & Disk Cache",
             [
                 "Added visual Gallery / List browser with virtualized rows, size slider, and alpha checkerboard (credit @dvckie for the gallery idea).",
@@ -65,7 +74,9 @@ public static class ChangelogStore
             var text = File.ReadAllText(VersionFilePath).Trim();
             if (!Version.TryParse(text, out var last))
                 return true;
-            return current > last;
+            var curNorm = Normalize(current);
+            var lastNorm = Normalize(last);
+            return curNorm > lastNorm;
         }
         catch
         {
@@ -78,10 +89,14 @@ public static class ChangelogStore
         try
         {
             Directory.CreateDirectory(Path.GetDirectoryName(VersionFilePath)!);
-            File.WriteAllText(VersionFilePath, $"{current.Major}.{current.Minor}.{Math.Max(0, current.Build)}");
+            var n = Normalize(current);
+            File.WriteAllText(VersionFilePath, $"{n.Major}.{n.Minor}.{n.Build}.{n.Revision}");
         }
         catch
         {
         }
     }
+
+    private static Version Normalize(Version v) =>
+        new(v.Major, v.Minor, Math.Max(0, v.Build), Math.Max(0, v.Revision));
 }
