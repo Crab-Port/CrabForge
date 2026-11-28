@@ -24,9 +24,9 @@
             </Border>
 
             <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="8" Margin="0,6,0,0">
-                <Button Name="LaterButton" Content="Later" IsCancel="True" Padding="14,6" />
-                <Button Name="SecondaryButton" Content="Select Folder Only" Padding="14,6" IsVisible="False" />
-                <Button Name="PrimaryButton" Classes="accent" Content="Build Index Now" IsDefault="True" Padding="16,6" />
+                <Button Name="LaterButton" Classes="dialog" Content="Later" IsCancel="True" />
+                <Button Name="SecondaryButton" Classes="dialog" Content="Select Folder Only" IsVisible="False" />
+                <Button Name="PrimaryButton" Classes="accent dialog" Content="Build Index Now" IsDefault="True" />
             </StackPanel>
         </StackPanel>
     </Border>

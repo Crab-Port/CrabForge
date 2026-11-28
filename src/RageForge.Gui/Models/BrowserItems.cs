@@ -31,23 +31,27 @@ public sealed partial class TreeNode : ObservableObject
     public string? Archive { get; init; }
     public TtpfStore? Store { get; init; }
     public string? Query { get; init; }
+    public ulong FileSize { get; init; }
+    public string FileSizeText => FileSize > 0 ? RowItem.FormatSize(FileSize) : string.Empty;
 
     [ObservableProperty] private int _count = -1;
     [ObservableProperty] private bool _isExpanded;
     [ObservableProperty] private bool _isSelected;
+    [ObservableProperty] private bool _isVisible = true;
     [ObservableProperty] private string? _note;
 
     public ObservableCollection<TreeNode> Children { get; } = [];
 
     public string Glyph => Kind switch
     {
-        NodeKind.FavoritesRoot => "",
-        NodeKind.CategoriesRoot => "",
-        NodeKind.ArchivesRoot => "",
-        NodeKind.TexturesRoot => "",
-        NodeKind.Search => "",
-        NodeKind.Archive => "",
-        _ => "",
+        NodeKind.FavoritesRoot => "\uE735",
+        NodeKind.CategoriesRoot => "\uE8FD",
+        NodeKind.ArchivesRoot => "\uE8F8",
+        NodeKind.TexturesRoot => "\uEB9F",
+        NodeKind.TextureStore => "\uEB9F",
+        NodeKind.Search => "\uE721",
+        NodeKind.Archive => "\uE7B8",
+        _ => "\uE8B7",
     };
 
     public string Label
@@ -66,7 +70,7 @@ public sealed partial class TreeNode : ObservableObject
     public string Path => Parent is null ? Name : $"{Parent.Path}\\{Name}";
 }
 
-public sealed class RowItem
+public sealed partial class RowItem : ObservableObject
 {
     public required string Name { get; init; }
     public required string Type { get; init; }
@@ -81,14 +85,29 @@ public sealed class RowItem
     public string? FavoriteKey { get; init; }
     public bool IsFavorite { get; init; }
     public string? FavoriteLabel { get; init; }
+    public string? ResolvedName { get; init; }
     public int RowNumber { get; set; }
     public string RowNumberText => RowNumber > 0 ? RowNumber.ToString() : string.Empty;
+
+    internal bool ThumbnailRequested;
+
+    [ObservableProperty] private bool _isSelected;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasThumbnail))]
+    private Avalonia.Media.Imaging.Bitmap? _thumbnail;
+
+    public bool HasThumbnail => Thumbnail is not null;
+
+    public string DimensionsText => Texture is { } t ? $"{t.Width}x{t.Height}" : SizeText;
 
     public string DisplayName => IsFolder
         ? (FavoriteLabel is { Length: > 0 } note ? $"{Name}  — {note}" : Name)
         : (FavoriteLabel is { Length: > 0 } lbl && !lbl.Equals(Name, StringComparison.Ordinal)
             ? $"{lbl}  [{Name}]"
-            : Name);
+            : ResolvedName is { Length: > 0 } rn && !rn.Equals(Name, StringComparison.Ordinal)
+                ? $"{rn}  [{Name}]"
+                : Name);
 
     public RowItem WithFavorite(FavoriteEntry? fav) => fav is null ? this : new()
     {
@@ -105,7 +124,10 @@ public sealed class RowItem
         FavoriteKey = FavoriteKey,
         IsFavorite = true,
         FavoriteLabel = fav.Label,
+        ResolvedName = ResolvedName,
         RowNumber = RowNumber,
+        Thumbnail = Thumbnail,
+        ThumbnailRequested = ThumbnailRequested,
     };
 
     public RowItem WithCustomLabel(string? label) => string.IsNullOrWhiteSpace(label) ? this : new()
@@ -123,7 +145,10 @@ public sealed class RowItem
         FavoriteKey = FavoriteKey,
         IsFavorite = IsFavorite,
         FavoriteLabel = label,
+        ResolvedName = ResolvedName,
         RowNumber = RowNumber,
+        Thumbnail = Thumbnail,
+        ThumbnailRequested = ThumbnailRequested,
     };
 
     public bool IsFolder => Folder is not null;
@@ -178,6 +203,7 @@ public sealed class RowItem
         Glyph = "",
         Store = store,
         Texture = t,
+        ResolvedName = HashNamesStore.TryGet(t.HashHex),
         FavoriteKey = FavoritesStore.KeyOf(store, t, gameRoot),
     };
 
@@ -214,4 +240,17 @@ public sealed class RowItem
         _ when Categorizer.IsModel(e.Category) => "",
         _ => "",
     };
+}
+
+public sealed record GalleryRow(IReadOnlyList<RowItem> Items);
+
+public sealed partial class ExtensionFilterChip : ObservableObject
+{
+    public required string Key { get; init; }
+    public required string Label { get; init; }
+    public required int Count { get; init; }
+
+    [ObservableProperty] private bool _isSelected;
+
+    public string DisplayText => $"{Label} ({Count:N0})";
 }

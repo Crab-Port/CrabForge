@@ -70,6 +70,10 @@ public sealed partial class PreviewViewModel : ViewModelBase, IDisposable
 
     private byte[]? _data;
     private DecodedTexture? _texture;
+    private byte[]? _rawRgba;
+    private int _rawW;
+    private int _rawH;
+    private bool _suppressChannelRebuild;
     private Ps09Cache? _shaderCache;
     private List<DecodedMesh>? _meshList;
     private byte[]? _frame;
@@ -210,6 +214,9 @@ public sealed partial class PreviewViewModel : ViewModelBase, IDisposable
         if (ct.IsCancellationRequested || _disposed || value != SelectedDictTexture) return;
         if (tex is not { } t)
         {
+            _rawRgba = null;
+            _rawW = 0;
+            _rawH = 0;
             Image = null;
             _texture = null;
             Info = $"{DictTextures.Count} textures    {value.Name}    cannot be decoded";
@@ -217,7 +224,7 @@ public sealed partial class PreviewViewModel : ViewModelBase, IDisposable
         }
         _texture = t;
         ImageZoom = null;
-        Image = BitmapFactory.FromRgba(t.Rgba, (int)t.Width, (int)t.Height);
+        SetRawRgba(t.Rgba, (int)t.Width, (int)t.Height);
         Info = $"{DictTextures.Count} textures    {value.Name}    {value.Width}x{value.Height}    {value.Format}";
     }
 
@@ -311,6 +318,98 @@ public sealed partial class PreviewViewModel : ViewModelBase, IDisposable
 
     [RelayCommand]
     public void ResetImageZoom() => ImageZoom = null;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasChannelFilter))]
+    private bool _channelR = true;
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasChannelFilter))]
+    private bool _channelG = true;
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasChannelFilter))]
+    private bool _channelB = true;
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasChannelFilter))]
+    private bool _channelA = true;
+
+    public bool HasChannelFilter => !ChannelR || !ChannelG || !ChannelB || !ChannelA;
+
+    partial void OnChannelRChanged(bool value) => RebuildChannelImage();
+    partial void OnChannelGChanged(bool value) => RebuildChannelImage();
+    partial void OnChannelBChanged(bool value) => RebuildChannelImage();
+    partial void OnChannelAChanged(bool value) => RebuildChannelImage();
+
+    [RelayCommand]
+    private void ResetChannelsAndRefresh()
+    {
+        ResetChannels();
+        RebuildChannelImage();
+    }
+
+    private void ResetChannels()
+    {
+        _suppressChannelRebuild = true;
+        try
+        {
+            ChannelR = true;
+            ChannelG = true;
+            ChannelB = true;
+            ChannelA = true;
+        }
+        finally
+        {
+            _suppressChannelRebuild = false;
+        }
+    }
+
+    private void SetRawRgba(byte[] rgba, int w, int h)
+    {
+        _rawRgba = rgba;
+        _rawW = w;
+        _rawH = h;
+        RebuildChannelImage();
+    }
+
+    private void RebuildChannelImage()
+    {
+        if (_suppressChannelRebuild || _rawRgba is null || _rawW <= 0 || _rawH <= 0) return;
+
+        bool r = ChannelR, g = ChannelG, b = ChannelB, a = ChannelA;
+        if (r && g && b && a)
+        {
+            Image = BitmapFactory.FromRgba(_rawRgba, _rawW, _rawH);
+            return;
+        }
+
+        var src = _rawRgba;
+        var dst = new byte[src.Length];
+        int activeCount = (r ? 1 : 0) + (g ? 1 : 0) + (b ? 1 : 0) + (a ? 1 : 0);
+
+        if (activeCount == 1)
+        {
+            int ch = r ? 0 : g ? 1 : b ? 2 : 3;
+            for (int i = 0; i + 3 < src.Length; i += 4)
+            {
+                byte v = src[i + ch];
+                dst[i] = v;
+                dst[i + 1] = v;
+                dst[i + 2] = v;
+                dst[i + 3] = 255;
+            }
+        }
+        else
+        {
+            for (int i = 0; i + 3 < src.Length; i += 4)
+            {
+                dst[i] = r ? src[i] : (byte)0;
+                dst[i + 1] = g ? src[i + 1] : (byte)0;
+                dst[i + 2] = b ? src[i + 2] : (byte)0;
+                dst[i + 3] = a ? src[i + 3] : (byte)255;
+            }
+        }
+
+        Image = BitmapFactory.FromRgba(dst, _rawW, _rawH);
+    }
 
     [ObservableProperty] private string _text = string.Empty;
     [ObservableProperty] private AudioTrack? _selectedTrack;
@@ -411,7 +510,7 @@ public sealed partial class PreviewViewModel : ViewModelBase, IDisposable
         ct.ThrowIfCancellationRequested();
         _texture = decoded;
         ImageZoom = null;
-        Image = BitmapFactory.FromRgba(decoded.Rgba, (int)decoded.Width, (int)decoded.Height);
+        SetRawRgba(decoded.Rgba, (int)decoded.Width, (int)decoded.Height);
         Mode = PreviewMode.Image;
         Info = $"{t.Width} x {t.Height}  {t.FormatName}" + (decoded.Mip == 0 ? string.Empty : $"  (shown mip {decoded.Mip})");
     }
@@ -525,6 +624,9 @@ public sealed partial class PreviewViewModel : ViewModelBase, IDisposable
                 break;
 
             case ResourceKind.Png:
+                _rawRgba = null;
+                _rawW = 0;
+                _rawH = 0;
                 ImageZoom = null;
                 using (var ms = new MemoryStream(data))
                     Image = new Bitmap(ms);
@@ -539,11 +641,12 @@ public sealed partial class PreviewViewModel : ViewModelBase, IDisposable
                 return;
         }
 
+        int shown = Math.Min(data.Length, HexBytes);
         var hex = await Task.Run(() => Hex(data), ct);
         ct.ThrowIfCancellationRequested();
         Text = hex;
         Mode = PreviewMode.Text;
-        Info = $"{_row.Type}    {RowItem.FormatSize((ulong)data.Length)}    {Categorizer.Label(e.Category)}";
+        Info = $"Binary Hex Dump (first {shown:N0} of {data.Length:N0} bytes)";
     }
 
     private static (string Summary, string Body) DescribePlacement(RageForge.Core.World.MapPlacement mp, IReadOnlyDictionary<uint, string>? names)
@@ -582,16 +685,19 @@ public sealed partial class PreviewViewModel : ViewModelBase, IDisposable
         for (int i = 0; i < n; i += 16)
         {
             int len = Math.Min(16, n - i);
-            sb.Append(i.ToString("x8")).Append("   ");
+            sb.Append(i.ToString("X8")).Append("  ");
             for (int k = 0; k < 16; k++)
-                sb.Append(k < len ? data[i + k].ToString("x2") + " " : "   ");
-            sb.Append("  ");
+            {
+                if (k == 8) sb.Append(' ');
+                sb.Append(k < len ? $"{data[i + k]:X2} " : "   ");
+            }
+            sb.Append(" |");
             for (int k = 0; k < len; k++)
             {
                 byte c = data[i + k];
                 sb.Append(c is >= 0x20 and < 0x7f ? (char)c : '.');
             }
-            sb.AppendLine();
+            sb.AppendLine("|");
         }
         if (data.Length > n)
             sb.AppendLine($"... {data.Length - n:N0} more bytes");
@@ -674,6 +780,10 @@ public sealed partial class PreviewViewModel : ViewModelBase, IDisposable
 
         _data = null;
         _texture = null;
+        _rawRgba = null;
+        _rawW = 0;
+        _rawH = 0;
+        ResetChannels();
         _shaderCache = null;
         _meshList = null;
         _frame = null;
@@ -777,16 +887,7 @@ public sealed partial class PreviewViewModel : ViewModelBase, IDisposable
         return candidates.FirstOrDefault(File.Exists);
     }
 
-    private static string? FindRadVideo()
-    {
-        string[] candidates =
-        [
-            Path.Combine(AppContext.BaseDirectory, "radvideo64.exe"),
-            Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86), "RADVideo", "radvideo64.exe"),
-            Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "RADVideo", "radvideo64.exe"),
-        ];
-        return candidates.FirstOrDefault(File.Exists);
-    }
+    private static string? FindRadVideo() => ToolPaths.FindRadVideo();
 
     private static string? FindFfmpeg()
     {

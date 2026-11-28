@@ -31,9 +31,9 @@
         </Grid>
 
         <DockPanel Margin="0,6,0,0">
-            <Button DockPanel.Dock="Left" Name="ResetButton" Content="Reset defaults" />
-            <Button DockPanel.Dock="Right" Name="CloseButton" Content="Close" Classes="accent" IsCancel="True"
-                    MinWidth="80" HorizontalContentAlignment="Center" HorizontalAlignment="Right" />
+            <Button DockPanel.Dock="Left" Classes="dialog" Name="ResetButton" Content="Reset Defaults" />
+            <Button DockPanel.Dock="Right" Classes="accent dialog" Name="CloseButton" Content="Close" IsCancel="True"
+                    HorizontalAlignment="Right" />
         </DockPanel>
     </StackPanel>
 </Window>

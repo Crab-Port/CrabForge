@@ -21,34 +21,35 @@
 
         <Menu DockPanel.Dock="Top" Background="{DynamicResource RfChrome}" Padding="2,0">
             <MenuItem Header="_File">
-                <MenuItem Header="_Open game folder..." Name="MenuOpenFolder" InputGesture="Ctrl+O" HotKey="Ctrl+O" />
+                <MenuItem Header="_Open Game Folder..." Name="MenuOpenFolder" InputGesture="Ctrl+O" HotKey="Ctrl+O" />
                 <Separator />
                 <MenuItem Header="E_xit" Name="MenuExit" />
             </MenuItem>
             <MenuItem Header="_Edit">
                 <MenuItem Header="_Open" Name="MenuOpen" InputGesture="Enter" />
-                <MenuItem Header="_Extract to folder..." Name="MenuExtract" InputGesture="Ctrl+E" HotKey="Ctrl+E" />
+                <MenuItem Header="_Extract to Folder..." Name="MenuExtract" InputGesture="Ctrl+E" HotKey="Ctrl+E" />
+                <MenuItem Header="_Batch Export Converted..." Name="MenuBatchExport" />
                 <Separator />
                 <MenuItem Header="Re_name..." Name="MenuRename" InputGesture="F2" />
                 <MenuItem Header="Add / _Rename Favorite..." Name="MenuFavorite" InputGesture="Ctrl+D" HotKey="Ctrl+D" />
                 <MenuItem Header="Re_move from Favorites" Name="MenuUnfavorite" />
                 <Separator />
-                <MenuItem Header="Copy _name" Name="MenuCopyName" />
-                <MenuItem Header="Copy _path" Name="MenuCopyPath" />
+                <MenuItem Header="Copy _Name" Name="MenuCopyName" />
+                <MenuItem Header="Copy _Path" Name="MenuCopyPath" />
                 <Separator />
                 <MenuItem Header="P_roperties" Name="MenuProperties" />
             </MenuItem>
             <MenuItem Header="_View">
-                <MenuItem Header="_Dark theme" ToggleType="CheckBox" IsChecked="{Binding IsDark}" />
+                <MenuItem Header="_Dark Theme" ToggleType="CheckBox" IsChecked="{Binding IsDark}" />
                 <MenuItem Header="_Columns">
                     <MenuItem Header="_Type" ToggleType="CheckBox" IsChecked="{Binding ShowTypeColumn}" />
                     <MenuItem Header="_Size" ToggleType="CheckBox" IsChecked="{Binding ShowSizeColumn}" />
                     <MenuItem Header="_Location" ToggleType="CheckBox" IsChecked="{Binding ShowLocationColumn}" />
                     <Separator />
-                    <MenuItem Header="_Reset columns" Command="{Binding ResetColumnsCommand}" />
+                    <MenuItem Header="_Reset Columns" Command="{Binding ResetColumnsCommand}" />
                 </MenuItem>
                 <Separator />
-                <MenuItem Header="_Time of day">
+                <MenuItem Header="_Time of Day">
                     <MenuItem Header="_Dawn" ToggleType="Radio" GroupName="TimeOfDay" IsChecked="{Binding World.IsDawn, Mode=OneWay}"
                               Command="{Binding World.SetTimeCommand}" CommandParameter="dawn" />
                     <MenuItem Header="D_ay" ToggleType="Radio" GroupName="TimeOfDay" IsChecked="{Binding World.IsDay, Mode=OneWay}"
@@ -58,23 +59,27 @@
                     <MenuItem Header="_Night" ToggleType="Radio" GroupName="TimeOfDay" IsChecked="{Binding World.IsNight, Mode=OneWay}"
                               Command="{Binding World.SetTimeCommand}" CommandParameter="night" />
                 </MenuItem>
-                <MenuItem Header="Show _water" ToggleType="CheckBox" IsChecked="{Binding World.ShowWater, Mode=OneWay}"
+                <MenuItem Header="Show _Water" ToggleType="CheckBox" IsChecked="{Binding World.ShowWater, Mode=OneWay}"
                           Command="{Binding World.ToggleWaterCommand}" />
                 <Separator />
                 <MenuItem Header="_Refresh" Command="{Binding RefreshCommand}" InputGesture="F5" />
             </MenuItem>
             <MenuItem Header="_Index">
-                <MenuItem Header="_Load index" Command="{Binding LoadIndexCommand}" />
-                <MenuItem Header="_Build / update index" Command="{Binding BuildIndexCommand}" />
-                <MenuItem Header="_Cancel indexing" Command="{Binding CancelIndexCommand}" />
+                <MenuItem Header="_Load Index" Command="{Binding LoadIndexCommand}" />
+                <MenuItem Header="_Build / Update Index" Command="{Binding BuildIndexCommand}" />
+                <MenuItem Header="_Cancel Indexing" Command="{Binding CancelIndexCommand}" />
             </MenuItem>
             <MenuItem Header="_Tools">
-                <MenuItem Header="Export all _textures..." Name="MenuExportTextures" />
+                <MenuItem Header="Export All _Textures..." Name="MenuExportTextures" />
+                <MenuItem Header="Load _Hash Names..." Name="MenuLoadHashNames" />
+                <Separator />
+                <MenuItem Header="Clear _Thumbnail Cache" Name="MenuClearThumbCache" />
             </MenuItem>
             <MenuItem Header="_Settings">
                 <MenuItem Header="_Keybindings..." Name="MenuKeybindings" />
+                <MenuItem Header="_Changelog..." Name="MenuChangelog" />
                 <Separator />
-                <MenuItem Header="Check for _updates" Command="{Binding CheckForUpdateManualCommand}" />
+                <MenuItem Header="Check for _Updates" Command="{Binding CheckForUpdateManualCommand}" />
                 <MenuItem Header="_Update from Git / Release" Command="{Binding InstallUpdateCommand}" />
             </MenuItem>
         </Menu>
@@ -135,8 +140,8 @@
                         <KeyBinding Gesture="Enter" Command="{Binding GlobalSearchCommand}" />
                     </TextBox.KeyBindings>
                 </TextBox>
-                <Button Grid.Column="7" Classes="tool" Margin="4,0,0,0" Command="{Binding GlobalSearchCommand}"
-                        Content="Search all" ToolTip.Tip="Search every indexed file by name" />
+                <Button Grid.Column="7" Classes="compact" Margin="6,0,0,0" Command="{Binding GlobalSearchCommand}"
+                        Content="Search All" ToolTip.Tip="Search every indexed file by name" />
                 <Button Grid.Column="8" Classes="tool" Margin="6,0,0,0" Command="{Binding InstallUpdateCommand}"
                         IsVisible="{Binding HasUpdate}" ToolTip.Tip="{Binding UpdateTip}">
                     <TextBlock Classes="icon" Text="&#xE896;" Foreground="#2EA043" FontWeight="Bold" />
@@ -321,109 +326,241 @@
                 <ColumnDefinition Width="0" MinWidth="0" />
             </Grid.ColumnDefinitions>
 
-            <TreeView Grid.Column="0" Name="Tree" ItemsSource="{Binding Roots}" SelectedItem="{Binding SelectedTreeNode}"
-                      Background="{DynamicResource RfSurface}" Padding="2,4">
-                <TreeView.ContextMenu>
-                    <ContextMenu>
-                        <MenuItem Header="Add / Edit Note..." Name="TreeCtxNote" />
-                        <MenuItem Header="Clear Note" Name="TreeCtxClearNote" />
-                    </ContextMenu>
-                </TreeView.ContextMenu>
-                <TreeView.Styles>
-                    <Style Selector="TreeViewItem" x:DataType="m:TreeNode">
-                        <Setter Property="IsExpanded" Value="{Binding IsExpanded}" />
-                    </Style>
-                </TreeView.Styles>
-                <TreeView.ItemTemplate>
-                    <TreeDataTemplate DataType="m:TreeNode" ItemsSource="{Binding Children}">
+            <DockPanel Grid.Column="0" Background="{DynamicResource RfSurface}">
+                <Border DockPanel.Dock="Top" Background="{DynamicResource RfChrome}"
+                        BorderBrush="{DynamicResource RfBorder}" BorderThickness="0,0,0,1" Padding="6">
+                    <StackPanel Spacing="6">
                         <StackPanel Orientation="Horizontal" Spacing="6">
-                            <TextBlock Classes="icon" Text="{Binding Glyph}" Foreground="{DynamicResource RfGlyph}" />
-                            <TextBlock Text="{Binding Label}" VerticalAlignment="Center" />
+                            <Button Classes="compact" Command="{Binding ExpandAllTreeCommand}" ToolTip.Tip="Expand all folders">
+                                <StackPanel Orientation="Horizontal" Spacing="5">
+                                    <TextBlock Classes="icon" Text="&#xE70D;" />
+                                    <TextBlock Text="Expand" VerticalAlignment="Center" />
+                                </StackPanel>
+                            </Button>
+                            <Button Classes="compact" Command="{Binding CollapseAllTreeCommand}" ToolTip.Tip="Collapse all folders">
+                                <StackPanel Orientation="Horizontal" Spacing="5">
+                                    <TextBlock Classes="icon" Text="&#xE70E;" />
+                                    <TextBlock Text="Collapse" VerticalAlignment="Center" />
+                                </StackPanel>
+                            </Button>
                         </StackPanel>
-                    </TreeDataTemplate>
-                </TreeView.ItemTemplate>
-            </TreeView>
+                        <TextBox Name="TreeFilterBox" Text="{Binding TreeFilter}" PlaceholderText="Filter files..."
+                                 VerticalContentAlignment="Center" />
+                    </StackPanel>
+                </Border>
+
+                <TreeView Name="Tree" ItemsSource="{Binding Roots}" SelectedItem="{Binding SelectedTreeNode}"
+                          Background="{DynamicResource RfSurface}" Padding="2,4">
+                    <TreeView.ContextMenu>
+                        <ContextMenu>
+                            <MenuItem Header="Add / Edit Note..." Name="TreeCtxNote" />
+                            <MenuItem Header="Clear Note" Name="TreeCtxClearNote" />
+                        </ContextMenu>
+                    </TreeView.ContextMenu>
+                    <TreeView.Styles>
+                        <Style Selector="TreeViewItem" x:DataType="m:TreeNode">
+                            <Setter Property="IsExpanded" Value="{Binding IsExpanded, Mode=TwoWay}" />
+                            <Setter Property="IsVisible" Value="{Binding IsVisible}" />
+                        </Style>
+                    </TreeView.Styles>
+                    <TreeView.ItemTemplate>
+                        <TreeDataTemplate DataType="m:TreeNode" ItemsSource="{Binding Children}">
+                            <Grid ColumnDefinitions="Auto,*,Auto" Margin="0,0,6,0">
+                                <TextBlock Grid.Column="0" Classes="icon" Text="{Binding Glyph}" Foreground="{DynamicResource RfGlyph}" Margin="0,0,6,0" />
+                                <TextBlock Grid.Column="1" Text="{Binding Label}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+                                <TextBlock Grid.Column="2" Text="{Binding FileSizeText}" VerticalAlignment="Center" Margin="8,0,0,0"
+                                           Foreground="{DynamicResource RfSubtle}" FontFamily="{StaticResource RfMono}" FontSize="11" />
+                            </Grid>
+                        </TreeDataTemplate>
+                    </TreeView.ItemTemplate>
+                </TreeView>
+            </DockPanel>
 
             <GridSplitter Grid.Column="1" Width="1" Background="{DynamicResource RfBorder}" ResizeDirection="Columns" />
 
             <DockPanel Grid.Column="2">
                 <Border Name="ExplorerListFocusBar" DockPanel.Dock="Top" Height="2" Background="Transparent" />
-                <Border DockPanel.Dock="Top" BorderBrush="{DynamicResource RfBorder}" BorderThickness="0,0,0,1"
-                        Background="{DynamicResource RfSurface}">
-                    <DockPanel Margin="0,0,14,0">
-                        <TextBlock DockPanel.Dock="Left" Text="#" Width="48" Padding="0,0,8,0" TextAlignment="Right"
-                                   VerticalAlignment="Center" Foreground="{DynamicResource RfSubtle}" FontFamily="{StaticResource RfMono}" FontSize="11" />
-                        <Grid DockPanel.Dock="Right" Width="{Binding LocationColumnWidth}" IsVisible="{Binding ShowLocationColumn}" ColumnDefinitions="6,*">
-                            <Border Name="ResizeLocationHandle" Grid.Column="0" Background="Transparent" Cursor="SizeWestEast" ToolTip.Tip="Drag to resize Location">
-                                <Border Width="1" Background="{DynamicResource RfBorder}" HorizontalAlignment="Center" Margin="0,4" />
-                            </Border>
-                            <Button Grid.Column="1" Classes="header" Content="{Binding LocationHeader}" Command="{Binding SortByCommand}" CommandParameter="Location" />
-                        </Grid>
-                        <Grid DockPanel.Dock="Right" Width="{Binding SizeColumnWidth}" IsVisible="{Binding ShowSizeColumn}" ColumnDefinitions="6,*">
-                            <Border Name="ResizeSizeHandle" Grid.Column="0" Background="Transparent" Cursor="SizeWestEast" ToolTip.Tip="Drag to resize Size">
-                                <Border Width="1" Background="{DynamicResource RfBorder}" HorizontalAlignment="Center" Margin="0,4" />
-                            </Border>
-                            <Button Grid.Column="1" Classes="header" Content="{Binding SizeHeader}" Command="{Binding SortByCommand}" CommandParameter="Size"
-                                    HorizontalContentAlignment="Right" />
-                        </Grid>
-                        <Grid DockPanel.Dock="Right" Width="{Binding TypeColumnWidth}" IsVisible="{Binding ShowTypeColumn}" ColumnDefinitions="6,*">
-                            <Border Name="ResizeTypeHandle" Grid.Column="0" Background="Transparent" Cursor="SizeWestEast" ToolTip.Tip="Drag to resize Type">
-                                <Border Width="1" Background="{DynamicResource RfBorder}" HorizontalAlignment="Center" Margin="0,4" />
-                            </Border>
-                            <Button Grid.Column="1" Classes="header" Content="{Binding TypeHeader}" Command="{Binding SortByCommand}" CommandParameter="Type" />
-                        </Grid>
-                        <Button Classes="header" Content="{Binding NameHeader}" Command="{Binding SortByCommand}" CommandParameter="Name" />
+
+                <Border DockPanel.Dock="Top" Background="{DynamicResource RfChrome}"
+                        BorderBrush="{DynamicResource RfBorder}" BorderThickness="0,0,0,1" Padding="8,4">
+                    <DockPanel>
+                        <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Spacing="8" IsVisible="{Binding IsGalleryView}">
+                            <TextBlock Text="Size" VerticalAlignment="Center" Foreground="{DynamicResource RfSubtle}" />
+                            <Slider Minimum="96" Maximum="220" Value="{Binding GalleryTileSize}" Width="100" VerticalAlignment="Center"
+                                    ToolTip.Tip="Thumbnail tile size" />
+                            <CheckBox IsChecked="{Binding ShowAlphaGrid}" Content="Alpha" VerticalAlignment="Center"
+                                      ToolTip.Tip="Show checkerboard behind transparent textures" />
+                        </StackPanel>
+                        <StackPanel Orientation="Horizontal" Spacing="4">
+                            <ToggleButton Classes="pill" IsChecked="{Binding IsGalleryView}" Command="{Binding SetGalleryViewCommand}" ToolTip.Tip="Visual thumbnail gallery">
+                                <StackPanel Orientation="Horizontal" Spacing="5">
+                                    <TextBlock Classes="icon" Text="&#xF0E2;" />
+                                    <TextBlock Text="Gallery" VerticalAlignment="Center" />
+                                </StackPanel>
+                            </ToggleButton>
+                            <ToggleButton Classes="pill" IsChecked="{Binding IsListView}" Command="{Binding SetListViewCommand}" ToolTip.Tip="Detailed file list">
+                                <StackPanel Orientation="Horizontal" Spacing="5">
+                                    <TextBlock Classes="icon" Text="&#xE8FD;" />
+                                    <TextBlock Text="List" VerticalAlignment="Center" />
+                                </StackPanel>
+                            </ToggleButton>
+                            <TextBlock Text="{Binding ItemsText}" Foreground="{DynamicResource RfSubtle}" VerticalAlignment="Center" Margin="8,0,0,0" />
+                        </StackPanel>
                     </DockPanel>
                 </Border>
 
-                <ListBox Name="List" Classes="details" ItemsSource="{Binding Rows}" SelectedItem="{Binding SelectedRow}"
-                         SelectionMode="Multiple" Background="{DynamicResource RfSurface}">
-                    <ListBox.ContextMenu>
-                        <ContextMenu>
-                            <MenuItem Header="Open" Name="CtxOpen" FontWeight="SemiBold" />
-                            <MenuItem Header="Extract to folder..." Name="CtxExtract" />
-                            <Separator />
-                            <MenuItem Header="Rename..." Name="CtxRename" />
-                            <MenuItem Header="Add / Rename Favorite..." Name="CtxFavorite" />
-                            <MenuItem Header="Remove from Favorites" Name="CtxUnfavorite" />
-                            <Separator />
-                            <MenuItem Header="Copy name" Name="CtxCopyName" />
-                            <MenuItem Header="Copy path" Name="CtxCopyPath" />
-                            <Separator />
-                            <MenuItem Header="Properties" Name="CtxProperties" />
-                            <Separator />
-                            <MenuItem Header="Open in World" Name="CtxOpenWorld" />
-                        </ContextMenu>
-                    </ListBox.ContextMenu>
-                    <ListBox.ItemTemplate>
-                        <DataTemplate DataType="m:RowItem">
-                            <DockPanel Background="Transparent">
-                                <TextBlock DockPanel.Dock="Left" Text="{Binding RowNumberText}" Width="48" Padding="0,0,8,0"
-                                           TextAlignment="Right" VerticalAlignment="Center" Foreground="{DynamicResource RfSubtle}"
-                                           FontFamily="{StaticResource RfMono}" FontSize="11" />
-                                <TextBlock DockPanel.Dock="Right" Text="{Binding Location}" Padding="6,0" VerticalAlignment="Center"
-                                           Width="{Binding $parent[Window].((vm:MainViewModel)DataContext).LocationColumnWidth}"
-                                           IsVisible="{Binding $parent[Window].((vm:MainViewModel)DataContext).ShowLocationColumn}"
-                                           Foreground="{DynamicResource RfSubtle}" TextTrimming="CharacterEllipsis" />
-                                <TextBlock DockPanel.Dock="Right" Text="{Binding SizeText}" Padding="6,0" VerticalAlignment="Center"
-                                           Width="{Binding $parent[Window].((vm:MainViewModel)DataContext).SizeColumnWidth}"
-                                           IsVisible="{Binding $parent[Window].((vm:MainViewModel)DataContext).ShowSizeColumn}"
-                                           TextAlignment="Right" Foreground="{DynamicResource RfSubtle}" TextTrimming="CharacterEllipsis" />
-                                <TextBlock DockPanel.Dock="Right" Text="{Binding Type}" Padding="6,0" VerticalAlignment="Center"
-                                           Width="{Binding $parent[Window].((vm:MainViewModel)DataContext).TypeColumnWidth}"
-                                           IsVisible="{Binding $parent[Window].((vm:MainViewModel)DataContext).ShowTypeColumn}"
-                                           Foreground="{DynamicResource RfSubtle}" TextTrimming="CharacterEllipsis" />
-                                <Grid ColumnDefinitions="Auto,Auto,*" Margin="6,0" ClipToBounds="True">
-                                    <TextBlock Grid.Column="0" Classes="icon" Text="&#xE735;" FontSize="12" Foreground="#FFF59E0B"
-                                               IsVisible="{Binding IsFavorite}" VerticalAlignment="Center" Margin="0,0,6,0" />
-                                    <TextBlock Grid.Column="1" Classes="icon" Text="{Binding Glyph}" FontSize="13"
-                                               Foreground="{DynamicResource RfFileGlyph}" VerticalAlignment="Center" Margin="0,0,7,0" />
-                                    <TextBlock Grid.Column="2" Text="{Binding DisplayName}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+                <Border DockPanel.Dock="Top" Background="{DynamicResource RfChrome}"
+                        BorderBrush="{DynamicResource RfBorder}" BorderThickness="0,0,0,1"
+                        Padding="8,4" IsVisible="{Binding HasExtensionFilters}">
+                    <ScrollViewer HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Disabled">
+                        <ItemsControl ItemsSource="{Binding ExtensionFilters}">
+                            <ItemsControl.ItemsPanel>
+                                <ItemsPanelTemplate>
+                                    <StackPanel Orientation="Horizontal" Spacing="4" />
+                                </ItemsPanelTemplate>
+                            </ItemsControl.ItemsPanel>
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate DataType="m:ExtensionFilterChip">
+                                    <ToggleButton Classes="chip" IsChecked="{Binding IsSelected, Mode=OneWay}"
+                                                  Command="{Binding $parent[Window].((vm:MainViewModel)DataContext).SelectExtensionFilterCommand}"
+                                                  CommandParameter="{Binding Key}"
+                                                  Content="{Binding DisplayText}" />
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                    </ScrollViewer>
+                </Border>
+
+                <Panel>
+                    <DockPanel IsVisible="{Binding IsListView}">
+                        <Border DockPanel.Dock="Top" BorderBrush="{DynamicResource RfBorder}" BorderThickness="0,0,0,1"
+                                Background="{DynamicResource RfSurface}">
+                            <DockPanel Margin="0,0,14,0">
+                                <TextBlock DockPanel.Dock="Left" Text="#" Width="48" Padding="0,0,8,0" TextAlignment="Right"
+                                           VerticalAlignment="Center" Foreground="{DynamicResource RfSubtle}" FontFamily="{StaticResource RfMono}" FontSize="11" />
+                                <Grid DockPanel.Dock="Right" Width="{Binding LocationColumnWidth}" IsVisible="{Binding ShowLocationColumn}" ColumnDefinitions="6,*">
+                                    <Border Name="ResizeLocationHandle" Grid.Column="0" Background="Transparent" Cursor="SizeWestEast" ToolTip.Tip="Drag to resize Location">
+                                        <Border Width="1" Background="{DynamicResource RfBorder}" HorizontalAlignment="Center" Margin="0,4" />
+                                    </Border>
+                                    <Button Grid.Column="1" Classes="header" Content="{Binding LocationHeader}" Command="{Binding SortByCommand}" CommandParameter="Location" />
                                 </Grid>
+                                <Grid DockPanel.Dock="Right" Width="{Binding SizeColumnWidth}" IsVisible="{Binding ShowSizeColumn}" ColumnDefinitions="6,*">
+                                    <Border Name="ResizeSizeHandle" Grid.Column="0" Background="Transparent" Cursor="SizeWestEast" ToolTip.Tip="Drag to resize Size">
+                                        <Border Width="1" Background="{DynamicResource RfBorder}" HorizontalAlignment="Center" Margin="0,4" />
+                                    </Border>
+                                    <Button Grid.Column="1" Classes="header" Content="{Binding SizeHeader}" Command="{Binding SortByCommand}" CommandParameter="Size"
+                                            HorizontalContentAlignment="Right" />
+                                </Grid>
+                                <Grid DockPanel.Dock="Right" Width="{Binding TypeColumnWidth}" IsVisible="{Binding ShowTypeColumn}" ColumnDefinitions="6,*">
+                                    <Border Name="ResizeTypeHandle" Grid.Column="0" Background="Transparent" Cursor="SizeWestEast" ToolTip.Tip="Drag to resize Type">
+                                        <Border Width="1" Background="{DynamicResource RfBorder}" HorizontalAlignment="Center" Margin="0,4" />
+                                    </Border>
+                                    <Button Grid.Column="1" Classes="header" Content="{Binding TypeHeader}" Command="{Binding SortByCommand}" CommandParameter="Type" />
+                                </Grid>
+                                <Button Classes="header" Content="{Binding NameHeader}" Command="{Binding SortByCommand}" CommandParameter="Name" />
                             </DockPanel>
-                        </DataTemplate>
-                    </ListBox.ItemTemplate>
-                </ListBox>
+                        </Border>
+
+                        <ListBox Name="List" Classes="details" ItemsSource="{Binding Rows}" SelectedItem="{Binding SelectedRow}"
+                                 SelectionMode="Multiple" Background="{DynamicResource RfSurface}">
+                            <ListBox.ContextMenu>
+                                <ContextMenu>
+                                    <MenuItem Header="Open" Name="CtxOpen" FontWeight="SemiBold" />
+                                    <MenuItem Header="Extract to Folder..." Name="CtxExtract" />
+                                    <MenuItem Header="Batch Export Converted..." Name="CtxBatchExport" />
+                                    <Separator />
+                                    <MenuItem Header="Rename..." Name="CtxRename" />
+                                    <MenuItem Header="Add / Rename Favorite..." Name="CtxFavorite" />
+                                    <MenuItem Header="Remove from Favorites" Name="CtxUnfavorite" />
+                                    <Separator />
+                                    <MenuItem Header="Copy Name" Name="CtxCopyName" />
+                                    <MenuItem Header="Copy Path" Name="CtxCopyPath" />
+                                    <Separator />
+                                    <MenuItem Header="Properties" Name="CtxProperties" />
+                                    <Separator />
+                                    <MenuItem Header="Open in World" Name="CtxOpenWorld" />
+                                </ContextMenu>
+                            </ListBox.ContextMenu>
+                            <ListBox.ItemTemplate>
+                                <DataTemplate DataType="m:RowItem">
+                                    <DockPanel Background="Transparent">
+                                        <TextBlock DockPanel.Dock="Left" Text="{Binding RowNumberText}" Width="48" Padding="0,0,8,0"
+                                                   TextAlignment="Right" VerticalAlignment="Center" Foreground="{DynamicResource RfSubtle}"
+                                                   FontFamily="{StaticResource RfMono}" FontSize="11" />
+                                        <TextBlock DockPanel.Dock="Right" Text="{Binding Location}" Padding="6,0" VerticalAlignment="Center"
+                                                   Width="{Binding $parent[Window].((vm:MainViewModel)DataContext).LocationColumnWidth}"
+                                                   IsVisible="{Binding $parent[Window].((vm:MainViewModel)DataContext).ShowLocationColumn}"
+                                                   Foreground="{DynamicResource RfSubtle}" TextTrimming="CharacterEllipsis" />
+                                        <TextBlock DockPanel.Dock="Right" Text="{Binding SizeText}" Padding="6,0" VerticalAlignment="Center"
+                                                   Width="{Binding $parent[Window].((vm:MainViewModel)DataContext).SizeColumnWidth}"
+                                                   IsVisible="{Binding $parent[Window].((vm:MainViewModel)DataContext).ShowSizeColumn}"
+                                                   TextAlignment="Right" Foreground="{DynamicResource RfSubtle}" TextTrimming="CharacterEllipsis" />
+                                        <TextBlock DockPanel.Dock="Right" Text="{Binding Type}" Padding="6,0" VerticalAlignment="Center"
+                                                   Width="{Binding $parent[Window].((vm:MainViewModel)DataContext).TypeColumnWidth}"
+                                                   IsVisible="{Binding $parent[Window].((vm:MainViewModel)DataContext).ShowTypeColumn}"
+                                                   Foreground="{DynamicResource RfSubtle}" TextTrimming="CharacterEllipsis" />
+                                        <Grid ColumnDefinitions="Auto,Auto,*" Margin="6,0" ClipToBounds="True">
+                                            <TextBlock Grid.Column="0" Classes="icon" Text="&#xE735;" FontSize="12" Foreground="#FFF59E0B"
+                                                       IsVisible="{Binding IsFavorite}" VerticalAlignment="Center" Margin="0,0,6,0" />
+                                            <TextBlock Grid.Column="1" Classes="icon" Text="{Binding Glyph}" FontSize="13"
+                                                       Foreground="{DynamicResource RfFileGlyph}" VerticalAlignment="Center" Margin="0,0,7,0" />
+                                            <TextBlock Grid.Column="2" Text="{Binding DisplayName}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+                                        </Grid>
+                                    </DockPanel>
+                                </DataTemplate>
+                            </ListBox.ItemTemplate>
+                        </ListBox>
+                    </DockPanel>
+
+                    <ListBox Name="GalleryList" Classes="gallery" IsVisible="{Binding IsGalleryView}"
+                             ItemsSource="{Binding GalleryRows}"
+                             Background="{DynamicResource RfSurface}" Padding="6"
+                             ScrollViewer.HorizontalScrollBarVisibility="Disabled">
+                        <ListBox.ItemTemplate>
+                            <DataTemplate DataType="m:GalleryRow">
+                                <ItemsControl ItemsSource="{Binding Items}">
+                                    <ItemsControl.ItemsPanel>
+                                        <ItemsPanelTemplate>
+                                            <StackPanel Orientation="Horizontal" />
+                                        </ItemsPanelTemplate>
+                                    </ItemsControl.ItemsPanel>
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate DataType="m:RowItem">
+                                            <Border Classes="gallery-card" Classes.selected="{Binding IsSelected}"
+                                                    Width="{Binding $parent[Window].((vm:MainViewModel)DataContext).GalleryTileSize}"
+                                                    Margin="4" CornerRadius="4" Background="{DynamicResource RfCard}"
+                                                    ClipToBounds="True" Cursor="Hand"
+                                                    PointerPressed="OnGalleryCardPointerPressed"
+                                                    DoubleTapped="OnGalleryCardDoubleTapped">
+                                                <StackPanel>
+                                                    <Panel Height="{Binding $parent[Window].((vm:MainViewModel)DataContext).GalleryTileSize}"
+                                                           Background="#1A1A1D">
+                                                        <Border Background="{StaticResource RfCheckerboard}"
+                                                                IsVisible="{Binding $parent[Window].((vm:MainViewModel)DataContext).ShowAlphaGrid}" />
+                                                        <Image Source="{Binding Thumbnail}" Stretch="Uniform" IsVisible="{Binding HasThumbnail}" Margin="4" />
+                                                        <TextBlock Classes="icon" Text="{Binding Glyph}" FontSize="28"
+                                                                   HorizontalAlignment="Center" VerticalAlignment="Center"
+                                                                   Foreground="{DynamicResource RfFileGlyph}" IsVisible="{Binding !HasThumbnail}" />
+                                                    </Panel>
+                                                    <StackPanel Margin="6,5" Spacing="2">
+                                                        <TextBlock Text="{Binding DisplayName}" FontFamily="{StaticResource RfMono}" FontSize="11"
+                                                                   TextTrimming="CharacterEllipsis" />
+                                                        <Grid ColumnDefinitions="*,Auto">
+                                                            <TextBlock Grid.Column="0" Text="{Binding Type}" FontSize="10" Foreground="{DynamicResource RfSubtle}"
+                                                                       TextTrimming="CharacterEllipsis" />
+                                                            <TextBlock Grid.Column="1" Text="{Binding DimensionsText}" FontFamily="{StaticResource RfMono}"
+                                                                       FontSize="10" Foreground="{DynamicResource RfSubtle}" Margin="6,0,0,0" />
+                                                        </Grid>
+                                                    </StackPanel>
+                                                </StackPanel>
+                                            </Border>
+                                        </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
+                            </DataTemplate>
+                        </ListBox.ItemTemplate>
+                    </ListBox>
+                </Panel>
             </DockPanel>
 
             <GridSplitter Grid.Column="3" Width="1" IsVisible="{Binding AudioPreview.IsOpen}" Background="{DynamicResource RfBorder}" ResizeDirection="Columns" />
@@ -470,25 +607,25 @@
                         </Grid>
 
                         <StackPanel Orientation="Horizontal" Spacing="4">
-                            <Button Classes="tool" Command="{Binding PlayCommand}">
+                            <Button Classes="compact" Command="{Binding PlayCommand}">
                                 <StackPanel Orientation="Horizontal" Spacing="6">
                                     <TextBlock Classes="icon" Text="&#xE768;" />
                                     <TextBlock Text="Play" VerticalAlignment="Center" />
                                 </StackPanel>
                             </Button>
-                            <Button Classes="tool" Command="{Binding PauseCommand}" IsEnabled="{Binding IsPlaying}">
+                            <Button Classes="compact" Command="{Binding PauseCommand}" IsEnabled="{Binding IsPlaying}">
                                 <StackPanel Orientation="Horizontal" Spacing="6">
                                     <TextBlock Classes="icon" Text="&#xE769;" />
                                     <TextBlock Text="Pause" VerticalAlignment="Center" />
                                 </StackPanel>
                             </Button>
-                            <Button Classes="tool" Command="{Binding StopCommand}" IsEnabled="{Binding CanStop}">
+                            <Button Classes="compact" Command="{Binding StopCommand}" IsEnabled="{Binding CanStop}">
                                 <StackPanel Orientation="Horizontal" Spacing="6">
                                     <TextBlock Classes="icon" Text="&#xE71A;" />
                                     <TextBlock Text="Stop" VerticalAlignment="Center" />
                                 </StackPanel>
                             </Button>
-                            <CheckBox IsChecked="{Binding AutoPlay}" Content="Auto-play" Margin="8,0,0,0" VerticalAlignment="Center"
+                            <CheckBox IsChecked="{Binding AutoPlay}" Content="Auto-Play" Margin="8,0,0,0" VerticalAlignment="Center"
                                       ToolTip.Tip="Automatically play the next track in this audio archive when the current track finishes" />
                         </StackPanel>
 
@@ -530,15 +667,27 @@
 
                         <DockPanel IsVisible="{Binding IsVideoMode}" Margin="10,10,10,8">
                             <StackPanel DockPanel.Dock="Top" Spacing="8" Margin="0,0,0,12">
-                                <Button Name="VideoPreviewPlayButton" Classes="accent" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center">
+                                <Button Name="VideoPreviewPlayButton" Classes="accent" Height="30" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center">
                                     <StackPanel Orientation="Horizontal" Spacing="6">
                                         <TextBlock Classes="icon" Text="&#xE768;" />
-                                        <TextBlock Text="Play video" VerticalAlignment="Center" />
+                                        <TextBlock Text="Play Video" VerticalAlignment="Center" />
                                     </StackPanel>
                                 </Button>
                                 <TextBlock Text="Double-click, Enter or Space to play" Foreground="{DynamicResource RfSubtle}"
                                            FontSize="11" HorizontalAlignment="Center" />
                             </StackPanel>
+
+                            <Border DockPanel.Dock="Bottom" BorderBrush="{DynamicResource RfBorder}" BorderThickness="0,1,0,0"
+                                    Padding="0,8,0,0" Margin="0,8,0,0">
+                                <StackPanel Spacing="6">
+                                    <TextBlock Text="{Binding RadVideoStatus}" ToolTip.Tip="{Binding RadVideoFullPath}"
+                                               FontSize="11" Foreground="{DynamicResource RfSubtle}" TextTrimming="CharacterEllipsis" />
+                                    <Button Name="SetRadVideoButton" Classes="compact" Content="Set radvideo64.exe..."
+                                            HorizontalAlignment="Stretch" HorizontalContentAlignment="Center"
+                                            ToolTip.Tip="{Binding RadVideoFullPath}" />
+                                </StackPanel>
+                            </Border>
+
                             <ScrollViewer HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Auto">
                                 <SelectableTextBlock Text="{Binding VideoMetadata}" FontFamily="{StaticResource RfMono}" FontSize="12"
                                                      LineHeight="20" />

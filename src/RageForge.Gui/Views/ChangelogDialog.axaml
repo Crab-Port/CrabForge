@@ -1,0 +1,60 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:m="using:RageForge.Gui.Models"
+        xmlns:v="using:RageForge.Gui.Views"
+        x:Class="RageForge.Gui.Views.ChangelogDialog"
+        x:DataType="v:ChangelogDialog"
+        Icon="/Assets/rageforge.ico"
+        Width="540" Height="520" MinWidth="440" MinHeight="360"
+        WindowStartupLocation="CenterOwner"
+        Title="What's New in RageForge">
+
+    <DockPanel Margin="16">
+        <StackPanel DockPanel.Dock="Top" Spacing="2" Margin="0,0,0,12">
+            <TextBlock Text="What's New in RageForge" FontSize="17" FontWeight="SemiBold" />
+            <TextBlock Text="Recent highlights, performance improvements, and fixes."
+                       Foreground="{DynamicResource RfSubtle}" FontSize="12" />
+        </StackPanel>
+
+        <DockPanel DockPanel.Dock="Bottom" Margin="0,12,0,0">
+            <Button DockPanel.Dock="Right" Classes="accent dialog" Name="CloseButton" Content="Close"
+                    IsCancel="True" IsDefault="True" HorizontalAlignment="Right" />
+        </DockPanel>
+
+        <ScrollViewer VerticalScrollBarVisibility="Auto">
+            <ItemsControl ItemsSource="{Binding Releases}">
+                <ItemsControl.ItemTemplate>
+                    <DataTemplate DataType="m:ChangelogRelease">
+                        <Border Background="{DynamicResource RfCard}" BorderBrush="{DynamicResource RfBorder}"
+                                BorderThickness="1" CornerRadius="6" Padding="12" Margin="0,0,0,10">
+                            <StackPanel Spacing="6">
+                                <DockPanel>
+                                    <Border DockPanel.Dock="Left" Background="{DynamicResource RfAccent}"
+                                            CornerRadius="4" Padding="6,2" Margin="0,0,8,0" VerticalAlignment="Center">
+                                        <TextBlock Text="{Binding Version}" Foreground="White" FontFamily="{StaticResource RfMono}"
+                                                   FontSize="11" FontWeight="SemiBold" />
+                                    </Border>
+                                    <TextBlock DockPanel.Dock="Right" Text="{Binding Date}" Foreground="{DynamicResource RfSubtle}"
+                                               FontSize="11" VerticalAlignment="Center" />
+                                    <TextBlock Text="{Binding Title}" FontWeight="SemiBold" FontSize="13"
+                                               VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+                                </DockPanel>
+
+                                <ItemsControl ItemsSource="{Binding Highlights}" Margin="2,4,0,0">
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate DataType="x:String">
+                                            <Grid ColumnDefinitions="14,*" Margin="0,2">
+                                                <TextBlock Grid.Column="0" Text="-" Foreground="{DynamicResource RfAccent}" FontWeight="Bold" />
+                                                <TextBlock Grid.Column="1" Text="{Binding}" TextWrapping="Wrap" FontSize="12" />
+                                            </Grid>
+                                        </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
+                            </StackPanel>
+                        </Border>
+                    </DataTemplate>
+                </ItemsControl.ItemTemplate>
+            </ItemsControl>
+        </ScrollViewer>
+    </DockPanel>
+</Window>

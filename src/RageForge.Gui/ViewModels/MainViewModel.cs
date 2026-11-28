@@ -13,6 +13,7 @@ using RageForge.Core.Imaging;
 using RageForge.Core.Index;
 using RageForge.Core.Model;
 using RageForge.Core.Ttpf;
+using RageForge.Gui.Imaging;
 using RageForge.Gui.Models;
 
 namespace RageForge.Gui.ViewModels;
@@ -31,13 +32,13 @@ public sealed partial class MainViewModel : ViewModelBase, IDisposable
     private readonly Stack<TreeNode> _forward = new();
     private readonly TreeNode _favoritesRoot = new() { Kind = NodeKind.FavoritesRoot, Name = "Favorites" };
     private readonly TreeNode _categoriesRoot = new() { Kind = NodeKind.CategoriesRoot, Name = "Categories" };
-    private readonly TreeNode _archivesRoot = new() { Kind = NodeKind.ArchivesRoot, Name = "Archives" };
-    private readonly TreeNode _texturesRoot = new() { Kind = NodeKind.TexturesRoot, Name = "Texture stores" };
+    private readonly TreeNode _archivesRoot = new() { Kind = NodeKind.ArchivesRoot, Name = "Files" };
 
     private Dictionary<AssetCategory, List<IndexEntry>> _byCategory = [];
     private Dictionary<(string, AssetCategory), List<IndexEntry>> _byArchive = [];
     private List<IndexEntry> _all = [];
     private readonly List<TreeNode> _archiveNodes = [];
+    private Dictionary<string, TreeNode> _folderDirs = new(StringComparer.OrdinalIgnoreCase);
     private List<TtpfStore> _stores = [];
     private Task<TextureCatalog>? _catalogTask;
     private string? _catalogRoot;
@@ -48,7 +49,7 @@ public sealed partial class MainViewModel : ViewModelBase, IDisposable
 
     public MainViewModel()
     {
-        Roots = [_favoritesRoot, _categoriesRoot, _archivesRoot, _texturesRoot];
+        Roots = [_favoritesRoot, _categoriesRoot, _archivesRoot];
         World = new WorldViewModel(() => FolderPath, () => _all, ModelEntries, GetCatalogAsync, s => Status = s);
         Peds = new PedsViewModel(() => FolderPath, () => _all, GetCatalogAsync, s => Status = s);
         Favorites = new FavoritesViewModel(FavoritesStore, () => FolderPath, () => _all, () => _stores);
@@ -209,12 +210,27 @@ public sealed partial class MainViewModel : ViewModelBase, IDisposable
     [ObservableProperty] private TreeNode? _currentNode;
     [ObservableProperty] private TreeNode? _selectedTreeNode;
     [ObservableProperty] private ObservableCollection<RowItem> _rows = [];
+    [ObservableProperty] private ObservableCollection<GalleryRow> _galleryRows = [];
+    [ObservableProperty] private int _galleryColumns = 6;
     [ObservableProperty] private RowItem? _selectedRow;
 
-    partial void OnSelectedRowChanged(RowItem? value)
+    private const string AllExtensionsKey = "";
+    private List<RowItem> _unfilteredRows = [];
+    private int _unfilteredTotal;
+    private string _selectedExtensionFilter = AllExtensionsKey;
+
+    [ObservableProperty] private ObservableCollection<ExtensionFilterChip> _extensionFilters = [];
+    [ObservableProperty] private bool _hasExtensionFilters;
+
+    partial void OnRowsChanged(ObservableCollection<RowItem> value) => RebuildGalleryRows();
+    partial void OnGalleryColumnsChanged(int value) => RebuildGalleryRows();
+
+    partial void OnSelectedRowChanged(RowItem? oldValue, RowItem? newValue)
     {
-        if (value?.Entry?.Kind is ResourceKind.Audio or ResourceKind.Video)
-            AudioPreview.LoadRow(value);
+        if (oldValue is not null) oldValue.IsSelected = false;
+        if (newValue is not null) newValue.IsSelected = true;
+        if (newValue?.Entry?.Kind is ResourceKind.Audio or ResourceKind.Video)
+            AudioPreview.LoadRow(newValue);
     }
     [ObservableProperty] private string _searchText = string.Empty;
     [ObservableProperty] private string _sortColumn = "Name";
@@ -227,6 +243,230 @@ public sealed partial class MainViewModel : ViewModelBase, IDisposable
     [ObservableProperty] private double _typeColumnWidth = 160;
     [ObservableProperty] private double _sizeColumnWidth = 90;
     [ObservableProperty] private double _locationColumnWidth = 180;
+
+    [ObservableProperty] private string _treeFilter = string.Empty;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(IsListView))]
+    private bool _isGalleryView;
+
+    public bool IsListView
+    {
+        get => !IsGalleryView;
+        set => IsGalleryView = !value;
+    }
+
+    [ObservableProperty] private double _galleryTileSize = 148;
+    [ObservableProperty] private bool _showAlphaGrid = true;
+
+    partial void OnIsGalleryViewChanged(bool value) => RebuildGalleryRows();
+
+    private void RebuildGalleryRows()
+    {
+        if (!IsGalleryView || Rows.Count == 0)
+        {
+            if (GalleryRows.Count > 0)
+                GalleryRows = [];
+            return;
+        }
+        int cols = Math.Max(1, GalleryColumns);
+        var list = new List<GalleryRow>((Rows.Count + cols - 1) / cols);
+        for (int i = 0; i < Rows.Count; i += cols)
+        {
+            int count = Math.Min(cols, Rows.Count - i);
+            var chunk = new RowItem[count];
+            for (int j = 0; j < count; j++)
+                chunk[j] = Rows[i + j];
+            list.Add(new GalleryRow(chunk));
+        }
+        GalleryRows = new ObservableCollection<GalleryRow>(list);
+    }
+
+    [RelayCommand]
+    private void SelectExtensionFilter(string? key)
+    {
+        var next = key ?? AllExtensionsKey;
+        if (_selectedExtensionFilter == next) return;
+        _selectedExtensionFilter = next;
+        foreach (var chip in ExtensionFilters)
+            chip.IsSelected = chip.Key == _selectedExtensionFilter;
+        ApplyExtensionFilter();
+    }
+
+    private static string? ExtensionKeyOf(RowItem r)
+    {
+        if (r.IsFolder) return null;
+        if (r.Texture is not null) return ".ttpf";
+        if (r.Entry is { } e)
+        {
+            if (e.Tag is { Length: > 0 } tag)
+                return "#" + tag.ToLowerInvariant();
+            var ext = Path.GetExtension(r.Name);
+            if (!string.IsNullOrEmpty(ext) && ext.Length <= 12)
+                return ext.ToLowerInvariant();
+            return e.Kind switch
+            {
+                ResourceKind.Audio => ".awc",
+                ResourceKind.Video => ".bk2",
+                ResourceKind.Png => ".png",
+                ResourceKind.Dds => ".dds",
+                ResourceKind.Xml => ".xml",
+                ResourceKind.Text => ".txt",
+                ResourceKind.Pso => ".pso",
+                ResourceKind.Rbf => ".rbf",
+                ResourceKind.Gfx => ".gfx",
+                ResourceKind.Shader => ".psocache",
+                ResourceKind.RageObj => ".rage",
+                _ => ".bin",
+            };
+        }
+        var fallback = Path.GetExtension(r.Name);
+        return string.IsNullOrEmpty(fallback) ? null : fallback.ToLowerInvariant();
+    }
+
+    private void UpdateExtensionFilters()
+    {
+        var counts = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+        bool hasFolders = false;
+        foreach (var r in _unfilteredRows)
+        {
+            if (r.IsFolder)
+            {
+                hasFolders = true;
+                continue;
+            }
+            if (ExtensionKeyOf(r) is { } key)
+                counts[key] = counts.GetValueOrDefault(key) + 1;
+        }
+
+        if (counts.Count < 2 && !(counts.Count >= 1 && hasFolders))
+        {
+            _selectedExtensionFilter = AllExtensionsKey;
+            if (ExtensionFilters.Count > 0)
+                ExtensionFilters = [];
+            HasExtensionFilters = false;
+            return;
+        }
+
+        var top = counts
+            .OrderByDescending(kv => kv.Value)
+            .ThenBy(kv => kv.Key, StringComparer.OrdinalIgnoreCase)
+            .Take(12)
+            .ToList();
+
+        if (_selectedExtensionFilter != AllExtensionsKey && !top.Any(kv => kv.Key == _selectedExtensionFilter))
+            _selectedExtensionFilter = AllExtensionsKey;
+
+        var chips = new List<ExtensionFilterChip>(top.Count + 1)
+        {
+            new()
+            {
+                Key = AllExtensionsKey,
+                Label = "All",
+                Count = _unfilteredRows.Count,
+                IsSelected = _selectedExtensionFilter == AllExtensionsKey,
+            },
+        };
+        foreach (var (ext, count) in top)
+        {
+            chips.Add(new ExtensionFilterChip
+            {
+                Key = ext,
+                Label = ext,
+                Count = count,
+                IsSelected = _selectedExtensionFilter == ext,
+            });
+        }
+        ExtensionFilters = new ObservableCollection<ExtensionFilterChip>(chips);
+        HasExtensionFilters = true;
+    }
+
+    private void ApplyExtensionFilter()
+    {
+        List<RowItem> filtered;
+        int displayTotal;
+        if (_selectedExtensionFilter == AllExtensionsKey)
+        {
+            filtered = _unfilteredRows;
+            displayTotal = _unfilteredTotal;
+        }
+        else
+        {
+            filtered = _unfilteredRows.Where(r => ExtensionKeyOf(r) == _selectedExtensionFilter).ToList();
+            displayTotal = filtered.Count;
+        }
+
+        int num = 0;
+        foreach (var r in filtered)
+            if (!r.IsFolder) r.RowNumber = ++num;
+
+        Thumbnails.ResetGeneration();
+        Rows = new ObservableCollection<RowItem>(filtered);
+        ItemsText = displayTotal > filtered.Count
+            ? $"{displayTotal:N0} items ({filtered.Count:N0} shown, refine with search)"
+            : $"{displayTotal:N0} items";
+    }
+
+    public ThumbnailService Thumbnails { get; } = new();
+
+    [RelayCommand]
+    private void SetGalleryView() => IsGalleryView = true;
+
+    [RelayCommand]
+    private void SetListView() => IsGalleryView = false;
+
+    [RelayCommand]
+    private void ExpandAllTree()
+    {
+        foreach (var root in Roots)
+            SetExpandedRecursive(root, true);
+    }
+
+    [RelayCommand]
+    private void CollapseAllTree()
+    {
+        foreach (var root in Roots)
+            SetExpandedRecursive(root, false);
+    }
+
+    private static void SetExpandedRecursive(TreeNode node, bool expanded)
+    {
+        if (node.Children.Count > 0)
+            node.IsExpanded = expanded;
+        foreach (var child in node.Children)
+            SetExpandedRecursive(child, expanded);
+    }
+
+    partial void OnTreeFilterChanged(string value)
+    {
+        var query = value.Trim();
+        foreach (var root in Roots)
+            ApplyTreeFilterRecursive(root, query, isRoot: true);
+    }
+
+    private static bool ApplyTreeFilterRecursive(TreeNode node, string query, bool isRoot)
+    {
+        if (query.Length == 0)
+        {
+            node.IsVisible = true;
+            foreach (var child in node.Children)
+                ApplyTreeFilterRecursive(child, query, isRoot: false);
+            return true;
+        }
+
+        bool selfMatch = node.Name.Contains(query, StringComparison.OrdinalIgnoreCase)
+            || (!string.IsNullOrEmpty(node.Note) && node.Note.Contains(query, StringComparison.OrdinalIgnoreCase));
+        bool childMatch = false;
+        foreach (var child in node.Children)
+        {
+            if (ApplyTreeFilterRecursive(child, query, isRoot: false))
+                childMatch = true;
+        }
+        node.IsVisible = isRoot || selfMatch || childMatch;
+        if (childMatch && node.Children.Count > 0)
+            node.IsExpanded = true;
+        return selfMatch || childMatch;
+    }
 
     partial void OnShowTypeColumnChanged(bool value) => SaveColumnLayout();
     partial void OnShowSizeColumnChanged(bool value) => SaveColumnLayout();
@@ -477,14 +717,16 @@ public sealed partial class MainViewModel : ViewModelBase, IDisposable
         }
 
         _archiveNodes.Clear();
-        var dirs = new Dictionary<string, TreeNode>(StringComparer.OrdinalIgnoreCase);
+        _folderDirs = new Dictionary<string, TreeNode>(StringComparer.OrdinalIgnoreCase);
         foreach (var file in RageForge.Core.Index.GameIndexer.FindFiles(FolderPath, "*.rpf")
                      .OrderBy(f => f, StringComparer.OrdinalIgnoreCase))
         {
             var rel = Path.GetRelativePath(FolderPath, file).Replace('\\', '/');
             int slash = rel.LastIndexOf('/');
-            var parent = DirectoryNode(dirs, slash < 0 ? string.Empty : rel[..slash]);
-            var node = new TreeNode { Kind = NodeKind.Archive, Name = rel[(slash + 1)..], Archive = rel, Parent = parent };
+            var parent = DirectoryNode(_folderDirs, slash < 0 ? string.Empty : rel[..slash]);
+            ulong size = 0;
+            try { size = (ulong)new FileInfo(file).Length; } catch { }
+            var node = new TreeNode { Kind = NodeKind.Archive, Name = rel[(slash + 1)..], Archive = rel, Parent = parent, FileSize = size };
             parent.Children.Add(node);
             _archiveNodes.Add(node);
         }
@@ -505,7 +747,7 @@ public sealed partial class MainViewModel : ViewModelBase, IDisposable
         int slash = rel.LastIndexOf('/');
         var parent = DirectoryNode(dirs, slash < 0 ? string.Empty : rel[..slash]);
         var node = new TreeNode { Kind = NodeKind.Directory, Name = rel[(slash + 1)..], Parent = parent };
-        int at = parent.Children.TakeWhile(c => c.Kind == NodeKind.Directory).Count();
+        int at = parent.Children.TakeWhile(c => c.Kind == NodeKind.Directory && string.Compare(c.Name, node.Name, StringComparison.OrdinalIgnoreCase) < 0).Count();
         parent.Children.Insert(at, node);
         dirs[rel] = node;
         return node;
@@ -527,16 +769,29 @@ public sealed partial class MainViewModel : ViewModelBase, IDisposable
         }
         if (task != _catalogTask) return;
         _stores = [.. catalog.Stores];
-        _texturesRoot.Children.Clear();
         foreach (var s in catalog.Stores.OrderBy(s => s.Path, StringComparer.OrdinalIgnoreCase))
         {
             var rel = Path.GetRelativePath(FolderPath, s.Path).Replace('\\', '/');
-            _texturesRoot.Children.Add(new TreeNode { Kind = NodeKind.TextureStore, Name = rel, Store = s, Parent = _texturesRoot, Count = s.Textures.Count });
+            int slash = rel.LastIndexOf('/');
+            var parent = DirectoryNode(_folderDirs, slash < 0 ? string.Empty : rel[..slash]);
+            ulong size = 0;
+            try { size = (ulong)new FileInfo(s.Path).Length; } catch { }
+            var node = new TreeNode
+            {
+                Kind = NodeKind.TextureStore,
+                Name = rel[(slash + 1)..],
+                Store = s,
+                Parent = parent,
+                Count = s.Textures.Count,
+                FileSize = size,
+            };
+            parent.Children.Add(node);
         }
-        _texturesRoot.Count = _texturesRoot.Children.Count;
+        if (!string.IsNullOrWhiteSpace(TreeFilter))
+            OnTreeFilterChanged(TreeFilter);
         ApplyNotesToTree();
         Favorites.Refresh();
-        if (CurrentNode == _texturesRoot)
+        if (CurrentNode == _archivesRoot || CurrentNode?.Kind == NodeKind.Directory)
             Refresh();
     }
 
@@ -676,10 +931,15 @@ public sealed partial class MainViewModel : ViewModelBase, IDisposable
             _navigating = false;
         }
         UpdateHistory();
+        _selectedExtensionFilter = AllExtensionsKey;
         _silentSearch = true;
         if (node.Kind != NodeKind.Search)
             SearchText = string.Empty;
         _silentSearch = false;
+        if (node.Kind == NodeKind.TextureStore || node.Category == AssetCategory.TextureDicts)
+            IsGalleryView = true;
+        else if (node.Category is AssetCategory.Audio or AssetCategory.Video or AssetCategory.Configs or AssetCategory.UiText or AssetCategory.Shaders)
+            IsGalleryView = false;
         Refresh();
     }
 
@@ -773,12 +1033,10 @@ public sealed partial class MainViewModel : ViewModelBase, IDisposable
         }
         if (cts.IsCancellationRequested || node != CurrentNode) return;
 
-        int num = 0;
-        foreach (var r in rows)
-            if (!r.IsFolder) r.RowNumber = ++num;
-
-        Rows = new ObservableCollection<RowItem>(rows);
-        ItemsText = total > rows.Count ? $"{total:N0} items ({rows.Count:N0} shown, refine with search)" : $"{total:N0} items";
+        _unfilteredRows = rows;
+        _unfilteredTotal = total;
+        UpdateExtensionFilters();
+        ApplyExtensionFilter();
         if (node.Kind == NodeKind.Archive && node.Children.Count == 0)
             Status = "Build the index (Index > Build index) to browse this archive.";
     }
@@ -814,7 +1072,8 @@ public sealed partial class MainViewModel : ViewModelBase, IDisposable
 
         if (node.Kind == NodeKind.TextureStore && node.Store is { } store)
         {
-            var textures = store.Textures.Where(t => Match(t.HashHex) || Match(t.FormatName))
+            var textures = store.Textures
+                .Where(t => Match(t.HashHex) || Match(t.FormatName) || Match(HashNamesStore.TryGet(t.HashHex) ?? string.Empty))
                 .Select(t => AnnotateFavorite(RowItem.ForTexture(store, t, FolderPath)))
                 .ToList();
             ct.ThrowIfCancellationRequested();
@@ -976,6 +1235,119 @@ public sealed partial class MainViewModel : ViewModelBase, IDisposable
         }
     }
 
+    public void LoadHashNames(string filePath)
+    {
+        try
+        {
+            var (added, total) = HashNamesStore.ImportFile(filePath);
+            Refresh();
+            Favorites.Refresh();
+            Status = $"Loaded {added:N0} hash name(s) from {Path.GetFileName(filePath)} ({total:N0} total).";
+        }
+        catch (Exception ex)
+        {
+            Status = $"Failed to load hash names: {ex.Message}";
+        }
+    }
+
+    public async Task BatchExportConvertedAsync(List<RowItem> rows, string outDir)
+    {
+        var files = rows.Where(r => !r.IsFolder).ToList();
+        if (files.Count == 0)
+        {
+            Status = "Select one or more files to export.";
+            return;
+        }
+        IsBusy = true;
+        int ok = 0, failed = 0;
+        var root = FolderPath;
+        bool needsCatalog = files.Any(r => r.Entry is { } e && Categorizer.IsModel(e.Category));
+        TextureCatalog? catalog = needsCatalog ? await GetCatalogAsync() : null;
+        IProgress<string> progress = new Progress<string>(s => Status = s);
+        try
+        {
+            await Task.Run(() =>
+            {
+                Directory.CreateDirectory(outDir);
+                for (int idx = 0; idx < files.Count; idx++)
+                {
+                    var r = files[idx];
+                    try
+                    {
+                        if (r.Texture is { } t && r.Store is { } s)
+                        {
+                            var d = TtpfDecoder.Decode(s, t);
+                            var stem = SafeName(HashNamesStore.TryGet(t.HashHex) ?? t.HashHex);
+                            Png.Write(Path.Combine(outDir, stem + ".png"), d.Rgba, d.Width, d.Height);
+                            ok++;
+                        }
+                        else if (r.Entry is { } e)
+                        {
+                            var archivePath = Path.Combine(root, e.Archive);
+                            var stem = SafeName(e.Display);
+
+                            if (e.Kind == ResourceKind.Audio)
+                            {
+                                var data = RageResource.ReadAll(archivePath, e.ToCarved());
+                                var tracks = AwcDecoder.Decode(data);
+                                if (tracks.Count > 0)
+                                {
+                                    for (int ti = 0; ti < tracks.Count; ti++)
+                                    {
+                                        var name = tracks.Count == 1 ? $"{stem}.wav" : $"{stem}_track{ti:D2}.wav";
+                                        using var fs = File.Create(Path.Combine(outDir, name));
+                                        AwcDecoder.WriteWav(fs, tracks[ti]);
+                                        ok++;
+                                    }
+                                }
+                                else
+                                {
+                                    File.WriteAllBytes(Path.Combine(outDir, AppendExtensionIfMissing(stem, ".awc")), data);
+                                    ok++;
+                                }
+                            }
+                            else if (Categorizer.IsModel(e.Category))
+                            {
+                                var res = RageResource.Load(archivePath, e.ToCarved(), withGfx: true);
+                                var meshes = Drawable.ExtractMeshes(res, catalog);
+                                if (meshes.Count > 0)
+                                {
+                                    GltfExport.WriteGlb(meshes, Path.Combine(outDir, stem + ".glb"));
+                                }
+                                else
+                                {
+                                    var data = RageResource.ReadAll(archivePath, e.ToCarved());
+                                    File.WriteAllBytes(Path.Combine(outDir, AppendExtensionIfMissing(stem, RawExtension(e))), data);
+                                }
+                                ok++;
+                            }
+                            else
+                            {
+                                var data = RageResource.ReadAll(archivePath, e.ToCarved());
+                                File.WriteAllBytes(Path.Combine(outDir, AppendExtensionIfMissing(stem, RawExtension(e))), data);
+                                ok++;
+                            }
+                        }
+                    }
+                    catch
+                    {
+                        failed++;
+                    }
+                    if ((idx + 1) % 25 == 0 || idx + 1 == files.Count)
+                        progress.Report($"Batch exporting... {idx + 1:N0}/{files.Count:N0} ({ok:N0} exported, {failed:N0} failed)");
+                }
+            });
+            Status = $"Batch exported {ok:N0} file(s) to {outDir}" + (failed > 0 ? $" ({failed:N0} failed)" : string.Empty);
+        }
+        finally
+        {
+            IsBusy = false;
+        }
+    }
+
+    private static string AppendExtensionIfMissing(string stem, string ext) =>
+        stem.EndsWith(ext, StringComparison.OrdinalIgnoreCase) ? stem : stem + ext;
+
     public async Task ExtractRawAsync(IReadOnlyList<RowItem> rows, string outDir)
     {
         var files = rows.Where(r => !r.IsFolder).ToList();
@@ -1106,6 +1478,7 @@ public sealed partial class MainViewModel : ViewModelBase, IDisposable
     public void Dispose()
     {
         FavoritesStore.Changed -= OnFavoritesChanged;
+        Thumbnails.Dispose();
         AudioPreview.Dispose();
         World.Dispose();
         Peds.Dispose();

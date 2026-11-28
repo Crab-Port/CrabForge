@@ -29,10 +29,12 @@ public partial class MainWindow : Window
 
         MenuOpenFolder.Click += async (_, _) => await PickGameFolderAsync();
         MenuExit.Click += (_, _) => Close();
-        MenuOpen.Click += (_, _) => Vm?.Open(List.SelectedItem as RowItem);
+        MenuOpen.Click += (_, _) => Vm?.Open(Vm.SelectedRow);
         CtxOpen.Click += (_, _) => Vm?.Open(List.SelectedItem as RowItem);
         MenuExtract.Click += async (_, _) => await ExtractAsync();
         CtxExtract.Click += async (_, _) => await ExtractAsync();
+        MenuBatchExport.Click += async (_, _) => await BatchExportConvertedAsync();
+        CtxBatchExport.Click += async (_, _) => await BatchExportConvertedAsync();
         MenuRename.Click += async (_, _) => await RenameRowAsync(ActiveSelectedRow());
         CtxRename.Click += async (_, _) => await RenameRowAsync(List.SelectedItem as RowItem);
         MenuFavorite.Click += async (_, _) => await FavoriteRowAsync(ActiveSelectedRow());
@@ -60,6 +62,7 @@ public partial class MainWindow : Window
             if (Vm?.AudioPreview.CurrentRow is { } r)
                 Vm.Open(r);
         };
+        SetRadVideoButton.Click += async (_, _) => await PickRadVideoAsync();
         AudioTrackHit.SizeChanged += (_, _) => UpdateAudioTimelineVisual();
         AudioTrackHit.PointerPressed += (_, e) =>
         {
@@ -115,7 +118,17 @@ public partial class MainWindow : Window
         MenuProperties.Click += (_, _) => Properties();
         CtxProperties.Click += (_, _) => Properties();
         MenuExportTextures.Click += async (_, _) => await ExportTexturesAsync();
+        MenuLoadHashNames.Click += async (_, _) => await LoadHashNamesAsync();
+        MenuClearThumbCache.Click += (_, _) =>
+        {
+            if (Vm is not { } vm) return;
+            int removed = vm.Thumbnails.ClearDiskCache();
+            vm.Status = removed > 0
+                ? $"Cleared thumbnail cache ({removed:N0} cached file(s) removed)."
+                : "Thumbnail cache is already empty.";
+        };
         MenuKeybindings.Click += async (_, _) => await new KeybindingsDialog().ShowDialog(this);
+        MenuChangelog.Click += async (_, _) => await new ChangelogDialog().ShowDialog(this);
         PedExportButton.Click += async (_, _) => await ExportPedAsync();
         CtxOpenWorld.Click += (_, _) => Vm?.OpenInWorld(List.SelectedItem as RowItem);
         PlaceList.DoubleTapped += (_, _) => Vm?.World.LoadSelectedCommand.Execute(null);
@@ -125,17 +138,29 @@ public partial class MainWindow : Window
 
         List.DoubleTapped += (_, _) => Vm?.Open(List.SelectedItem as RowItem);
         List.KeyDown += OnListKeyDown;
+        GalleryList.KeyDown += OnListKeyDown;
+        GalleryList.SizeChanged += (_, _) => UpdateGalleryColumns();
+        GalleryList.ContainerPrepared += (_, e) =>
+        {
+            if (e.Container.DataContext is GalleryRow grow && Vm is { } vm)
+            {
+                foreach (var item in grow.Items)
+                    vm.Thumbnails.RequestThumbnail(item, () => vm.FolderPath);
+            }
+        };
         AttachColumnResizer(ResizeTypeHandle, () => Vm?.TypeColumnWidth ?? 160, w => { if (Vm is { } v) v.TypeColumnWidth = w; }, 60, 500);
         AttachColumnResizer(ResizeSizeHandle, () => Vm?.SizeColumnWidth ?? 90, w => { if (Vm is { } v) v.SizeColumnWidth = w; }, 55, 300);
         AttachColumnResizer(ResizeLocationHandle, () => Vm?.LocationColumnWidth ?? 180, w => { if (Vm is { } v) v.LocationColumnWidth = w; }, 70, 600);
         List.AddHandler(PointerPressedEvent, (_, _) => SetAudioPaneActive(false, focusControl: false), RoutingStrategies.Tunnel);
         List.GotFocus += (_, _) => SetAudioPaneActive(false, focusControl: false);
+        GalleryList.AddHandler(PointerPressedEvent, (_, _) => SetAudioPaneActive(false, focusControl: false), RoutingStrategies.Tunnel);
+        GalleryList.GotFocus += (_, _) => SetAudioPaneActive(false, focusControl: false);
         AudioPreviewPane.AddHandler(PointerPressedEvent, (_, _) => SetAudioPaneActive(true, focusControl: false), RoutingStrategies.Tunnel);
         AudioPreviewTrackList.GotFocus += (_, _) => SetAudioPaneActive(true, focusControl: false);
         SearchBox.KeyDown += (_, e) =>
         {
-            if (e.Key != Key.Down || List.ItemCount == 0) return;
-            if (List.SelectedIndex < 0) List.SelectedIndex = 0;
+            if (e.Key != Key.Down || Vm is not { Rows.Count: > 0 } vm) return;
+            vm.SelectedRow ??= vm.Rows[0];
             SetAudioPaneActive(false, focusControl: true);
             e.Handled = true;
         };
@@ -174,8 +199,44 @@ public partial class MainWindow : Window
             WorldViewport.TextureSource = vm.World.TextureMips;
             WorldViewport.UploadsDrained += () => Avalonia.Threading.Dispatcher.UIThread.Post(vm.World.ResumeStreaming);
             vm.World.StreamStarted += (target, radius, camera) => WorldViewport.BeginStreaming(target, radius, camera);
+            vm.PropertyChanged += (_, e) =>
+            {
+                if (e.PropertyName is nameof(MainViewModel.GalleryTileSize) or nameof(MainViewModel.IsGalleryView))
+                    UpdateGalleryColumns();
+            };
+            UpdateGalleryColumns();
+        };
+        Opened += async (_, _) =>
+        {
+            var current = RageForge.Gui.Update.Updater.CurrentVersion;
+            if (ChangelogStore.ShouldShowAfterUpdate(current))
+            {
+                ChangelogStore.MarkSeen(current);
+                await new ChangelogDialog().ShowDialog(this);
+            }
         };
         Closed += (_, _) => Vm?.Dispose();
+    }
+
+    private void UpdateGalleryColumns()
+    {
+        if (Vm is not { } vm || GalleryList.Bounds.Width <= 0) return;
+        vm.GalleryColumns = Math.Max(1, (int)((GalleryList.Bounds.Width - 20) / (vm.GalleryTileSize + 10)));
+    }
+
+    private void OnGalleryCardPointerPressed(object? sender, PointerPressedEventArgs e)
+    {
+        if (sender is Control { DataContext: RowItem item } && Vm is { } vm)
+            vm.SelectedRow = item;
+    }
+
+    private void OnGalleryCardDoubleTapped(object? sender, TappedEventArgs e)
+    {
+        if (sender is Control { DataContext: RowItem item } && Vm is { } vm)
+        {
+            vm.Open(item);
+            e.Handled = true;
+        }
     }
 
     private MainViewModel? Vm => DataContext as MainViewModel;
@@ -186,7 +247,7 @@ public partial class MainWindow : Window
         switch (e.Key)
         {
             case Key.Enter:
-                vm.Open(List.SelectedItem as RowItem);
+                vm.Open(vm.SelectedRow);
                 e.Handled = true;
                 break;
             case Key.Back:
@@ -194,7 +255,7 @@ public partial class MainWindow : Window
                 e.Handled = true;
                 break;
             case Key.F2:
-                _ = RenameRowAsync(List.SelectedItem as RowItem);
+                _ = RenameRowAsync(vm.SelectedRow);
                 e.Handled = true;
                 break;
         }
@@ -344,10 +405,11 @@ public partial class MainWindow : Window
         }
         else
         {
-            if (List.SelectedIndex >= 0)
-                (List.ContainerFromIndex(List.SelectedIndex) as Control ?? List).Focus();
+            var activeList = Vm?.IsGalleryView == true ? GalleryList : List;
+            if (activeList.SelectedIndex >= 0)
+                (activeList.ContainerFromIndex(activeList.SelectedIndex) as Control ?? activeList).Focus();
             else
-                List.Focus();
+                activeList.Focus();
         }
     }
 
@@ -435,7 +497,7 @@ public partial class MainWindow : Window
     private void StepExplorerFile(int delta)
     {
         if (Vm is not { } vm || vm.Rows.Count == 0) return;
-        int cur = List.SelectedIndex;
+        int cur = vm.SelectedRow is { } sr ? vm.Rows.IndexOf(sr) : -1;
         int idx = cur;
         if (idx < 0)
             idx = delta > 0 ? -1 : vm.Rows.Count;
@@ -443,10 +505,42 @@ public partial class MainWindow : Window
         for (int step = idx + delta; step >= 0 && step < vm.Rows.Count; step += delta)
         {
             if (vm.Rows[step].IsFolder) continue;
-            List.SelectedIndex = step;
-            List.ScrollIntoView(vm.Rows[step]);
+            var target = vm.Rows[step];
+            vm.SelectedRow = target;
+            if (vm.IsGalleryView)
+            {
+                var grow = vm.GalleryRows.FirstOrDefault(r => r.Items.Contains(target));
+                if (grow is not null)
+                    GalleryList.ScrollIntoView(grow);
+            }
+            else
+            {
+                List.ScrollIntoView(target);
+            }
             return;
         }
+    }
+
+    private async Task PickRadVideoAsync()
+    {
+        if (Vm is not { } vm) return;
+        var files = await StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions
+        {
+            Title = "Select radvideo64.exe",
+            AllowMultiple = false,
+            FileTypeFilter =
+            [
+                new FilePickerFileType("RAD Video Tools") { Patterns = ["radvideo64.exe", "*.exe"] },
+            ],
+        });
+        if (files.Count == 0) return;
+        if (files[0].TryGetLocalPath() is not { } path)
+        {
+            vm.Status = "Pick an executable on a local or mapped drive.";
+            return;
+        }
+        ToolPaths.SetRadVideoPath(path);
+        vm.Status = $"Saved video decoder: {path}";
     }
 
     private void ShowViewer(PreviewViewModel vm)
@@ -531,6 +625,45 @@ public partial class MainWindow : Window
         return folders.Count > 0 ? folders[0].TryGetLocalPath() : null;
     }
 
+    private async Task BatchExportConvertedAsync()
+    {
+        if (Vm is not { } vm) return;
+        var rows = vm.IsGalleryView
+            ? (vm.SelectedRow is { } sr ? new System.Collections.Generic.List<RowItem> { sr } : [])
+            : (List.SelectedItems?.OfType<RowItem>().ToList() ?? []);
+        if (rows.Count == 0 && vm.SelectedRow is { } fallback)
+            rows.Add(fallback);
+        if (rows.Count == 0)
+        {
+            vm.Status = "Select one or more files to export.";
+            return;
+        }
+        if (await PickOutputFolderAsync("Batch Export Converted to Folder") is { } dir)
+            await vm.BatchExportConvertedAsync(rows, dir);
+    }
+
+    private async Task LoadHashNamesAsync()
+    {
+        if (Vm is not { } vm) return;
+        var files = await StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions
+        {
+            Title = "Load Hash Names Dictionary",
+            AllowMultiple = false,
+            FileTypeFilter =
+            [
+                new FilePickerFileType("Hash Name Lists") { Patterns = ["*.txt", "*.csv", "*.list", "*.json"] },
+                new FilePickerFileType("All Files") { Patterns = ["*.*"] },
+            ],
+        });
+        if (files.Count == 0) return;
+        if (files[0].TryGetLocalPath() is not { } path)
+        {
+            vm.Status = "Pick a file on a local or mapped drive.";
+            return;
+        }
+        vm.LoadHashNames(path);
+    }
+
     private async Task ExtractAsync()
     {
         if (Vm is not { } vm) return;
@@ -563,7 +696,7 @@ public partial class MainWindow : Window
 
     private RowItem? ActiveSelectedRow() => Vm?.IsFavoritesMode == true
         ? FavList.SelectedItem as RowItem
-        : List.SelectedItem as RowItem;
+        : Vm?.SelectedRow;
 
     private async Task EditTreeNoteAsync(TreeNode? node)
     {

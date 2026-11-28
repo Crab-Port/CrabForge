@@ -183,29 +183,53 @@ public partial class ViewerWindow : Window
                     return;
                 }
             }
-            if (e.Key == kb.PrevFile && vm.Scene is null)
+            if (vm.Scene is null)
             {
-                vm.NavigateBy(-1);
-                e.Handled = true;
-                return;
-            }
-            if (e.Key == kb.NextFile && vm.Scene is null)
-            {
-                vm.NavigateBy(1);
-                e.Handled = true;
-                return;
-            }
-            if (e.Key == kb.PrevSubItem && vm.Scene is null)
-            {
-                if (!vm.StepSubItem(-1)) vm.NavigateBy(-1);
-                e.Handled = true;
-                return;
-            }
-            if (e.Key == kb.NextSubItem && vm.Scene is null)
-            {
-                if (!vm.StepSubItem(1)) vm.NavigateBy(1);
-                e.Handled = true;
-                return;
+                bool hasSubList = (vm.IsImage && vm.HasDictionary) || (vm.IsAudio && vm.Tracks.Count > 0);
+                if (e.Key == kb.PrevFile || e.Key == Key.Up)
+                {
+                    if (hasSubList)
+                    {
+                        vm.StepSubItem(-1);
+                        ScrollActiveSubItemIntoView(vm);
+                        e.Handled = true;
+                        return;
+                    }
+                    if (e.Key == kb.PrevFile || vm.IsLoading || vm.IsModel || vm.IsVideo || vm.IsImage)
+                    {
+                        vm.NavigateBy(-1);
+                        e.Handled = true;
+                        return;
+                    }
+                }
+                if (e.Key == kb.NextFile || e.Key == Key.Down)
+                {
+                    if (hasSubList)
+                    {
+                        vm.StepSubItem(1);
+                        ScrollActiveSubItemIntoView(vm);
+                        e.Handled = true;
+                        return;
+                    }
+                    if (e.Key == kb.NextFile || vm.IsLoading || vm.IsModel || vm.IsVideo || vm.IsImage)
+                    {
+                        vm.NavigateBy(1);
+                        e.Handled = true;
+                        return;
+                    }
+                }
+                if (e.Key == kb.PrevSubItem || e.Key == Key.Left || e.Key == Key.PageUp)
+                {
+                    vm.NavigateBy(-1);
+                    e.Handled = true;
+                    return;
+                }
+                if (e.Key == kb.NextSubItem || e.Key == Key.Right || e.Key == Key.PageDown)
+                {
+                    vm.NavigateBy(1);
+                    e.Handled = true;
+                    return;
+                }
             }
         }
 
@@ -224,6 +248,14 @@ public partial class ViewerWindow : Window
                 e.Handled = true;
                 break;
         }
+    }
+
+    private void ScrollActiveSubItemIntoView(PreviewViewModel vm)
+    {
+        if (vm.IsImage && vm.SelectedDictTexture is { } dt)
+            DictList.ScrollIntoView(dt);
+        else if (vm.IsAudio && vm.SelectedTrack is { } tr)
+            TrackList.ScrollIntoView(tr);
     }
 
     private void OnImageWheel(object? sender, PointerWheelEventArgs e)

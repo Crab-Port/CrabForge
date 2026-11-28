@@ -42,10 +42,10 @@
                     <Button Classes="tool" IsVisible="{Binding IsModel}" Name="ResetViewButton" ToolTip.Tip="Reset camera to default (double-click)">
                         <StackPanel Orientation="Horizontal" Spacing="6">
                             <TextBlock Classes="icon" Text="&#xE8B3;" />
-                            <TextBlock Text="Reset view" VerticalAlignment="Center" />
+                            <TextBlock Text="Reset View" VerticalAlignment="Center" />
                         </StackPanel>
                     </Button>
-                    <CheckBox IsVisible="{Binding IsModel}" Name="LockCameraCheck" Content="Lock camera" Margin="6,0"
+                    <CheckBox IsVisible="{Binding IsModel}" Name="LockCameraCheck" Content="Lock Camera" Margin="6,0"
                               VerticalAlignment="Center" ToolTip.Tip="Keep current camera rotation &amp; zoom when switching 3D assets" />
                     <CheckBox IsVisible="{Binding IsModel}" Name="WireframeCheck" Content="Wireframe" Margin="4,0"
                               VerticalAlignment="Center" ToolTip.Tip="Toggle wireframe mesh view" />
@@ -56,6 +56,14 @@
                             <TextBlock Text="{Binding ImageZoomText}" VerticalAlignment="Center" />
                         </StackPanel>
                     </Button>
+                    <StackPanel Orientation="Horizontal" Spacing="2" Margin="6,0,0,0" IsVisible="{Binding IsImage}">
+                        <ToggleButton Classes="pill" Width="28" Padding="0" HorizontalContentAlignment="Center" Content="R" IsChecked="{Binding ChannelR}" ToolTip.Tip="Toggle Red Channel" />
+                        <ToggleButton Classes="pill" Width="28" Padding="0" HorizontalContentAlignment="Center" Content="G" IsChecked="{Binding ChannelG}" ToolTip.Tip="Toggle Green Channel" />
+                        <ToggleButton Classes="pill" Width="28" Padding="0" HorizontalContentAlignment="Center" Content="B" IsChecked="{Binding ChannelB}" ToolTip.Tip="Toggle Blue Channel" />
+                        <ToggleButton Classes="pill" Width="28" Padding="0" HorizontalContentAlignment="Center" Content="A" IsChecked="{Binding ChannelA}" ToolTip.Tip="Toggle Alpha Channel" />
+                        <Button Classes="compact" Content="Reset" Command="{Binding ResetChannelsAndRefreshCommand}" IsEnabled="{Binding HasChannelFilter}"
+                                Margin="4,0,0,0" ToolTip.Tip="Reset all RGBA channels" />
+                    </StackPanel>
 
                     <Button Classes="tool" IsVisible="{Binding IsAudio}" Command="{Binding PlayAudioCommand}">
                         <StackPanel Orientation="Horizontal" Spacing="6">
@@ -130,7 +138,7 @@
             </Panel>
 
             <Grid IsVisible="{Binding IsImage}" ColumnDefinitions="Auto,Auto,*">
-                <ListBox Grid.Column="0" Width="320" IsVisible="{Binding HasDictionary}" ItemsSource="{Binding DictTextures}"
+                <ListBox Name="DictList" Grid.Column="0" Width="320" IsVisible="{Binding HasDictionary}" ItemsSource="{Binding DictTextures}"
                          SelectedItem="{Binding SelectedDictTexture}" Background="{DynamicResource RfSurface}">
                     <ListBox.ItemTemplate>
                         <DataTemplate x:DataType="vm:DictTexture">

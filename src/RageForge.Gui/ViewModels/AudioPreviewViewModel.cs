@@ -35,6 +35,7 @@ public sealed partial class AudioPreviewViewModel : ViewModelBase, IDisposable
         _status = status;
         LoadSavedVolume();
         _favorites.Changed += OnFavoritesChanged;
+        ToolPaths.Changed += OnToolPathsChanged;
         _player.Stopped += () => Avalonia.Threading.Dispatcher.UIThread.Post(OnPlaybackFinished);
         _timer = new Avalonia.Threading.DispatcherTimer { Interval = TimeSpan.FromMilliseconds(33) };
         _timer.Tick += (_, _) =>
@@ -64,6 +65,19 @@ public sealed partial class AudioPreviewViewModel : ViewModelBase, IDisposable
     public bool IsAudioMode => !IsVideoMode;
 
     [ObservableProperty] private string _videoMetadata = string.Empty;
+
+    public string RadVideoStatus => ToolPaths.FindRadVideo() is { } p
+        ? $"Decoder: {Path.GetFileName(p)}"
+        : "Decoder: Not Set";
+
+    public string RadVideoFullPath => ToolPaths.FindRadVideo()
+        ?? "Click 'Set radvideo64.exe...' to choose the Bink 2 decoder.";
+
+    private void OnToolPathsChanged() => Avalonia.Threading.Dispatcher.UIThread.Post(() =>
+    {
+        OnPropertyChanged(nameof(RadVideoStatus));
+        OnPropertyChanged(nameof(RadVideoFullPath));
+    });
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(TimeText), nameof(CanStop))]
@@ -468,6 +482,7 @@ public sealed partial class AudioPreviewViewModel : ViewModelBase, IDisposable
         _disposed = true;
         _timer.Stop();
         _favorites.Changed -= OnFavoritesChanged;
+        ToolPaths.Changed -= OnToolPathsChanged;
         _loadCts?.Cancel();
         _loadCts?.Dispose();
         _player.Dispose();

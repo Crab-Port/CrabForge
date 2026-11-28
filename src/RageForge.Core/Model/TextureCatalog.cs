@@ -32,12 +32,28 @@ public sealed class TextureCatalog
     public static TextureCatalog Build(string folder, uint maxDimension = 2048)
     {
         var catalog = new TextureCatalog { MaxDimension = maxDimension };
-        foreach (var file in RageForge.Core.Index.GameIndexer.FindFiles(folder, "*.ttpf"))
+        var files = RageForge.Core.Index.GameIndexer.FindFiles(folder, "*.ttpf").ToList();
+        var loaded = new ConcurrentBag<TtpfStore>();
+        Parallel.ForEach(files, file =>
         {
-            TtpfStore store;
-            try { store = TtpfStore.Open(file); }
-            catch { continue; }
-            catalog._stores.Add(store);
+            try
+            {
+                loaded.Add(TtpfStore.Open(file));
+            }
+            catch
+            {
+            }
+        });
+
+        var ordered = loaded.OrderBy(s => s.Path, StringComparer.OrdinalIgnoreCase).ToList();
+        int totalTextures = 0;
+        foreach (var store in ordered)
+            totalTextures += store.Textures.Count;
+
+        catalog._stores = ordered;
+        catalog._map = new Dictionary<ulong, (TtpfStore Store, TtpfTexture Texture)>(totalTextures);
+        foreach (var store in ordered)
+        {
             foreach (var t in store.Textures)
                 catalog._map.TryAdd(t.Hash, (store, t));
         }
