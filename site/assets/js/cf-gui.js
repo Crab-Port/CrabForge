@@ -789,6 +789,27 @@
       { id: "favorites", label: "Favorites", ic: "star", tip: "Saved favorites (Ctrl+6)" },
     ];
 
+    const modeIndicator = document.createElement("span");
+    modeIndicator.className = "cf-mode-indicator";
+    modeIndicator.setAttribute("aria-hidden", "true");
+    modes.appendChild(modeIndicator);
+    modes.classList.add("has-indicator");
+
+    function placeIndicator(modeId, instant) {
+      const targetBtn = modes.querySelector(`[data-cf-mode="${modeId}"]`);
+      if (!targetBtn || modes.offsetParent === null) return;
+      const w = targetBtn.offsetWidth;
+      if (w === 0) return;
+      if (instant) modeIndicator.style.transition = "none";
+      modeIndicator.style.width = `${w}px`;
+      modeIndicator.style.transform = `translate3d(${targetBtn.offsetLeft}px, ${targetBtn.offsetTop}px, 0)`;
+      modeIndicator.style.opacity = "1";
+      if (instant) {
+        void modeIndicator.offsetWidth;
+        modeIndicator.style.transition = "";
+      }
+    }
+
     modeDefs.forEach((m) => {
       const btn = document.createElement("button");
       btn.type = "button";
@@ -809,6 +830,13 @@
       modes.appendChild(btn);
     });
     strip.appendChild(modes);
+
+    let currentModeId = opts.activeMode;
+    window.addEventListener("resize", () => placeIndicator(currentModeId, true), { passive: true });
+    window.requestAnimationFrame(() => placeIndicator(currentModeId, true));
+    if (document.fonts && document.fonts.ready) {
+      document.fonts.ready.then(() => placeIndicator(currentModeId, true));
+    }
 
     // Explorer Toolbar (visible only when in Explorer mode)
     const expBar = document.createElement("div");
@@ -851,11 +879,13 @@
     return {
       el: strip,
       setMode(modeId) {
+        currentModeId = modeId;
         modes.querySelectorAll("[data-cf-mode]").forEach((b) => {
           b.setAttribute("aria-selected", b.getAttribute("data-cf-mode") === modeId ? "true" : "false");
         });
         expBar.hidden = modeId !== "explorer";
         spacer.hidden = modeId === "explorer";
+        placeIndicator(modeId, false);
       },
       expBar,
     };
@@ -1027,7 +1057,7 @@
     let favOn = Boolean(current.fav);
     favBtn.addEventListener("click", () => {
       favOn = !favOn;
-      favBtn.innerHTML = `<span class="cf-star">${icon(favOn ? "starFill" : "star", "", 13)}</span>`;
+      favBtn.innerHTML = `<span class="cf-star cf-star-pop">${icon(favOn ? "starFill" : "star", "", 13)}</span>`;
       if (opts.onStatus) opts.onStatus(favOn ? `Starred ${current.name}` : `Unstarred ${current.name}`);
     });
 
@@ -1219,7 +1249,7 @@
     let favOn = true;
     toolbar.querySelector("[data-vw-fav]").addEventListener("click", (e) => {
       favOn = !favOn;
-      e.currentTarget.innerHTML = `<span class="cf-star">${icon(favOn ? "starFill" : "star", "", 13)}</span>`;
+      e.currentTarget.innerHTML = `<span class="cf-star cf-star-pop">${icon(favOn ? "starFill" : "star", "", 13)}</span>`;
       statusEl.textContent = favOn ? "Saved to favorites" : "Removed from favorites";
     });
     toolbar.querySelector("[data-vw-export]").addEventListener("click", () => {
@@ -1625,6 +1655,11 @@
       });
       const active = filtered[shaderIdx];
       codeEl.textContent = active ? (showHlsl ? active.hlsl : active.isa) : "No matching shaders.";
+      if (!mqlReduced.matches) {
+        codeEl.classList.remove("cf-code-swap");
+        void codeEl.offsetWidth;
+        codeEl.classList.add("cf-code-swap");
+      }
       infoEl.textContent = `Driver 23.12  ·  ${SHADER_ENTRIES.length} shaders  ·  2 graphics + 2 compute PSOs`;
       statusEl.textContent = showHlsl ? "Pseudo-HLSL" : "GFX10.3 ISA";
     }
@@ -1691,7 +1726,7 @@
         </div>
       </div>
       <div class="cf-bar" style="gap:4px;" data-ex-chips></div>
-      <div class="cf-bar" data-ex-findbar hidden>
+      <div class="cf-bar cf-bar-drop" data-ex-findbar hidden>
         <span class="cf-subtle">${icon("search")}</span>
         <input type="search" class="cf-input" style="width:210px;" placeholder="Jump to name, label or offset..." data-ex-findinput aria-label="Find in list">
         <span class="cf-mono cf-subtle" data-ex-findstat></span>
@@ -1744,6 +1779,11 @@
       root.classList.remove("is-viewer-closed");
       rightSlot.hidden = false;
       rightSlot.innerHTML = "";
+      if (!mqlReduced.matches) {
+        rightSlot.classList.remove("cf-pane-enter");
+        void rightSlot.offsetWidth;
+        rightSlot.classList.add("cf-pane-enter");
+      }
       activeModelViewer = null;
 
       const onClose = () => {
@@ -1841,9 +1881,11 @@ Archive:    video_01.rpf</pre>
         btn.setAttribute("data-depth", String(n.depth));
         btn.setAttribute("aria-selected", n.id === selectedNode ? "true" : "false");
         const hasKids = n.depth === 0;
-        const chev = hasKids ? icon(treeExpanded[n.id] ? "chevronDown" : "chevronRight", "", 11) : "";
+        const expanded = Boolean(treeExpanded[n.id]);
+        btn.setAttribute("data-expanded", expanded ? "true" : "false");
+        const chev = hasKids ? icon("chevronRight", "", 11) : "";
         btn.innerHTML = `
-          <span class="cf-subtle" style="display:inline-flex; justify-content:center;">${chev}</span>
+          <span class="cf-subtle cf-tree-chev" style="display:inline-flex; justify-content:center;">${chev}</span>
           ${icon(n.glyph, "icon-glyph", 13)}
           <span class="cf-tree-label">${esc(n.name)} (${n.count})</span>
           <span class="cf-mono cf-subtle">${esc(n.size)}</span>
@@ -1996,6 +2038,12 @@ Archive:    video_01.rpf</pre>
         listWrap.hidden = viewMode !== "list";
         galWrap.hidden = viewMode !== "gallery";
         galOpts.hidden = viewMode !== "gallery";
+        const shownPane = viewMode === "list" ? listWrap : galWrap;
+        if (!mqlReduced.matches) {
+          shownPane.classList.remove("cf-view-enter");
+          void shownPane.offsetWidth;
+          shownPane.classList.add("cf-view-enter");
+        }
       });
     });
 
@@ -2600,6 +2648,11 @@ Archive:    video_01.rpf</pre>
 
     function renderMid() {
       mid.innerHTML = "";
+      if (!mqlReduced.matches) {
+        mid.classList.remove("cf-view-enter");
+        void mid.offsetWidth;
+        mid.classList.add("cf-view-enter");
+      }
       if (rightMode === "playlist") {
         let tracks = RADIO_TRACKS.filter((t) => t.station === selectedStation);
         if (stationKind === "Songs Only") tracks = tracks.filter((t) => t.kind === "Song");
@@ -2966,6 +3019,11 @@ Archive:    video_01.rpf</pre>
       Object.keys(pages).forEach((k) => {
         pages[k].hidden = k !== mode;
       });
+      if (!mqlReduced.matches && pages[mode]) {
+        pages[mode].classList.remove("cf-view-enter");
+        void pages[mode].offsetWidth;
+        pages[mode].classList.add("cf-view-enter");
+      }
       if (mode === "explorer") {
         itemsText.textContent = "6 items";
         window.requestAnimationFrame(() => explorerPage.resize());

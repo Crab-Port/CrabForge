@@ -2532,6 +2532,7 @@ pre code {
 .table-wrap {
   width: 100%;
   overflow-x: auto;
+  overflow-y: hidden;
   border: 1px solid var(--border);
   border-radius: var(--radius-md);
 }
@@ -2690,13 +2691,787 @@ pre code {
 /* Reveal animation (progressive enhancement, never hides content without JS) */
 .js-ready .reveal {
   opacity: 0;
-  transform: translateY(10px);
-  transition: opacity var(--dur-reveal) var(--ease-out), transform var(--dur-reveal) var(--ease-out);
+  transform: translate3d(0, 18px, 0) scale(0.994);
+  transition:
+    opacity var(--dur-reveal) var(--ease-expo),
+    transform var(--dur-reveal) var(--ease-expo);
 }
 
 .js-ready .reveal.is-visible {
   opacity: 1;
-  transform: none;
+  transform: translate3d(0, 0, 0) scale(1);
+}
+
+/* =====================================================================
+   Optimized GPU-Composited Motion System (transform & opacity only)
+   ===================================================================== */
+
+/* 1. Top reading scroll progress hairline (single GPU scaleX) */
+.scroll-progress {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: -1px;
+  height: 2px;
+  background-color: var(--accent);
+  transform-origin: left center;
+  transform: scaleX(0);
+  pointer-events: none;
+  z-index: 10;
+}
+
+/* 2. Sliding navigation & filter tab indicators (transform-only FLIP) */
+.site-nav,
+.filter-tabs {
+  position: relative;
+}
+
+.nav-indicator {
+  position: absolute;
+  left: 0;
+  top: 0;
+  height: 100%;
+  width: 0;
+  border-radius: var(--radius-sm);
+  background-color: var(--bg-surface);
+  border: 1px solid var(--border);
+  pointer-events: none;
+  z-index: 0;
+  opacity: 0;
+  transition:
+    transform 240ms var(--ease-expo),
+    width 240ms var(--ease-expo),
+    opacity 160ms var(--ease-out);
+}
+
+.site-nav.has-indicator .nav-link {
+  position: relative;
+  z-index: 1;
+  background-color: transparent;
+  border-color: transparent;
+}
+
+.site-nav.has-indicator .nav-link:hover {
+  background-color: transparent;
+}
+
+.site-nav.has-indicator .nav-link[aria-current="page"] {
+  background-color: transparent;
+  border-color: transparent;
+}
+
+.filter-indicator {
+  position: absolute;
+  left: 0;
+  top: 0;
+  height: 34px;
+  width: 0;
+  border-radius: var(--radius-sm);
+  background-color: var(--accent-fill);
+  border: 1px solid var(--accent-fill);
+  pointer-events: none;
+  z-index: 0;
+  opacity: 0;
+  transition:
+    transform 230ms var(--ease-expo),
+    width 230ms var(--ease-expo),
+    opacity 150ms var(--ease-out);
+}
+
+.filter-tabs.has-indicator .filter-tab {
+  position: relative;
+  z-index: 1;
+}
+
+.filter-tabs.has-indicator .filter-tab[aria-pressed="true"] {
+  background-color: transparent;
+  border-color: transparent;
+}
+
+/* Wordmark crab spring + theme icon spin */
+.wordmark-logo {
+  transition: transform 280ms var(--ease-spring);
+}
+
+.wordmark:hover .wordmark-logo {
+  transform: rotate(-8deg) scale(1.09);
+}
+
+.icon-btn {
+  transition:
+    background-color var(--dur-fast) var(--ease-out),
+    border-color var(--dur-fast) var(--ease-out),
+    transform var(--dur-micro) var(--ease-out);
+}
+
+.icon-btn:hover {
+  transform: translateY(-1px);
+}
+
+.icon-btn:active {
+  transform: scale(0.94);
+}
+
+@keyframes themeSpin {
+  0% { transform: rotate(-90deg) scale(0.75); opacity: 0.4; }
+  100% { transform: rotate(0deg) scale(1); opacity: 1; }
+}
+
+.is-theme-spin .icon {
+  animation: themeSpin 300ms var(--ease-spring);
+}
+
+/* Smooth mobile drawer entrance */
+@keyframes drawerSlide {
+  from { opacity: 0; transform: translate3d(0, -8px, 0); }
+  to { opacity: 1; transform: translate3d(0, 0, 0); }
+}
+
+.mobile-nav.is-open {
+  animation: drawerSlide 220ms var(--ease-expo) both;
+}
+
+.mobile-nav.is-open .mobile-nav-list li {
+  animation: fadeUpMicro 240ms var(--ease-expo) both;
+}
+
+.mobile-nav.is-open .mobile-nav-list li:nth-child(2) { animation-delay: 25ms; }
+.mobile-nav.is-open .mobile-nav-list li:nth-child(3) { animation-delay: 50ms; }
+.mobile-nav.is-open .mobile-nav-list li:nth-child(4) { animation-delay: 75ms; }
+.mobile-nav.is-open .mobile-nav-list li:nth-child(5) { animation-delay: 100ms; }
+.mobile-nav.is-open .mobile-nav-list li:nth-child(6) { animation-delay: 125ms; }
+.mobile-nav.is-open .mobile-nav-list li:nth-child(7) { animation-delay: 150ms; }
+
+/* 3. Buttons, primary sheen, links, and copy pop */
+.btn {
+  position: relative;
+  overflow: hidden;
+  transition:
+    background-color var(--dur-fast) var(--ease-out),
+    border-color var(--dur-fast) var(--ease-out),
+    color var(--dur-fast) var(--ease-out),
+    transform 160ms var(--ease-expo);
+}
+
+.btn:hover {
+  transform: translate3d(0, -1px, 0);
+}
+
+.btn:active {
+  transform: scale(0.97);
+  transition-duration: var(--dur-micro);
+}
+
+.btn .icon {
+  transition: transform 200ms var(--ease-spring);
+}
+
+.btn:hover .icon {
+  transform: translate3d(0, 1.5px, 0);
+}
+
+.btn-primary::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background-color: rgba(255, 255, 255, 0.14);
+  transform: translate3d(-125%, 0, 0) skewX(-22deg);
+  transition: transform 460ms var(--ease-expo);
+  pointer-events: none;
+}
+
+.btn-primary:hover::after {
+  transform: translate3d(125%, 0, 0) skewX(-22deg);
+}
+
+/* Tactile micro-feedback on secondary controls */
+.wb-tool-btn,
+.filter-tab {
+  transition:
+    background-color var(--dur-fast) var(--ease-out),
+    border-color var(--dur-fast) var(--ease-out),
+    color var(--dur-fast) var(--ease-out),
+    transform 120ms var(--ease-out);
+}
+
+.wb-tool-btn:hover,
+.filter-tab:hover {
+  transform: translate3d(0, -1px, 0);
+}
+
+.wb-tool-btn:active,
+.filter-tab:active {
+  transform: scale(0.96);
+}
+
+@keyframes copyPop {
+  0% { transform: scale(0.92); }
+  55% { transform: scale(1.06); }
+  100% { transform: scale(1); }
+}
+
+.is-copied {
+  border-color: var(--accent) !important;
+  color: var(--accent-link) !important;
+  animation: copyPop 260ms var(--ease-spring);
+}
+
+/* Smooth animated prose links (GPU scaleX underline) */
+main p a,
+main li a,
+.lineage-name a,
+.footer-links a {
+  position: relative;
+  text-decoration: none;
+}
+
+main p a::after,
+main li a::after,
+.lineage-name a::after,
+.footer-links a::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: -1px;
+  height: 1px;
+  background-color: currentColor;
+  transform: scaleX(0);
+  transform-origin: left center;
+  transition: transform 220ms var(--ease-expo);
+}
+
+main p a:hover::after,
+main p a:focus-visible::after,
+main li a:hover::after,
+main li a:focus-visible::after,
+.lineage-name a:hover::after,
+.lineage-name a:focus-visible::after,
+.footer-links a:hover::after,
+.footer-links a:focus-visible::after {
+  transform: scaleX(1);
+}
+
+.footer-links a:hover {
+  text-decoration: none;
+}
+
+/* 4. Hero & Landing Entrance Choreography */
+@keyframes fadeUpMicro {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 12px, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+.js-ready .jelly-summary {
+  animation: fadeUpMicro 460ms var(--ease-expo) 60ms both;
+}
+
+.js-ready .jelly-actions > * {
+  animation: fadeUpMicro 460ms var(--ease-expo) both;
+}
+
+.js-ready .jelly-actions > :nth-child(1) { animation-delay: 110ms; }
+.js-ready .jelly-actions > :nth-child(2) { animation-delay: 155ms; }
+.js-ready .jelly-actions > :nth-child(3) { animation-delay: 200ms; }
+
+.js-ready .jelly-meta {
+  animation: fadeUpMicro 460ms var(--ease-expo) 230ms both;
+}
+
+.js-ready .page-hero-inner > h1 {
+  animation: fadeUpMicro 420ms var(--ease-expo) 20ms both;
+}
+
+.js-ready .page-hero-inner > .subtitle {
+  animation: fadeUpMicro 440ms var(--ease-expo) 90ms both;
+}
+
+.js-ready .page-hero-inner > .hero-actions {
+  animation: fadeUpMicro 440ms var(--ease-expo) 150ms both;
+}
+
+.js-ready .hero-copy > * {
+  opacity: 0;
+  transform: translate3d(0, 14px, 0);
+  transition: opacity 440ms var(--ease-expo), transform 440ms var(--ease-expo);
+}
+
+.js-ready .hero.is-visible .hero-copy > * {
+  opacity: 1;
+  transform: translate3d(0, 0, 0);
+}
+
+.js-ready .hero.is-visible .hero-copy > :nth-child(2) { transition-delay: 60ms; }
+.js-ready .hero.is-visible .hero-copy > :nth-child(3) { transition-delay: 120ms; }
+
+.js-ready .hero .hero-stage {
+  opacity: 0;
+  transform: translate3d(0, 20px, 0) scale(0.992);
+  transition: opacity 520ms var(--ease-expo) 140ms, transform 520ms var(--ease-expo) 140ms;
+}
+
+.js-ready .hero.is-visible .hero-stage {
+  opacity: 1;
+  transform: translate3d(0, 0, 0) scale(1);
+}
+
+/* 5. Staggered Child Reveals inside Sections */
+.spec-item {
+  position: relative;
+  border-top-color: transparent;
+  transition: transform 240ms var(--ease-expo);
+}
+
+.spec-item::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 1px;
+  background-color: var(--border);
+  transform-origin: left center;
+  transition: transform 520ms var(--ease-expo), background-color 220ms var(--ease-out);
+}
+
+.spec-item:hover {
+  transform: translate3d(0, -2px, 0);
+}
+
+.spec-item:hover::before {
+  background-color: var(--glyph);
+}
+
+.spec-title .icon {
+  transition: transform 240ms var(--ease-spring);
+}
+
+.spec-item:hover .spec-title .icon {
+  transform: scale(1.14) translate3d(0, -1px, 0);
+}
+
+.js-ready .reveal .spec-item {
+  opacity: 0;
+  transform: translate3d(0, 14px, 0);
+  transition:
+    opacity 420ms var(--ease-expo) calc(var(--stagger-i, 0) * 55ms),
+    transform 420ms var(--ease-expo) calc(var(--stagger-i, 0) * 55ms);
+}
+
+.js-ready .reveal .spec-item::before {
+  transform: scaleX(0);
+  transition:
+    transform 520ms var(--ease-expo) calc(var(--stagger-i, 0) * 55ms + 60ms),
+    background-color 220ms var(--ease-out);
+}
+
+.js-ready .reveal.is-visible .spec-item {
+  opacity: 1;
+  transform: translate3d(0, 0, 0);
+}
+
+.js-ready .reveal.is-visible .spec-item:hover {
+  transform: translate3d(0, -2px, 0);
+  transition-delay: 0ms;
+  transition-duration: 200ms;
+}
+
+.js-ready .reveal.is-visible .spec-item::before {
+  transform: scaleX(1);
+}
+
+/* Code blocks, data tables, lineage items, notice band */
+.code-block,
+.table-wrap {
+  transition: border-color 200ms var(--ease-out);
+}
+
+.code-block:hover,
+.table-wrap:hover {
+  border-color: var(--border-strong);
+}
+
+.data-table tbody tr {
+  position: relative;
+  transition: background-color var(--dur-fast) var(--ease-out);
+}
+
+.data-table tbody tr td:first-child {
+  position: relative;
+}
+
+.data-table tbody tr td:first-child::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 4px;
+  bottom: 4px;
+  width: 2px;
+  background-color: var(--accent);
+  transform: scaleY(0);
+  transform-origin: center;
+  transition: transform 180ms var(--ease-expo);
+}
+
+.data-table tbody tr:hover td:first-child::before {
+  transform: scaleY(1);
+}
+
+@keyframes rowFadeIn {
+  from {
+    opacity: 0;
+    transform: translate3d(-6px, 0, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+.js-ready .data-table tbody tr.is-row-enter {
+  animation: rowFadeIn 240ms var(--ease-expo) calc(var(--stagger-i, 0) * 18ms) both;
+}
+
+.lineage-item {
+  position: relative;
+  border-top-color: transparent;
+  transition: transform 220ms var(--ease-expo);
+}
+
+.lineage-item::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 1px;
+  background-color: var(--border);
+  transform-origin: left center;
+  transition: transform 520ms var(--ease-expo), background-color 200ms var(--ease-out);
+}
+
+.lineage-item:hover {
+  transform: translate3d(4px, 0, 0);
+}
+
+.lineage-item:hover::before {
+  background-color: var(--accent);
+}
+
+.js-ready .reveal .lineage-item {
+  opacity: 0;
+  transform: translate3d(0, 14px, 0);
+  transition:
+    opacity 420ms var(--ease-expo) calc(var(--stagger-i, 0) * 65ms),
+    transform 420ms var(--ease-expo) calc(var(--stagger-i, 0) * 65ms);
+}
+
+.js-ready .reveal .lineage-item::before {
+  transform: scaleX(0);
+  transition: transform 540ms var(--ease-expo) calc(var(--stagger-i, 0) * 65ms + 60ms);
+}
+
+.js-ready .reveal.is-visible .lineage-item {
+  opacity: 1;
+  transform: translate3d(0, 0, 0);
+}
+
+.js-ready .reveal.is-visible .lineage-item:hover {
+  transform: translate3d(4px, 0, 0);
+  transition-delay: 0ms;
+  transition-duration: 200ms;
+}
+
+.js-ready .reveal.is-visible .lineage-item::before {
+  transform: scaleX(1);
+}
+
+/* Legal notice animated amber bar */
+.notice-band {
+  position: relative;
+  border-left: 0;
+}
+
+.notice-band::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 0;
+  bottom: 0;
+  width: 3px;
+  background-color: var(--glyph);
+  transform-origin: top center;
+  transition: transform 560ms var(--ease-expo) 80ms;
+}
+
+.js-ready .reveal .notice-band::before {
+  transform: scaleY(0);
+}
+
+.js-ready .reveal.is-visible .notice-band::before {
+  transform: scaleY(1);
+}
+
+/* Feature blocks staggered points + window reveal */
+.js-ready .feature-block .feature-points li {
+  opacity: 0;
+  transform: translate3d(0, 10px, 0);
+  transition:
+    opacity 380ms var(--ease-expo) calc(var(--stagger-i, 0) * 55ms + 60ms),
+    transform 380ms var(--ease-expo) calc(var(--stagger-i, 0) * 55ms + 60ms);
+}
+
+.js-ready .feature-block.is-visible .feature-points li {
+  opacity: 1;
+  transform: translate3d(0, 0, 0);
+}
+
+.js-ready .feature-block .cf-window {
+  opacity: 0;
+  transform: translate3d(0, 18px, 0) scale(0.992);
+  transition:
+    opacity 480ms var(--ease-expo) 120ms,
+    transform 480ms var(--ease-expo) 120ms,
+    border-color 200ms var(--ease-out);
+}
+
+.js-ready .feature-block.is-visible .cf-window {
+  opacity: 1;
+  transform: translate3d(0, 0, 0) scale(1);
+}
+
+.cf-window:hover {
+  border-color: var(--border-strong);
+}
+
+/* Footer reveal */
+.js-ready .site-footer {
+  opacity: 0;
+  transform: translate3d(0, 14px, 0);
+  transition: opacity 460ms var(--ease-expo), transform 460ms var(--ease-expo);
+}
+
+.js-ready .site-footer.is-visible {
+  opacity: 1;
+  transform: translate3d(0, 0, 0);
+}
+
+/* Search input icon focus highlight */
+.search-field .icon {
+  transition: color var(--dur-fast) var(--ease-out), transform 200ms var(--ease-spring);
+}
+
+.search-field:focus-within .icon {
+  color: var(--accent);
+  transform: translateY(-50%) scale(1.1);
+}
+
+.search-input {
+  transition: border-color var(--dur-fast) var(--ease-out), background-color var(--dur-fast) var(--ease-out);
+}
+
+/* 6. 1:1 CrabForge GUI Micro-Animations (.cf-*) */
+.cf-modes {
+  position: relative;
+}
+
+.cf-mode-indicator {
+  position: absolute;
+  left: 0;
+  top: 0;
+  height: 28px;
+  width: 0;
+  border-radius: 4px;
+  background-color: var(--bg-row-selected);
+  border: 1px solid var(--accent);
+  pointer-events: none;
+  z-index: 0;
+  opacity: 0;
+  transition:
+    transform 230ms var(--ease-expo),
+    width 230ms var(--ease-expo),
+    opacity 150ms var(--ease-out);
+}
+
+.cf-modes.has-indicator .cf-mode-btn {
+  position: relative;
+  z-index: 1;
+  transition: color var(--dur-fast) var(--ease-out), background-color var(--dur-fast) var(--ease-out);
+}
+
+.cf-modes.has-indicator .cf-mode-btn[aria-selected="true"] {
+  background-color: transparent;
+  border-color: transparent;
+}
+
+.cf-mode-btn,
+.cf-tool-btn,
+.cf-compact-btn,
+.cf-accent-btn,
+.cf-pill-btn,
+.cf-chip,
+.cf-menu-btn,
+.cf-menu-opt,
+.cf-tree-row,
+.cf-list-row,
+.cf-track-row,
+.cf-shader-row,
+.cf-th-btn {
+  transition:
+    background-color 130ms var(--ease-out),
+    border-color 130ms var(--ease-out),
+    color 130ms var(--ease-out),
+    opacity 150ms var(--ease-out),
+    transform 120ms var(--ease-out);
+}
+
+.cf-tool-btn:active:not(:disabled),
+.cf-compact-btn:active:not(:disabled),
+.cf-accent-btn:active,
+.cf-pill-btn:active,
+.cf-chip:active {
+  transform: scale(0.95);
+}
+
+.cf-accent-btn {
+  position: relative;
+  overflow: hidden;
+}
+
+.cf-accent-btn::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background-color: rgba(255, 255, 255, 0.14);
+  transform: translate3d(-120%, 0, 0) skewX(-20deg);
+  transition: transform 400ms var(--ease-expo);
+  pointer-events: none;
+}
+
+.cf-accent-btn:hover::after {
+  transform: translate3d(120%, 0, 0) skewX(-20deg);
+}
+
+/* Workspace mode transition, docked viewer slide-in, menu pop, find bar drop */
+@keyframes cfViewIn {
+  from { opacity: 0; transform: translate3d(0, 6px, 0); }
+  to { opacity: 1; transform: translate3d(0, 0, 0); }
+}
+
+@keyframes cfPaneSlide {
+  from { opacity: 0; transform: translate3d(10px, 0, 0); }
+  to { opacity: 1; transform: translate3d(0, 0, 0); }
+}
+
+@keyframes cfMenuPop {
+  from { opacity: 0; transform: translate3d(0, -4px, 0) scale(0.96); }
+  to { opacity: 1; transform: translate3d(0, 0, 0) scale(1); }
+}
+
+@keyframes cfBarDrop {
+  from { opacity: 0; transform: translate3d(0, -6px, 0); }
+  to { opacity: 1; transform: translate3d(0, 0, 0); }
+}
+
+@keyframes cfStarPop {
+  0% { transform: scale(0.75); }
+  55% { transform: scale(1.28) rotate(12deg); }
+  100% { transform: scale(1) rotate(0deg); }
+}
+
+@keyframes cfCodeSwap {
+  from { opacity: 0; transform: translate3d(0, 4px, 0); }
+  to { opacity: 1; transform: translate3d(0, 0, 0); }
+}
+
+.cf-view-enter {
+  animation: cfViewIn 200ms var(--ease-expo) both;
+}
+
+.cf-pane-enter {
+  animation: cfPaneSlide 210ms var(--ease-expo) both;
+}
+
+.cf-menu-pop:not([hidden]) {
+  transform-origin: top left;
+  animation: cfMenuPop 150ms var(--ease-expo) both;
+}
+
+.cf-bar-drop:not([hidden]) {
+  animation: cfBarDrop 170ms var(--ease-expo) both;
+}
+
+.cf-star-pop {
+  animation: cfStarPop 300ms var(--ease-spring);
+}
+
+.cf-code-swap {
+  animation: cfCodeSwap 170ms var(--ease-expo) both;
+}
+
+/* Tree chevron smooth rotation */
+.cf-tree-chev .icon {
+  transition: transform 170ms var(--ease-expo);
+}
+
+.cf-tree-row[data-expanded="true"] .cf-tree-chev .icon {
+  transform: rotate(90deg);
+}
+
+/* Gallery cards staggered lift */
+.cf-gallery-card {
+  transition:
+    border-color 150ms var(--ease-out),
+    transform 190ms var(--ease-expo);
+}
+
+.cf-gallery-card:hover {
+  transform: translate3d(0, -2px, 0);
+}
+
+.cf-gallery-card:active {
+  transform: scale(0.98);
+}
+
+/* Sub-mesh cards smooth entrance & hover */
+.cf-mesh-card {
+  transition: border-color 150ms var(--ease-out), background-color 150ms var(--ease-out);
+  animation: cfViewIn 180ms var(--ease-expo) both;
+}
+
+.cf-mesh-card:hover {
+  border-color: var(--border-strong);
+}
+
+/* Seekbar thumb tactile hover scale */
+.cf-seek-thumb {
+  transition: transform 150ms var(--ease-spring);
+}
+
+.cf-seekbar:hover .cf-seek-thumb,
+.cf-seekbar:focus-visible .cf-seek-thumb {
+  transform: translate(-50%, -50%) scale(1.32);
+}
+
+/* Table row hover transition inside CrabForge windows */
+.cf-table tbody tr {
+  transition: background-color 110ms var(--ease-out);
+}
+
+.cf-input,
+.cf-select {
+  transition: border-color var(--dur-fast) var(--ease-out), background-color var(--dur-fast) var(--ease-out);
+}
+
+.cf-input:focus,
+.cf-select:focus {
+  border-color: var(--accent);
 }
 
 /* Footer */
@@ -2884,8 +3659,21 @@ pre code {
     animation-iteration-count: 1 !important;
   }
 
-  .js-ready .reveal {
+  .js-ready .reveal,
+  .js-ready .hero-copy > *,
+  .js-ready .hero .hero-stage,
+  .js-ready .reveal .spec-item,
+  .js-ready .reveal .lineage-item,
+  .js-ready .feature-block .feature-points li,
+  .js-ready .feature-block .cf-window,
+  .js-ready .site-footer {
     opacity: 1;
+    transform: none;
+  }
+
+  .js-ready .reveal .spec-item::before,
+  .js-ready .reveal .lineage-item::before,
+  .js-ready .reveal .notice-band::before {
     transform: none;
   }
 }

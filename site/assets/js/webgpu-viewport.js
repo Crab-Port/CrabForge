@@ -6,6 +6,7 @@
   "use strict";
 
   const reducedMotionQuery = window.matchMedia("(prefers-reduced-motion: reduce)");
+  const lightThemeQuery = window.matchMedia("(prefers-color-scheme: light)");
 
   // ---- Minimal allocation-free 3D math (column-major) ----
   function perspectiveZO(out, fovy, aspect, near, far) {
@@ -1328,8 +1329,11 @@
           format: "depth24plus",
           usage: GPUTextureUsage.RENDER_ATTACHMENT,
         });
+        this.msaaView = this.msaaTexture.createView();
+        this.depthView = this.depthTexture.createView();
       }
       this.renderOnce();
+      if (this.inView && this.docVisible && this.autoSpin) this._ensureFrame();
     }
 
     _bindEvents() {
@@ -1476,7 +1480,7 @@
       this.lastTs = performance.now();
       const tick = (ts) => {
         this.rafId = 0;
-        if (!this.inView || !this.docVisible) return;
+        if (!this.inView || !this.docVisible || this.canvas.clientWidth === 0) return;
 
         const dt = Math.min(0.05, (ts - this.lastTs) / 1000);
         this.lastTs = ts;
@@ -1553,8 +1557,7 @@
       const preset = TIME_PRESETS[this.timeOfDay] || TIME_PRESETS.day;
       const isLight =
         document.documentElement.getAttribute("data-theme") === "light" ||
-        (!document.documentElement.getAttribute("data-theme") &&
-          window.matchMedia("(prefers-color-scheme: light)").matches);
+        (!document.documentElement.getAttribute("data-theme") && lightThemeQuery.matches);
       const bg = isLight ? preset.bgLight : preset.bgDark;
 
       if (this.backend === "webgpu") {
@@ -1570,7 +1573,7 @@
     }
 
     _renderWebGPU(preset, bg) {
-      if (!this.device || !this.context || !this.msaaTexture) return;
+      if (!this.device || !this.context || !this.msaaView || !this.depthView) return;
       const gpuMesh = this.gpuMeshes[this.meshId];
       if (!gpuMesh) return;
 
@@ -1597,14 +1600,14 @@
         const encoder = this.device.createCommandEncoder();
         const pass = encoder.beginRenderPass({
           colorAttachments: [{
-            view: this.msaaTexture.createView(),
+            view: this.msaaView,
             resolveTarget: currentTex.createView(),
             clearValue: { r: bg[0], g: bg[1], b: bg[2], a: 1.0 },
             loadOp: "clear",
             storeOp: "discard",
           }],
           depthStencilAttachment: {
-            view: this.depthTexture.createView(),
+            view: this.depthView,
             depthClearValue: 1.0,
             depthLoadOp: "clear",
             depthStoreOp: "discard",

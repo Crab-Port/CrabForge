@@ -8,6 +8,7 @@
   "use strict";
 
   const reducedMotionQuery = window.matchMedia("(prefers-reduced-motion: reduce)");
+  const lightThemeQuery = window.matchMedia("(prefers-color-scheme: light)");
 
   const NX = 64;
   const NY = 28;
@@ -1172,6 +1173,7 @@
             format: this.format,
             usage: GPUTextureUsage.RENDER_ATTACHMENT,
           });
+          this.msaaTexView = this.msaaTex.createView();
         }
       }
       this._updateLayoutBounds();
@@ -1275,7 +1277,7 @@
       this.lastTs = performance.now();
       const tick = (ts) => {
         this.rafId = 0;
-        if (!this.inView || !this.docVisible) return;
+        if (!this.inView || !this.docVisible || this.canvas.clientWidth === 0) return;
 
         const dt = Math.min(0.033, Math.max(0.004, (ts - this.lastTs) / 1000));
         this.lastTs = ts;
@@ -1301,7 +1303,7 @@
       const attr = document.documentElement.getAttribute("data-theme");
       if (attr === "light") return true;
       if (attr === "dark") return false;
-      return window.matchMedia("(prefers-color-scheme: light)").matches;
+      return lightThemeQuery.matches;
     }
 
     renderOnce(dt) {
@@ -1313,13 +1315,13 @@
 
     // ---- Render Tier 1: WebGPU ----
     _renderWebGPU(dt) {
-      if (!this.device || !this.context || !this.msaaTex || !this.renderBG) return;
+      if (!this.device || !this.context || !this.msaaTex || !this.msaaTexView || !this.renderBG) return;
       const w = this.canvas.width || 1;
       const h = this.canvas.height || 1;
       const isLight = this._isLightTheme() ? 1.0 : 0.0;
 
-      const substeps = dt > 0 ? 3 : 0;
-      const subDt = substeps > 0 ? dt / substeps : 0.005;
+      const substeps = dt > 0 ? 4 : 0;
+      const subDt = substeps > 0 ? dt / 4 : 0.005;
 
       const u = this.uniforms;
       u[0] = NX;
@@ -1356,9 +1358,6 @@
         if (substeps > 0) {
           const wgX = Math.ceil(NX / 8);
           const wgY = Math.ceil(NY / 8);
-          // 2 pairs = 4 tiny substeps (super crisp & rock-stable)
-          u[2] = dt / 4;
-          this.device.queue.writeBuffer(this.uniformBuf, 0, u);
           for (let s = 0; s < 2; s++) {
             const c1 = encoder.beginComputePass();
             c1.setPipeline(this.compPipeline);
@@ -1378,7 +1377,7 @@
         const pass = encoder.beginRenderPass({
           colorAttachments: [
             {
-              view: this.msaaTex.createView(),
+              view: this.msaaTexView,
               resolveTarget: currentTex.createView(),
               clearValue: isLight > 0.5 ? { r: 1, g: 1, b: 1, a: 1 } : { r: 0.094, g: 0.094, b: 0.102, a: 1 },
               loadOp: "clear",
