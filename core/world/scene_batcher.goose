@@ -25,70 +25,49 @@ let STRIDE = 9;
 let MAX_BATCH_VERTICES = 1 << 16;
 let WHITE: u32 = 0xffffffff;
 
-// A texture's identity: streamed ones by catalog key, which the C# shared
-// between models through its decode cache; embedded ones by set index.
-struct TexId { key: u64, index: i64 }
-
-fn tex_id(set: model::MeshSet&, t: i64) -> TexId {
-    if t < 0 || t >= set.textures.len { return TexId { key: 0, index: -1 }; }
-    let key = set.textures[t].key;
-    return if key != 0 { TexId { key: key, index: -2 } } else { TexId { key: 0, index: t } };
-}
-
-fn hash(t: TexId) -> u64 { hash_combine(::hash(t.key), ::hash(t.index)) }
-
+// What meshes are batched by. Textures are MeshSet indices: the set
+// decodes each streamed texture once, as the C#'s cache shared one copy.
 struct BatchKey {
     cx: i32,
     cy: i32,
     small: bool,
-    texture: TexId,
-    normal: TexId,
+    texture: i64,
+    normal: i64,
     cutout: bool,
     blend: bool,
     decal: bool,
-    mask: TexId,
-    layers: TexId[4],
+    mask: i64,
+    layers: i64[4],
 }
 
 fn hash(k: BatchKey) -> u64 {
     var h = hash_combine(::hash(k.cx), ::hash(k.cy));
     h = hash_combine(h, ::hash(k.small) ^ (::hash(k.cutout) << 1) ^ (::hash(k.blend) << 2) ^ (::hash(k.decal) << 3));
-    h = hash_combine(hash_combine(h, hash(k.texture)), hash_combine(hash(k.normal), hash(k.mask)));
-    for l in k.layers { h = hash_combine(h, hash(l)); }
+    h = hash_combine(hash_combine(h, ::hash(k.texture)), hash_combine(::hash(k.normal), ::hash(k.mask)));
+    for l in k.layers { h = hash_combine(h, ::hash(l)); }
     return h;
 }
 
-// What a mesh is batched by, and the textures and uv sets it brings.
-struct MeshKey {
-    key: BatchKey,
-    texture: i64,
-    normal: i64,
-    terrain: bool,
-    mask: i64,
-    layers: i64[..4],
-    uv: bool,
-    uv1: i64,
-}
+// A mesh's key, whether it brings terrain layers (the mesh's own list,
+// which the batch keeps), and which uv sets it reads.
+struct MeshKey { key: BatchKey, terrain: bool, layers: i64[..4], uv: bool, uv1: i64 }
 
-fn key_of(cx: i32, cy: i32, small: bool, set: model::MeshSet&, m: model::Mesh) -> MeshKey {
+fn key_of(cx: i32, cy: i32, small: bool, m: model::Mesh) -> MeshKey {
     let uv = m.uv_first.len > 0;
     let terrain = uv && m.has_terrain && m.terrain_uv >= 0 && m.terrain_uv < m.uv_first.len;
     let tex = if uv && !terrain { m.texture } else { -1 };
-    let nrm = if uv { m.normal_map } else { -1 };
     let cutout = tex >= 0 && m.texture_cutout;
-    let blend = tex >= 0 && !cutout && (m.pass == model::MaterialPass.Alpha || m.pass == model::MaterialPass.Decal);
     var out = MeshKey {
-        key: BatchKey { cx: cx, cy: cy, small: small, texture: tex_id(set, tex), normal: tex_id(set, nrm),
-                        cutout: cutout, blend: blend, decal: m.pass == model::MaterialPass.Decal,
-                        mask: tex_id(set, -1), layers: [tex_id(set, -1); 4] },
-        texture: tex, normal: nrm, terrain: terrain, mask: -1, layers: [], uv: uv, uv1: -1,
+        key: BatchKey { cx: cx, cy: cy, small: small, texture: tex, normal: if uv { m.normal_map } else { -1 },
+                        cutout: cutout, blend: tex >= 0 && !cutout && model::is_translucent(m),
+                        decal: m.pass == model::MaterialPass.Decal, mask: -1, layers: [-1; 4] },
+        terrain: terrain, layers: [], uv: uv, uv1: -1,
     };
     if terrain {
-        out.mask = m.terrain_mask;
+        out.key.mask = m.terrain_mask;
+        for l, k in m.terrain_layers { out.key.layers[k] = l; }
         out.layers = m.terrain_layers;
         out.uv1 = m.terrain_uv;
-        out.key.mask = tex_id(set, m.terrain_mask);
-        for l, k in m.terrain_layers { out.key.layers[k] = tex_id(set, l); }
     }
     return out;
 }
@@ -212,11 +191,11 @@ fn fill_groups(sc: Scene&, set: model::MeshSet&, b: Batching&, cache: NormalCach
 
 fn fill(sc: Scene&, set: model::MeshSet&, k: MeshKey, parts: const Part[:], cache: NormalCache&) -> SceneBatch {
     var batch = SceneBatch { first_vertex: sc.vertices.len / STRIDE, first_index: sc.indices.len,
-                             texture: k.texture, normal: k.normal, cutout: k.key.cutout, blend: k.key.blend,
-                             decal: k.key.decal, small: k.key.small, .. };
+                             texture: scene_texture(sc, set, k.key.texture), normal: scene_texture(sc, set, k.key.normal),
+                             cutout: k.key.cutout, blend: k.key.blend, decal: k.key.decal, small: k.key.small, .. };
     if k.terrain {
-        batch.mask = k.mask;
-        batch.layers = k.layers;
+        batch.mask = scene_texture(sc, set, k.key.mask);
+        for l in k.layers { batch.layers.push(scene_texture(sc, set, l)); }
     }
     var lo = float3 { 3.4028235e38, 3.4028235e38, 3.4028235e38 };
     var hi = float3 { -3.4028235e38, -3.4028235e38, -3.4028235e38 };
@@ -306,7 +285,7 @@ fn scene_batches(sc: Scene&, set: model::MeshSet&, cell_size: f32 = 200.0, small
             for j in model.first_mesh..model.first_mesh + model.mesh_count {
                 let m = set.meshes[j];
                 if m.vertex_count == 0 || m.index_count < 3 { continue; }
-                add_part(b, key_of(cell.x, cell.y, small, set, m), j, inst.transform, inst.tint, m.vertex_count);
+                add_part(b, key_of(cell.x, cell.y, small, m), j, inst.transform, inst.tint, m.vertex_count);
             }
             at++;
         }
@@ -374,7 +353,7 @@ fn merge_models(sc: Scene&, set: model::MeshSet&, variants: const ModelTint[:]) 
         for j in model.first_mesh..model.first_mesh + model.mesh_count {
             let m = set.meshes[j];
             if m.vertex_count == 0 || m.index_count < 3 { continue; }
-            add_part(b, key_of(0, 0, false, set, m), j, float4x4_identity, v.tint, m.vertex_count);
+            add_part(b, key_of(0, 0, false, m), j, float4x4_identity, v.tint, m.vertex_count);
         }
         let first = sc.merged.len;
         fill_groups(sc, set, b, cache, sc.merged);

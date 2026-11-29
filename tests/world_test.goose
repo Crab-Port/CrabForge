@@ -28,7 +28,6 @@ import tests.check;
 namespace world_test;
 
 let SYS: u64 = 0x50000000;
-let TMP = "/tmp/crabforge_world_test";
 
 fn put16(b: u8[:], at: i64, v: u16) { for k in 2 { b[at + k] = ((v >> (8 * k)) & 0xff) as! u8; } }
 fn put32(b: u8[:], at: i64, v: u32) { check::put32(b, at, v); }
@@ -361,6 +360,16 @@ fn csharp_cache(long_name: const u8[:]) -> u8[>..] {
     return f;
 }
 
+fn tmp_root() -> u8[>..] { check::tmp("crabforge_world_test") }
+
+// `name` (with '/' separators) inside the test's scratch folder.
+fn scratch(name: const u8[:]) -> u8[>..] {
+    var p = tmp_root();
+    p.push('/');
+    p.append(name);
+    return p;
+}
+
 fn path_in(dir: const u8[:], name: const u8[:]) -> u8[>..] { str(dir, "/", name) }
 
 fn test_cache() {
@@ -370,7 +379,7 @@ fn test_cache() {
     let file = csharp_cache(long_name);
     check::eq(file[4 + 4 + 1 + CS_ARCHIVE.len + 8 + 8 + 4 + 8 + 8 + 1 + 3], 0xc8, "csharp fixture has a two-byte length");
 
-    let cs_path = path_in(TMP, "csharp.rfx");
+    let cs_path = scratch("csharp.rfx");
     assert(write_file(cs_path, file));
     var ix = index::Index { .. };
     check::that(index::load_cache(ix, cs_path, CS_LENGTH, CS_STAMP), "csharp cache loads");
@@ -400,7 +409,7 @@ fn test_cache() {
         check::that(ca.raw_size == 0 && ca.first == a.first_stream && ca.count == 1 && ca.usize == 0x10000, "to_carved streams");
     }
 
-    let back = path_in(TMP, "back.rfx");
+    let back = scratch("back.rfx");
     check::that(index::save_cache(ix, 0, back), "cache saves");
     var saved: u8[>..] = [];
     check::that(read_file(back, saved), "saved cache readable");
@@ -409,9 +418,9 @@ fn test_cache() {
     let before = index::mark(ix);
     check::that(!index::load_cache(ix, cs_path, CS_LENGTH, CS_STAMP + 1), "stale stamp is no cache");
     check::that(!index::load_cache(ix, cs_path, CS_LENGTH + 1, CS_STAMP), "stale length is no cache");
-    check::that(!index::load_cache(ix, path_in(TMP, "missing.rfx"), CS_LENGTH, CS_STAMP), "missing file is no cache");
+    check::that(!index::load_cache(ix, scratch("missing.rfx"), CS_LENGTH, CS_STAMP), "missing file is no cache");
     var any_cut_loaded = false;
-    let cut_path = path_in(TMP, "cut.rfx");
+    let cut_path = scratch("cut.rfx");
     for n in file.len {
         assert(write_file(cut_path, file[..n]));
         if index::load_cache(ix, cut_path, CS_LENGTH, CS_STAMP) { any_cut_loaded = true; }
@@ -548,8 +557,8 @@ fn count_with(lines: const u8[:], what: const u8[:]) -> i64 {
 }
 
 fn test_index_game() {
-    let game = path_in(TMP, "game");
-    let index_dir = path_in(TMP, "index/deeper");
+    let game = scratch("game");
+    let index_dir = scratch("index/deeper");
     assert(make_dir(game) && make_dir(path_in(game, "sub")));
     let rpf = path_in(game, "sub/a.rpf");
     assert(write_file(rpf, game_archive()));
@@ -613,7 +622,7 @@ fn test_index_game() {
     index::index_game(ix, game, index_dir) { msg => log.append(msg); log.push('\n'); };
     check::that(count_with(log, "scanning") > 0 && ix.entries.len == 4, "changed archive is re-indexed");
 
-    index::load_cached(cached, path_in(TMP, "no_game"), index_dir);
+    index::load_cached(cached, scratch("no_game"), index_dir);
     check::eq(cached.entries.len, 0, "load_cached without a game is empty");
 
     var dir: u8[>..] = [];
@@ -745,6 +754,40 @@ fn test_scene_batcher() {
     check::that(row0.len == 1 && (vertex_word(sc4, row0[0], 0, 8) & 0xff) == 0, "merged row 0");
     check::that(row1.len == 1 && (vertex_word(sc4, row1[0], 0, 8) & 0xff) == 60, "merged row 1");
 
+    var set5 = model::MeshSet { .. };
+    var sc5 = world::Scene { .. };
+    let tm = add_quad(set5, 1.0);
+    let uv_first = set5.uvs.len;
+    for k in 4 { set5.uvs.push(float2 { k, 0.0 }); }
+    let skip_rgba: u8[4] = [9, 9, 9, 9];
+    set5.pixels.append(skip_rgba);
+    set5.textures.push(model::Texture { width: 1, height: 1, mip: 0, key: 0, first: 0, bytes: 4 });
+    let rgba: u8[4] = [1, 2, 3, 4];
+    set5.textures.push(model::Texture { width: 1, height: 1, mip: 0, key: 77, first: set5.pixels.len, bytes: 4 });
+    set5.pixels.append(rgba);
+    let tmesh .= set5.meshes[tm];
+    tmesh.uv_first.push(uv_first);
+    tmesh.uv_slots.push(3);
+    tmesh.texture = 1;
+    add_model(sc5, tm, 1, float3_0, 1.0);
+    add_instance(sc5, 0, float3_0);
+    world::scene_batches(sc5, set5);
+    check::that(sc5.batches.len == 1 && sc5.batches[0].texture == 0 && sc5.textures.len == 1, "a batch's texture is copied into the scene");
+    if sc5.textures.len == 1 {
+        check::that(world::texture_rgba(sc5, sc5.textures[0]) == rgba && sc5.textures[0].key == 77, "scene texture pixels");
+    }
+    check::eq(binary::f32_of_bits(vertex_word(sc5, sc5.batches[0], 2, 4)), 2.0, "baked uv");
+
+    let mark = world::set_mark(set5);
+    set5.streamed.insert(5, 1);
+    set5.textures.push(model::Texture { width: 1, height: 1, mip: 0, key: 6, first: set5.pixels.len, bytes: 4 });
+    set5.pixels.append(rgba);
+    set5.streamed.insert(6, 2);
+    set5.streamed.insert(7, -1);
+    world::set_rollback(set5, mark);
+    check::that(set5.textures.len == 2 && set5.streamed.contains(5) && !set5.streamed.contains(6) && set5.streamed.contains(7),
+                "rollback forgets the streamed textures it drops");
+
     check::eq(world::pack_normal(float3 { 0.0, 0.0, 1.0 }, 255), 0x7f7f0000, "packed normal");
     check::eq(world::pack_normal(float3 { -1.0, 0.5, 0.0 }, 0), 0x00004081, "packed negative normal, even rounding");
 }
@@ -815,16 +858,16 @@ fn test_scene() {
         ents.push(x);
     }
     var reports = 0;
-    world::build_scene(sc, set, ents, ml, ix, path_in(TMP, "no_game"), null) { done, total => reports++; };
+    world::build_scene(sc, set, ents, ml, ix, scratch("no_game"), null) { done, total => reports++; };
     check::that(sc.missing_models == 3 && sc.models.len == 0 && sc.instances.len == 0, "unloadable models are missing");
     var instances: model::Instance[>..] = [];
-    let missing = world::collect_scene(set, instances, ents, ml, ix, path_in(TMP, "no_game"), null);
+    let missing = world::collect_scene(set, instances, ents, ml, ix, scratch("no_game"), null);
     check::that(missing == 3 && instances.len == 0, "export collects no missing models");
 }
 
 fn ::test_world() {
-    world_test::remove_tree(world_test::TMP);
-    assert(make_dir(world_test::TMP));
+    world_test::remove_tree(world_test::tmp_root());
+    assert(make_dir(world_test::tmp_root()));
     world_test::test_grid();
     world_test::test_placement();
     world_test::test_categorizer();
@@ -834,5 +877,5 @@ fn ::test_world() {
     world_test::test_index_game();
     world_test::test_scene_batcher();
     world_test::test_scene();
-    world_test::remove_tree(world_test::TMP);
+    world_test::remove_tree(world_test::tmp_root());
 }

@@ -105,7 +105,8 @@ struct SceneInstance { model: i64, entity: i64, transform: float4x4, tint: i64 =
 
 // Baked geometry: vertex_count vertices of STRIDE float bit patterns at
 // Scene.vertices[first_vertex * STRIDE..] and indices (relative to the
-// batch) at Scene.indices[first_index..]. Textures are MeshSet indices.
+// batch) at Scene.indices[first_index..]. Textures are Scene.textures
+// indices, -1 for none.
 struct SceneBatch {
     first_vertex: i64 = 0,
     vertex_count: i64 = 0,
@@ -134,6 +135,8 @@ fn hash(v: ModelTint) -> u64 { hash_combine(::hash(v.model), ::hash(v.tint)) }
 // The merged batches of one (model, tint) variant: Scene.merged run.
 struct ModelBatches { model: i64, tint: i64, first_batch: i64, batch_count: i64 }
 
+// Everything a renderer needs once the scene is built: the MeshSet it was
+// built from can go (its models' mesh ranges then name nothing).
 root struct Scene {
     models: SceneModel[>..] = [],
     names: u8[>..] = [],
@@ -146,11 +149,30 @@ root struct Scene {
     groups: InstanceGroup[>..] = [],
     transforms: float4x4[>..] = [],
     model_batches: ModelBatches[>..] = [],
+    textures: model::Texture[>..] = [],     // rgba at pixels[first..first + bytes]
+    pixels: u8[>..] = [],
+    texture_of: dictionary<i64, i64> = dictionary<i64, i64> {},    // MeshSet texture -> textures row
 }
 
 fn model_name(sc: Scene&, m: SceneModel) -> const u8[:] { sc.names[m.name_at..m.name_at + m.name_len] }
 
 fn meshes_of(set: model::MeshSet&, m: SceneModel) -> const model::Mesh[:] { set.meshes[m.first_mesh..m.first_mesh + m.mesh_count] }
+
+fn texture_rgba(sc: Scene&, t: model::Texture) -> const u8[:] { sc.pixels[t.first..t.first + t.bytes] }
+
+// The scene's copy of a set texture, made on first use; -1 for none.
+fn scene_texture(sc: Scene&, set: model::MeshSet&, t: i64) -> i64 {
+    if t < 0 || t >= set.textures.len { return -1; }
+    let known = sc.texture_of.get(t);
+    if known { return known; }
+    var own = set.textures[t];
+    own.first = sc.pixels.len;
+    sc.pixels.append(model::rgba_of(set, set.textures[t]));
+    sc.textures.push(own);
+    let row = sc.textures.len - 1;
+    sc.texture_of.insert(t, row);
+    return row;
+}
 
 fn clear_scene(sc: Scene&) {
     sc.models.clear();
@@ -164,6 +186,9 @@ fn clear_scene(sc: Scene&) {
     sc.groups.clear();
     sc.transforms.clear();
     sc.model_batches.clear();
+    sc.textures.clear();
+    sc.pixels.clear();
+    sc.texture_of.clear();
 }
 
 // How long every array of a MeshSet was, to drop a model again.
@@ -178,6 +203,8 @@ fn set_mark(s: model::MeshSet&) -> SetMark {
               palettes: s.palettes.len, palette_rgba: s.palette_rgba.len, hashes: s.hashes.len, params: s.params.len }
 }
 
+// Also forgets the streamed textures decoded after the mark, so a later
+// model decodes them again instead of naming a dropped row.
 fn set_rollback(s: model::MeshSet&, m: SetMark) {
     s.meshes.resize(m.meshes);
     s.positions.resize(m.positions);
@@ -191,64 +218,114 @@ fn set_rollback(s: model::MeshSet&, m: SetMark) {
     s.palette_rgba.resize(m.palette_rgba);
     s.hashes.resize(m.hashes);
     s.params.resize(m.params);
+    var stale: u64[>..] = [];
+    s.streamed.each() { h, t => if t >= m.textures { stale.push(h); } };
+    for h in stale { s.streamed.remove(h); }
 }
 
-fn clear_set(s: model::MeshSet&) { set_rollback(s, SetMark { 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 }); }
+fn clear_set(s: model::MeshSet&) {
+    s.streamed.clear();
+    set_rollback(s, SetMark { 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 });
+}
 
-// One archetype's model, loaded into the set.
-struct LoadedModel { hash: u32, first_mesh: i64, mesh_count: i64 }
+// Where one archetype's model is, resolved against the index so that a
+// thread without the index (a worker cannot receive one) can load it.
+struct SceneSource {
+    hash: u32,
+    found: bool = false,               // false: the lookup has no such model
+    source: i64 = -1,                  // index row of the resource, so each loads once
+    drawable: i64 = -1,                // dictionary child; -1 for the whole resource
+    path_at: i64 = 0,                  // SceneSources.text: the archive's full path
+    path_len: i64 = 0,
+    name_at: i64 = 0,                  // SceneSources.text: the model's name
+    name_len: i64 = 0,
+    first_stream: i64 = 0,             // SceneSources.streams
+    stream_count: i64 = 0,
+}
 
-struct SourceHash { source: i64, hash: u32 }
+// Flat arrays only: a worker can be sent copies and rebuild one.
+root struct SceneSources {
+    rows: SceneSource[>..] = [],
+    text: u8[>..] = [],
+    streams: carve::ZStream[>..] = [],
+}
 
-// Loads the model of every distinct archetype of `entities` that `ml`
-// knows, reading each source resource once. `KEEP(hash, first, count)`
-// sees a model's meshes (at the end of the set) and says whether to keep
-// them; with `drop_decals`, untextured decals go first. `P(done, total)`
-// reports progress. Returns how many models are missing.
-fn load_models<KEEP, P>(set: model::MeshSet&, entities: const MapEntity[:], ml: index::ModelLookup&, ix: index::Index&,
-                        game_root: const u8[:], catalog: const model::TextureCatalog?, drop_decals: bool,
-                        loaded: LoadedModel[>..]&) -> i64 {
-    var distinct = dictionary<u32, bool> {};
-    var archetypes: u32[>..] = [];
-    for e in entities { if distinct.insert(e.archetype, true) { archetypes.push(e.archetype); } }
+fn source_text(src: SceneSources&, at: i64, len: i64) -> const u8[:] { src.text[at..at + len] }
 
-    var missing = 0;
-    var source_of = dictionary<i64, i64> {};
-    var pairs: SourceHash[>..] = [];
-    for h in archetypes {
-        let m = ml.models.get(h);
-        guard m else { missing++; continue; }
-        let next = source_of.count;
-        let src = source_of.get_or_insert(m.entry, next);
-        pairs.push(SourceHash { source: src, hash: h });
+// One row per distinct archetype of the finite entities, in order of
+// first appearance.
+fn resolve_sources(src: SceneSources&, entities: const MapEntity[:], ml: index::ModelLookup&, ix: index::Index&,
+                   game_root: const u8[:]) {
+    src.rows.clear();
+    src.text.clear();
+    src.streams.clear();
+    var seen = dictionary<u32, bool> {};
+    for e in entities {
+        if !is_finite_entity(e) || !seen.insert(e.archetype, true) { continue; }
+        var row = SceneSource { hash: e.archetype, .. };
+        let m = ml.models.get(e.archetype);
+        if m {
+            let x = ix.entries[m.entry];
+            row.found = true;
+            row.source = m.entry;
+            row.drawable = if m.has_drawable { m.drawable } else { -1 };
+            row.path_at = src.text.len;
+            fsutil::join(src.text, game_root, index::archive_path(ix, x));
+            row.path_len = src.text.len - row.path_at;
+            row.name_at = src.text.len;
+            index::model_ref_name(src.text, ix, m);
+            row.name_len = src.text.len - row.name_at;
+            row.first_stream = src.streams.len;
+            src.streams.append(index::streams_of(ix, x));
+            row.stream_count = src.streams.len - row.first_stream;
+        }
+        src.rows.push(row);
     }
-    stable_sort(pairs) { a, b => a.source < b.source };
+}
 
+// One archetype's model (row `row` of the sources), loaded into the set.
+struct LoadedModel { row: i64, hash: u32, first_mesh: i64, mesh_count: i64 }
+
+struct SourceRow { group: i64, row: i64 }
+
+// Loads the model of every source row that was found, reading each
+// resource once. `KEEP(hash, first, count)` sees a model's meshes (at the
+// end of the set) and says whether to keep them; with `drop_decals`,
+// untextured decals go first. `P(done, total)` reports progress. Returns
+// how many models are missing.
+fn load_models<KEEP, P>(set: model::MeshSet&, src: SceneSources&, catalog: const model::TextureCatalog?, drop_decals: bool,
+                        loaded: LoadedModel[>..]&) -> i64 {
+    var missing = 0;
+    var group_of = dictionary<i64, i64> {};
+    var pairs: SourceRow[>..] = [];
+    for r, k in src.rows {
+        if !r.found { missing++; continue; }
+        let next = group_of.count;
+        let g = group_of.get_or_insert(r.source, next);
+        pairs.push(SourceRow { group: g, row: k });
+    }
+    stable_sort(pairs) { a, b => a.group < b.group };
+
+    let total = src.rows.len;
     var done = 0;
     var sys: u8[>..] = [];
     var gfx: u8[>..] = [];
-    var path: u8[>..] = [];
     var at = 0;
     while at < pairs.len {
         var end = at + 1;
-        while end < pairs.len && pairs[end].source == pairs[at].source { end++; }
+        while end < pairs.len && pairs[end].group == pairs[at].group { end++; }
         defer at = end;
-        let first = ml.models.get(pairs[at].hash);
-        guard first else { continue; }
-        let e = ix.entries[first.entry];
-        path.clear();
-        fsutil::join(path, game_root, index::archive_path(ix, e));
-        if !carve::load(path, index::streams_of(ix, e), sys, gfx, true) {
+        let first = src.rows[pairs[at].row];
+        let streams = src.streams[first.first_stream..first.first_stream + first.stream_count];
+        if !carve::load(source_text(src, first.path_at, first.path_len), streams, sys, gfx, true) {
             missing += end - at;
             continue;
         }
         let r = carve::Res { sys: sys, gfx: gfx };
         for k in at..end {
-            let h = pairs[k].hash;
-            let mref = ml.models.get(h);
-            guard mref else { continue; }
+            let row = src.rows[pairs[k].row];
             let mark = set_mark(set);
-            model::extract_meshes(r, set, catalog, if mref.has_drawable { mref.drawable } else { -1 }, 0);
+            model::extract_meshes(r, set, catalog, row.drawable, 0);
             var kept = mark.meshes;
             for j in mark.meshes..set.meshes.len {
                 let m = set.meshes[j];
@@ -261,13 +338,13 @@ fn load_models<KEEP, P>(set: model::MeshSet&, entities: const MapEntity[:], ml: 
             if count == 0 {
                 set_rollback(set, mark);
                 missing++;
-            } else if KEEP(h, mark.meshes, count) {
-                loaded.push(LoadedModel { hash: h, first_mesh: mark.meshes, mesh_count: count });
+            } else if KEEP(row.hash, mark.meshes, count) {
+                loaded.push(LoadedModel { row: pairs[k].row, hash: row.hash, first_mesh: mark.meshes, mesh_count: count });
             } else {
                 set_rollback(set, mark);
             }
             done++;
-            if done % 8 == 0 || done == archetypes.len { P(done, archetypes.len); }
+            if done % 8 == 0 || done == total { P(done, total); }
         }
     }
     return missing;
@@ -290,32 +367,32 @@ fn mesh_bounds(set: model::MeshSet&, first: i64, count: i64) -> float3, f32 {
 
 fn keep_every_model(hash: u32, radius: f32) -> bool { true }
 
-// C# Scene.Build: fills `sc` (and `set`, its meshes) from the entities.
+// C# Scene.Build over resolved sources, so it can run in a worker: fills
+// `sc` (and `set`, the meshes it is baked from) from the entities.
 // `KEEP(hash, radius)` may refuse a model by its bounding radius;
 // `P(done, total)` reports models loaded.
-fn build_scene_keeping<KEEP, P>(sc: Scene&, set: model::MeshSet&, entities: const MapEntity[:], ml: index::ModelLookup&,
-                                ix: index::Index&, game_root: const u8[:], catalog: const model::TextureCatalog?,
-                                batch_cell: f32) {
+fn build_scene_from<KEEP, P>(sc: Scene&, set: model::MeshSet&, entities: const MapEntity[:], src: SceneSources&,
+                             catalog: const model::TextureCatalog?, batch_cell: f32) {
     clear_scene(sc);
     clear_set(set);
     var ents: MapEntity[>..] = [];
     for e in entities { if is_finite_entity(e) { ents.push(e); } }
 
-    var radius_of = dictionary<u32, float4> {};
+    var bounds_of = dictionary<u32, float4> {};
     fn keep(hash: u32, first: i64, count: i64) -> bool {
         let c, r = mesh_bounds(set, first, count);
         if !KEEP(hash, r) { return false; }
-        radius_of.insert(hash, float4 { c.x, c.y, c.z, r });
+        bounds_of.insert(hash, float4 { c.x, c.y, c.z, r });
         return true;
     }
     var loaded: LoadedModel[>..] = [];
-    let missing = load_models(set, ents, ml, ix, game_root, catalog, true, loaded, keep, P);
+    let missing = load_models(set, src, catalog, true, loaded, keep, P);
 
     for l in loaded {
+        let row = src.rows[l.row];
         let at = sc.names.len;
-        let mref = ml.models.get(l.hash);
-        if mref { index::model_ref_name(sc.names, ix, mref); }
-        let b = radius_of.get(l.hash);
+        sc.names.append(source_text(src, row.name_at, row.name_len));
+        let b = bounds_of.get(l.hash);
         var rows = 0;
         for m in set.meshes[l.first_mesh..l.first_mesh + l.mesh_count] { rows = max(rows, model::tint_rows(set, m)); }
         sc.models.push(SceneModel { archetype: l.hash, name_at: at, name_len: sc.names.len - at,
@@ -345,6 +422,14 @@ fn build_scene_keeping<KEEP, P>(sc: Scene&, set: model::MeshSet&, entities: cons
         if seen.insert(v, true) { variants.push(v); }
     }
     merge_models(sc, set, variants);
+}
+
+fn build_scene_keeping<KEEP, P>(sc: Scene&, set: model::MeshSet&, entities: const MapEntity[:], ml: index::ModelLookup&,
+                                ix: index::Index&, game_root: const u8[:], catalog: const model::TextureCatalog?,
+                                batch_cell: f32) {
+    var src = SceneSources { .. };
+    resolve_sources(src, entities, ml, ix, game_root);
+    build_scene_from(sc, set, entities, src, catalog, batch_cell, KEEP, P);
 }
 
 fn build_scene<P>(sc: Scene&, set: model::MeshSet&, entities: const MapEntity[:], ml: index::ModelLookup&,

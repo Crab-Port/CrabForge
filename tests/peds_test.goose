@@ -179,9 +179,10 @@ fn test_library() {
     var catalog = model::TextureCatalog { .. };
     var faces = peds::FacePresets { .. };
     var source: u8[>..] = [];
-    peds::assemble_ped(set, lib, testman, ix, "/tmp/crabforge_no_game", catalog, faces, source);
+    let no_game = check::tmp("crabforge_no_game");
+    peds::assemble_ped(set, lib, testman, ix, no_game, catalog, faces, source);
     check::that(set.meshes.len == 0 && source.len == 0 && peds::textured(set) == 0, "assembling without the game is empty");
-    peds::load_face_presets(faces, ix, "/tmp/crabforge_no_game");
+    peds::load_face_presets(faces, ix, no_game);
     check::eq(peds::face_count(faces), 0, "no face presets without the game");
 }
 
