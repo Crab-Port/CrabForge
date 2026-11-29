@@ -75,4 +75,4 @@ The font files are in `gui/fonts/` with their licences beside them.
 TinyCC, which the Goose compiler embeds to run programs in-process during development, is not
 part of any CrabForge executable. Test fixtures are synthetic. The C# edition's packages
 (.NET, Avalonia, SkiaSharp, NAudio, SharpZipLib, Concentus and the rest) are listed in the
-`THIRD_PARTY_NOTICES.md` of the C# branch, `main`.
+`THIRD_PARTY_NOTICES.md` of the C# edition's branch, `legacy`.

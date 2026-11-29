@@ -83,6 +83,10 @@ Namespaces, one per C# folder: `rpf9`, `carve`, `ttpf`, `imaging`, `awc`
     from the block or the iterator calling it.
   * A trailing block in a `for` header is read as the loop body: bind the
     call's result to a `let` first.
+  * A block literal can only be passed as the trailing argument; anywhere
+    else, pass a nested fn.
+  * `continue` is not allowed inside a block (an iterator's body): skip the
+    rest of the item with `if`.
   * In debug builds every `as` is checked, and a float-to-int `as` that drops
     a fraction aborts ("as conversion changes the value"); release truncates.
     Where the C# truncated with `(int)`, write `as!`; where it rounded, round
