@@ -1,5 +1,7 @@
 // Runs every CrabForge test: goose crabforge_tests.goose
+import os;
 import tests.check;
+import gui.settings;
 import tests.zlib_test;
 import tests.rpf9_test;
 import tests.carve_test;
@@ -13,6 +15,9 @@ import tests.peds_test;
 import tests.gui_render_test;
 
 fn main() {
+    // Settings files the GUI tests write go to scratch, never to the user's profile.
+    settings::base_override.append(check::tmp("crabforge_tests_data"));
+    make_dir(settings::base_override);
     test_zlib();
     test_zlib_cases();
     test_rpf9();

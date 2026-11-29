@@ -9,7 +9,12 @@ import os;
 import core.fsutil;
 namespace settings;
 
+// Set by test programs to a scratch folder, so tests never touch a real
+// profile whatever the environment says.
+var base_override: u8[>..];
+
 fn base(out: u8[>..]&) {
+    if base_override.len > 0 { out.append(base_override); return; }
     if env("LOCALAPPDATA", out) && out.len > 0 { return; }
     out.clear();
     if env("XDG_DATA_HOME", out) && out.len > 0 && out[0] == '/' { return; }
