@@ -4,9 +4,7 @@ Independent open-source research, visualization and extraction toolkit for next-
 
 > **Disclaimer:** This repository contains **source code only**. It contains **no copyrighted game files, game assets, encryption keys, or proprietary third-party binaries**. All tests use synthetic data. Users are solely responsible for ensuring they only inspect lawfully accessible local files.
 
-This is the Goose edition: the whole C# application (Core, CLI, GUI and the probe tool) ported to Goose, a memory-safe systems language without a heap that compiles to C. The C# edition lives on the [`legacy`](https://github.com/Crab-Port/CrabForge/tree/legacy) branch. Both read and write the same index caches and settings, so switching between them keeps your indexes, favorites, labels, colors and presets.
-
-If you run the C# edition from a git checkout made before this edition became `main`, switch that checkout to `legacy` once (`git fetch origin`, then `git switch legacy`). Its updater would otherwise pull this edition, which .NET cannot build.
+This is the Goose port of CrabForge, in development on the `goose-port` branch: the whole C# application (Core, CLI, GUI and the probe tool) ported to Goose, a memory-safe systems language without a heap that compiles to C, so it runs natively on Linux and Windows. The main CrabForge is the C# edition on [`main`](https://github.com/Crab-Port/CrabForge). Both read and write the same index caches and settings, so switching between them keeps your indexes, favorites, labels, colors and presets.
 
 ## Features
 
@@ -85,7 +83,7 @@ cmake -B build -DCMAKE_BUILD_TYPE=Release -DGOOSE_BUILTIN_LIBS=gfx
 cmake --build build --config Release
 ```
 
-Then, with `goose` on your `PATH`, in this repository:
+Then, with `goose` on your `PATH`, in a clone of this branch (`git clone -b goose-port https://github.com/Crab-Port/CrabForge.git`):
 
 ```
 goose build crabforge_gui.goose -o crabforge_gui
