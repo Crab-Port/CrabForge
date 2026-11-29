@@ -3,6 +3,10 @@
 
 #include <stdint.h>
 #include <string.h>
+#if defined(__SSE2__) || defined(_M_X64) || defined(_M_AMD64)
+#include <emmintrin.h>
+#define CF_SSE2 1
+#endif
 #include "goose.h"
 
 #ifdef _WIN32
@@ -243,3 +247,46 @@ int32_t cf_exe_path(uint8_t *out, int64_t cap)
     return n > 0 && n < cap ? (int32_t)n : 0;
 }
 #endif
+
+/* Adler-32 of n bytes at p, continuing from `adler` (1 for a new sum).
+   Per 16-byte block: a gains the block's byte sum; b gains 16 a + the
+   bytes weighted 16..1. With SSE2 the sums are _mm_sad_epu8 and the
+   weighted sum _mm_madd_epi16; every 5552 bytes both are reduced, as zlib's
+   NMAX keeps them in 32 bits there. */
+uint32_t cf_adler32(uint32_t adler, const uint8_t *p, int64_t n)
+{
+    uint64_t a = adler & 0xffff, b = adler >> 16;
+    while (n > 0) {
+        int64_t chunk = n < 5552 ? n : 5552;
+        n -= chunk;
+#ifdef CF_SSE2
+        int64_t blocks = chunk / 16;
+        if (blocks > 0) {
+            const __m128i zero = _mm_setzero_si128();
+            const __m128i w_lo = _mm_setr_epi16(16, 15, 14, 13, 12, 11, 10, 9);
+            const __m128i w_hi = _mm_setr_epi16(8, 7, 6, 5, 4, 3, 2, 1);
+            __m128i vs1 = zero, vps = zero, vs2 = zero;
+            for (int64_t k = 0; k < blocks; k++) {
+                __m128i v = _mm_loadu_si128((const __m128i *)(p + 16 * k));
+                vps = _mm_add_epi64(vps, vs1);
+                vs1 = _mm_add_epi64(vs1, _mm_sad_epu8(v, zero));
+                __m128i lo = _mm_unpacklo_epi8(v, zero), hi = _mm_unpackhi_epi8(v, zero);
+                vs2 = _mm_add_epi32(vs2, _mm_add_epi32(_mm_madd_epi16(lo, w_lo), _mm_madd_epi16(hi, w_hi)));
+            }
+            uint64_t s1[2], ps[2];
+            uint32_t s2[4];
+            _mm_storeu_si128((__m128i *)s1, vs1);
+            _mm_storeu_si128((__m128i *)ps, vps);
+            _mm_storeu_si128((__m128i *)s2, vs2);
+            b += 16 * (uint64_t)blocks * a + 16 * (ps[0] + ps[1]) + (uint64_t)s2[0] + s2[1] + s2[2] + s2[3];
+            a += s1[0] + s1[1];
+            p += 16 * blocks;
+            chunk -= 16 * blocks;
+        }
+#endif
+        while (chunk-- > 0) { a += *p++; b += a; }
+        a %= 65521;
+        b %= 65521;
+    }
+    return (uint32_t)(b << 16 | a);
+}

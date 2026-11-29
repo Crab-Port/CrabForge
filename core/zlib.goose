@@ -221,7 +221,11 @@ fn codes(b: Bits&, lit: const Huff&, dist: const Huff&, out: u8[>..]&, start: i6
         cnt -= de;
         if d > out.len - start { save(); return false; }
         let from = out.len - d;
-        if d >= len {
+        if len <= 16 {
+            // Most matches are short: a byte loop beats a memcpy call, and copying
+            // byte by byte is also right when the match overlaps its own output.
+            for k in len { out.push(out[from + k]); }
+        } else if d >= len {
             out.append(out[from..from + len]);
         } else {
             // An overlapping match repeats the last d bytes: each append copies
@@ -281,31 +285,26 @@ fn dynamic_tables(b: Bits&, lit: Huff&, dist: Huff&) -> bool {
 
 fn fail(b: const Bits&) -> i64 { if b.short { NEED_INPUT } else { BAD } }
 
-// Adler-32, eight bytes per step so the loop overhead is paid once per
-// eight sequential updates.
+// Adler-32 state carried across calls, so the sum is taken block by block
+// while the output is still in cache instead of in one pass at the end.
+struct Adler { a: u32 = 1, s: u32 = 0 }
+
+// Adds `data` to the sum. The kernel is native/platform.c's cf_adler32:
+// SSE2 sums 16 bytes per step (about 5x zlib's own scalar loop); the C
+// compiler would not vectorize the same loop written in Goose.
+extern fn cf_adler32(adler: u32, p: const u8&, n: i64) -> u32;
+
+fn adler_update(st: Adler&, data: const u8[:]) {
+    if data.len == 0 { return; }
+    let v = cf_adler32(st.s << 16 | st.a, data[0], data.len);
+    st.a = v & 0xffff;
+    st.s = v >> 16;
+}
+
 fn adler32(data: const u8[:]) -> u32 {
-    var a: u32 = 1;
-    var s: u32 = 0;
-    var i = 0;
-    while i < data.len {
-        let end = min(data.len, i + 5552);
-        while i + 8 <= end {
-            let c = data[i..i + 8];
-            a += c[0]; s += a;
-            a += c[1]; s += a;
-            a += c[2]; s += a;
-            a += c[3]; s += a;
-            a += c[4]; s += a;
-            a += c[5]; s += a;
-            a += c[6]; s += a;
-            a += c[7]; s += a;
-            i += 8;
-        }
-        while i < end { a += data[i]; s += a; i++; }
-        a %= 65521;
-        s %= 65521;
-    }
-    return s << 16 | a;
+    var st = Adler { .. };
+    adler_update(st, data);
+    return st.s << 16 | st.a;
 }
 
 // Inflates the zlib stream at the start of `src`, appending its output to
@@ -319,6 +318,8 @@ fn inflate(src: const u8[:], out: u8[>..]&) -> i64, i64 {
     var b = Bits { src: src, pos: 2, buf: 0, cnt: 0 };
     var lit = default<Huff>();
     var dist = default<Huff>();
+    var sum = Adler { .. };
+    var summed = start;
     loop {
         let last = bits(b, 1);
         let kind = bits(b, 2);
@@ -345,6 +346,8 @@ fn inflate(src: const u8[:], out: u8[>..]&) -> i64, i64 {
             return 0, fail(b);
         }
         if b.short { return 0, NEED_INPUT; }
+        adler_update(sum, out[summed..]);
+        summed = out.len;
         if last == 1 { break; }
     }
     let drop = b.cnt % 8;
@@ -353,6 +356,6 @@ fn inflate(src: const u8[:], out: u8[>..]&) -> i64, i64 {
     var want: u32 = 0;
     for k in 4 { want = want << 8 | bits(b, 8) as! u32; }
     if b.short { return 0, NEED_INPUT; }
-    if want != adler32(out[start..]) { return 0, BAD; }
+    if want != (sum.s << 16 | sum.a) { return 0, BAD; }
     return b.pos - b.cnt / 8, OK;
 }
