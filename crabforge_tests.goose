@@ -5,6 +5,7 @@ import tests.rpf9_test;
 import tests.carve_test;
 import tests.awc_test;
 import tests.shaders_test;
+import tests.ttpf_test;
 
 fn main() {
     test_zlib();
@@ -12,5 +13,6 @@ fn main() {
     test_carve();
     test_awc();
     test_shaders();
+    test_ttpf();
     check::finish();
 }
