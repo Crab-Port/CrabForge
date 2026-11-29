@@ -358,7 +358,8 @@
       mode: "shaded",
       onBackend(b) {
         if (backendText) {
-          backendText.textContent = b === "webgpu" ? "Renderer: WebGPU" : "Renderer: Canvas 2D";
+          backendText.textContent =
+            b === "webgpu" ? "Renderer: WebGPU" : b === "webgl2" ? "Renderer: WebGL2" : "Renderer: Canvas 2D";
         }
       },
       onStateChange(inst) {
@@ -490,7 +491,7 @@
         showWater: true,
         onBackend(b) {
           if (backendLabel) {
-            backendLabel.textContent = b === "webgpu" ? "WebGPU" : "Canvas 2D";
+            backendLabel.textContent = b === "webgpu" ? "WebGPU" : b === "webgl2" ? "WebGL2" : "Canvas 2D";
           }
         },
       });
