@@ -346,10 +346,15 @@
 
     const canvas = wb.querySelector("[data-wb-canvas]");
     const texPanel = wb.querySelector("[data-wb-tex]");
+    const audioPanel = wb.querySelector("[data-wb-audio]");
+    const radioPanel = wb.querySelector("[data-wb-radio]");
+    const favPanel = wb.querySelector("[data-wb-favorites]");
+    const submeshPanel = wb.querySelector("[data-wb-subpanel]");
     const submeshContainer = wb.querySelector("[data-wb-submeshes]");
     const statusText = wb.querySelector("[data-wb-status]");
     const backendText = wb.querySelector("[data-wb-backend]");
     const spinBtn = wb.querySelector("[data-wb-spin]");
+    const wireBtn = wb.querySelector("[data-wb-wireframe]");
     const view3dControls = wb.querySelector("[data-wb-3d-controls]");
 
     let activeAsset = "prop_bench_01";
@@ -368,6 +373,9 @@
           const lbl = spinBtn.querySelector("[data-spin-label]");
           if (lbl) lbl.textContent = inst.autoSpin ? "Pause" : "Spin";
         }
+        if (wireBtn) {
+          wireBtn.setAttribute("aria-pressed", inst.mode === "wireframe" ? "true" : "false");
+        }
       },
     });
     viewports.push(vp);
@@ -377,9 +385,10 @@
       const mesh = window.CRAB_MESHES && window.CRAB_MESHES[meshId];
       submeshContainer.innerHTML = "";
       if (!mesh) {
-        submeshContainer.innerHTML = '<span class="wb-item-type">RGBA channels active in viewer</span>';
+        if (submeshPanel) submeshPanel.hidden = true;
         return;
       }
+      if (submeshPanel) submeshPanel.hidden = false;
       mesh.groups.forEach((g) => {
         const label = document.createElement("label");
         label.className = "wb-check";
@@ -397,35 +406,54 @@
       });
     }
 
+    function setActiveTabUI(modeTab) {
+      wb.querySelectorAll("[data-wb-tab]").forEach((t) => {
+        t.setAttribute("aria-selected", t.getAttribute("data-wb-tab") === modeTab ? "true" : "false");
+      });
+    }
+
+    function showPanel(kind) {
+      const show3d = kind === "3d";
+      if (vp.canvas) vp.canvas.hidden = !show3d;
+      if (texPanel) texPanel.hidden = kind !== "tex";
+      if (audioPanel) audioPanel.hidden = kind !== "audio";
+      if (radioPanel) radioPanel.hidden = kind !== "radio";
+      if (favPanel) favPanel.hidden = kind !== "favorites";
+      if (view3dControls) view3dControls.hidden = !show3d;
+      if (kind === "audio" && audioPanel) {
+        const wf = audioPanel.querySelector("[data-waveform]");
+        if (wf && typeof wf._redraw === "function") {
+          window.requestAnimationFrame(() => wf._redraw());
+        }
+      }
+    }
+
     function selectAsset(assetId, modeTab) {
       activeAsset = assetId;
       wb.querySelectorAll("[data-wb-asset]").forEach((btn) => {
         btn.setAttribute("aria-selected", btn.getAttribute("data-wb-asset") === assetId ? "true" : "false");
       });
+      if (modeTab) setActiveTabUI(modeTab);
 
-      if (modeTab) {
-        wb.querySelectorAll("[data-wb-tab]").forEach((t) => {
-          t.setAttribute("aria-selected", t.getAttribute("data-wb-tab") === modeTab ? "true" : "false");
-        });
+      if (assetId === "texture_0a1b2c") {
+        showPanel("tex");
+        rebuildSubmeshes(null);
+        if (statusText) statusText.textContent = "texture_0a1b2c | TTPF channel inspection";
+        return;
       }
 
-      const isTex = assetId === "texture_0a1b2c";
-      if (canvas) canvas.hidden = isTex;
-      if (texPanel) texPanel.hidden = !isTex;
-      if (view3dControls) view3dControls.hidden = isTex;
-
-      if (!isTex) {
-        vp.setMesh(assetId);
-        vp._resize();
-        if (statusText) {
-          statusText.textContent = `${assetId} | Drag or arrow keys to orbit`;
-        }
-      } else {
-        if (statusText) {
-          statusText.textContent = "texture_0a1b2c | TTPF channel inspection";
-        }
+      if (assetId === "audio_bank_01") {
+        showPanel("audio");
+        rebuildSubmeshes(null);
+        if (statusText) statusText.textContent = "audio_bank_01.awc | Click or drag waveform to scrub";
+        return;
       }
-      rebuildSubmeshes(isTex ? null : assetId);
+
+      showPanel("3d");
+      vp.setMesh(assetId);
+      vp._resize();
+      if (statusText) statusText.textContent = `${assetId} | Drag or arrow keys to orbit`;
+      rebuildSubmeshes(assetId);
     }
 
     wb.querySelectorAll("[data-wb-asset]").forEach((btn) => {
@@ -439,25 +467,50 @@
     wb.querySelectorAll("[data-wb-tab]").forEach((tab) => {
       tab.addEventListener("click", () => {
         const tabName = tab.getAttribute("data-wb-tab");
-        const tabMap = {
-          explorer: "prop_bench_01",
-          world: "block_grid_01",
-          peds: "rig_mannequin_01",
-          textures: "texture_0a1b2c",
-        };
-        selectAsset(tabMap[tabName] || "prop_bench_01", tabName);
+        if (tabName === "explorer") {
+          selectAsset("prop_bench_01", "explorer");
+        } else if (tabName === "world") {
+          selectAsset("block_grid_01", "world");
+        } else if (tabName === "peds") {
+          selectAsset("rig_mannequin_01", "peds");
+        } else if (tabName === "audio") {
+          selectAsset("audio_bank_01", "audio");
+        } else if (tabName === "radio") {
+          setActiveTabUI("radio");
+          showPanel("radio");
+          rebuildSubmeshes(null);
+          if (statusText) statusText.textContent = "Radio | Click column headers to sort station tracks";
+        } else if (tabName === "favorites") {
+          setActiveTabUI("favorites");
+          showPanel("favorites");
+          rebuildSubmeshes(null);
+          if (statusText) statusText.textContent = "Favorites | Click any starred item to open it";
+        }
       });
     });
 
-    wb.querySelectorAll("[data-wb-mode]").forEach((btn) => {
-      btn.addEventListener("click", () => {
-        const mode = btn.getAttribute("data-wb-mode");
-        vp.setMode(mode);
-        wb.querySelectorAll("[data-wb-mode]").forEach((b) => {
-          b.setAttribute("aria-pressed", b === btn ? "true" : "false");
-        });
+    // Clicking a favorite row opens that asset cleanly
+    wb.querySelectorAll("[data-wb-fav-open]").forEach((row) => {
+      const openFav = () => {
+        const asset = row.getAttribute("data-wb-fav-open");
+        const tab = row.getAttribute("data-wb-fav-tab") || "explorer";
+        selectAsset(asset, tab);
+      };
+      row.addEventListener("click", openFav);
+      row.addEventListener("keydown", (e) => {
+        if (e.key === "Enter" || e.key === " ") {
+          e.preventDefault();
+          openFav();
+        }
       });
     });
+
+    if (wireBtn) {
+      wireBtn.addEventListener("click", () => {
+        const nextWire = vp.mode !== "wireframe";
+        vp.setMode(nextWire ? "wireframe" : "shaded");
+      });
+    }
 
     if (spinBtn) {
       spinBtn.setAttribute("aria-pressed", vp.autoSpin ? "true" : "false");
@@ -542,14 +595,14 @@
             vp.setGroupVisible(idx, cb.checked);
           });
         });
-        pedsRoot.querySelectorAll("[data-ped-mode]").forEach((btn) => {
-          btn.addEventListener("click", () => {
-            vp.setMode(btn.getAttribute("data-ped-mode"));
-            pedsRoot.querySelectorAll("[data-ped-mode]").forEach((b) => {
-              b.setAttribute("aria-pressed", b === btn ? "true" : "false");
-            });
+        const pedWire = pedsRoot.querySelector("[data-ped-wireframe]");
+        if (pedWire) {
+          pedWire.addEventListener("click", () => {
+            const nextWire = vp.mode !== "wireframe";
+            vp.setMode(nextWire ? "wireframe" : "shaded");
+            pedWire.setAttribute("aria-pressed", nextWire ? "true" : "false");
           });
-        });
+        }
       }
     }
 
@@ -576,14 +629,14 @@
         if (prevBtn) prevBtn.addEventListener("click", () => step(-1));
         if (nextBtn) nextBtn.addEventListener("click", () => step(1));
 
-        viewerRoot.querySelectorAll("[data-viewer-mode]").forEach((btn) => {
-          btn.addEventListener("click", () => {
-            vp.setMode(btn.getAttribute("data-viewer-mode"));
-            viewerRoot.querySelectorAll("[data-viewer-mode]").forEach((b) => {
-              b.setAttribute("aria-pressed", b === btn ? "true" : "false");
-            });
+        const viewerWire = viewerRoot.querySelector("[data-viewer-wireframe]");
+        if (viewerWire) {
+          viewerWire.addEventListener("click", () => {
+            const nextWire = vp.mode !== "wireframe";
+            vp.setMode(nextWire ? "wireframe" : "shaded");
+            viewerWire.setAttribute("aria-pressed", nextWire ? "true" : "false");
           });
-        });
+        }
       }
     }
   }

@@ -847,6 +847,23 @@ pre code {
   color: var(--text-secondary);
 }
 
+/* In-workbench Audio, Radio, and Favorites panels */
+.wb-panel {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 400px;
+  background-color: var(--bg-surface);
+  font-size: 0.8125rem;
+}
+
+.wb-panel-body {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  justify-content: space-between;
+}
+
 /* TTPF Texture Inspector panel (can appear inside workbench or Features) */
 .tex-view {
   display: flex;

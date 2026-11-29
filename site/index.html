@@ -186,22 +186,34 @@
                   </svg>
                   <span>Peds</span>
                 </button>
-                <button type="button" class="wb-mode" role="tab" data-wb-tab="textures" aria-selected="false">
+                <button type="button" class="wb-mode" role="tab" data-wb-tab="audio" aria-selected="false">
                   <svg class="icon icon-sm icon-glyph" width="14" height="14" viewBox="0 0 24 24" aria-hidden="true">
-                    <rect width="18" height="18" x="3" y="3" rx="2" ry="2"/>
-                    <circle cx="9" cy="9" r="2"/>
-                    <path d="m21 15-3.086-3.086a2 2 0 0 0-2.828 0L6 21"/>
+                    <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/>
+                    <path d="M15.54 8.46a5 5 0 0 1 0 7.07"/>
+                    <path d="M19.07 4.93a10 10 0 0 1 0 14.14"/>
                   </svg>
-                  <span>Textures</span>
+                  <span>Audio</span>
+                </button>
+                <button type="button" class="wb-mode" role="tab" data-wb-tab="radio" aria-selected="false">
+                  <svg class="icon icon-sm icon-glyph" width="14" height="14" viewBox="0 0 24 24" aria-hidden="true">
+                    <path d="M4.9 19.1C1 15.2 1 8.8 4.9 4.9"/>
+                    <path d="M7.8 16.2c-2.3-2.3-2.3-6.1 0-8.5"/>
+                    <circle cx="12" cy="12" r="2"/>
+                    <path d="M16.2 7.8c2.3 2.3 2.3 6.1 0 8.5"/>
+                    <path d="M19.1 4.9C23 8.8 23 15.1 19.1 19"/>
+                  </svg>
+                  <span>Radio</span>
+                </button>
+                <button type="button" class="wb-mode" role="tab" data-wb-tab="favorites" aria-selected="false">
+                  <svg class="icon icon-sm icon-glyph" width="14" height="14" viewBox="0 0 24 24" aria-hidden="true">
+                    <polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/>
+                  </svg>
+                  <span>Favorites</span>
                 </button>
               </div>
 
               <div class="wb-controls" data-wb-3d-controls>
-                <div class="wb-seg" role="group" aria-label="Render mode">
-                  <button type="button" class="wb-seg-btn" data-wb-mode="shaded" aria-pressed="true">Shaded</button>
-                  <button type="button" class="wb-seg-btn" data-wb-mode="wireframe" aria-pressed="false">Wireframe</button>
-                  <button type="button" class="wb-seg-btn" data-wb-mode="normals" aria-pressed="false">Normals</button>
-                </div>
+                <button type="button" class="wb-tool-btn" data-wb-wireframe aria-pressed="false">Wireframe</button>
                 <button type="button" class="wb-tool-btn" data-wb-spin aria-pressed="true">
                   <span data-spin-label>Pause</span>
                 </button>
@@ -280,7 +292,7 @@
                     </button>
                   </li>
                   <li>
-                    <button type="button" class="wb-item" role="option" data-wb-asset="texture_0a1b2c" data-asset-tab="textures" aria-selected="false">
+                    <button type="button" class="wb-item" role="option" data-wb-asset="texture_0a1b2c" data-asset-tab="explorer" aria-selected="false">
                       <svg class="icon icon-sm icon-file" width="14" height="14" viewBox="0 0 24 24" aria-hidden="true">
                         <rect width="18" height="18" x="3" y="3" rx="2" ry="2"/>
                         <circle cx="9" cy="9" r="2"/>
@@ -290,9 +302,19 @@
                       <span class="wb-item-type">TTPF texture</span>
                     </button>
                   </li>
+                  <li>
+                    <button type="button" class="wb-item" role="option" data-wb-asset="audio_bank_01" data-asset-tab="audio" aria-selected="false">
+                      <svg class="icon icon-sm icon-file" width="14" height="14" viewBox="0 0 24 24" aria-hidden="true">
+                        <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/>
+                        <path d="M15.54 8.46a5 5 0 0 1 0 7.07"/>
+                      </svg>
+                      <span class="wb-item-name">audio_bank_01</span>
+                      <span class="wb-item-type">AWC audio</span>
+                    </button>
+                  </li>
                 </ul>
 
-                <div class="wb-subpanel">
+                <div class="wb-subpanel" data-wb-subpanel>
                   <div class="wb-subpanel-title">Sub-meshes</div>
                   <div class="wb-checks" data-wb-submeshes></div>
                 </div>
@@ -324,6 +346,147 @@
                   </div>
                   <div class="tex-stage">
                     <canvas class="tex-canvas" data-tex-canvas aria-label="Synthetic geometric calibration texture tile"></canvas>
+                  </div>
+                </div>
+
+                <div class="wb-panel" data-wb-audio hidden>
+                  <div class="wb-panel-body" data-waveform>
+                    <div class="mock-toolbar">
+                      <span class="mono">audio_bank_01.awc</span>
+                      <span class="wb-item-type">AWC / Opus (synthetic visual envelope)</span>
+                    </div>
+                    <div class="mock-table-wrap">
+                      <table class="mock-table">
+                        <thead>
+                          <tr>
+                            <th scope="col"><span class="sort-btn" style="cursor:default">Name</span></th>
+                            <th scope="col"><span class="sort-btn" style="cursor:default">Group</span></th>
+                            <th scope="col"><span class="sort-btn" style="cursor:default">Archive</span></th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          <tr class="is-selected">
+                            <td class="mono">audio_bank_01.awc</td>
+                            <td>Music and Long Streams</td>
+                            <td class="mono">audio_01.rpf</td>
+                          </tr>
+                          <tr>
+                            <td class="mono">ambient_loop_01.awc</td>
+                            <td>Multichannel / Stems</td>
+                            <td class="mono">audio_01.rpf</td>
+                          </tr>
+                          <tr>
+                            <td class="mono">sfx_bank_02.awc</td>
+                            <td>SFX Banks</td>
+                            <td class="mono">audio_02.rpf</td>
+                          </tr>
+                        </tbody>
+                      </table>
+                    </div>
+                    <canvas class="waveform-canvas" style="height: 150px;" role="img" aria-label="Interactive procedural audio waveform envelope. Click or drag to scrub."></canvas>
+                    <div class="transport-row">
+                      <button type="button" class="wb-tool-btn" data-wf-play aria-pressed="false">Preview</button>
+                      <button type="button" class="wb-tool-btn" data-wf-mute aria-pressed="false">Mute</button>
+                      <div class="vol-group">
+                        <label for="wb-wf-vol">Volume</label>
+                        <input id="wb-wf-vol" class="range-slider" type="range" min="0" max="100" value="80" data-wf-volume>
+                        <span class="mono" data-wf-vol-text>80%</span>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+
+                <div class="wb-panel" data-wb-radio data-mock-table-root hidden>
+                  <div class="mock-toolbar">
+                    <label for="wb-radio-filter" class="sr-only">Filter sample radio tracks</label>
+                    <input id="wb-radio-filter" type="search" class="mock-input" data-table-filter placeholder="Filter radio station tracks">
+                    <span class="wb-item-type">station_01</span>
+                  </div>
+                  <div class="mock-table-wrap" style="flex: 1;">
+                    <table class="mock-table">
+                      <thead>
+                        <tr>
+                          <th scope="col"><button type="button" class="sort-btn" data-sort-col="0">Title</button></th>
+                          <th scope="col"><button type="button" class="sort-btn" data-sort-col="1">Artist</button></th>
+                          <th scope="col"><button type="button" class="sort-btn" data-sort-col="2">Kind</button></th>
+                          <th scope="col"><button type="button" class="sort-btn" data-sort-col="3">Archive</button></th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        <tr class="is-selected">
+                          <td class="mono">track_01</td>
+                          <td>artist_01</td>
+                          <td>Song</td>
+                          <td class="mono">radio_bank_01.rpf</td>
+                        </tr>
+                        <tr>
+                          <td class="mono">track_02</td>
+                          <td>artist_02</td>
+                          <td>Song</td>
+                          <td class="mono">radio_bank_01.rpf</td>
+                        </tr>
+                        <tr>
+                          <td class="mono">intro_clip_01</td>
+                          <td>host_01</td>
+                          <td>Speech</td>
+                          <td class="mono">radio_bank_02.rpf</td>
+                        </tr>
+                        <tr>
+                          <td class="mono">stinger_01</td>
+                          <td>station_01</td>
+                          <td>Ident</td>
+                          <td class="mono">radio_bank_02.rpf</td>
+                        </tr>
+                      </tbody>
+                    </table>
+                  </div>
+                  <div class="mock-status">
+                    <span data-table-status>Selected: track_01</span>
+                    <span>Click column headers to sort</span>
+                  </div>
+                </div>
+
+                <div class="wb-panel" data-wb-favorites hidden>
+                  <div class="mock-toolbar">
+                    <span class="wb-item-type">Favorites</span>
+                    <span class="wb-item-type">Click any starred item to open it</span>
+                  </div>
+                  <div class="mock-table-wrap" style="flex: 1;">
+                    <table class="mock-table">
+                      <thead>
+                        <tr>
+                          <th scope="col"><span class="sort-btn" style="cursor:default">Name</span></th>
+                          <th scope="col"><span class="sort-btn" style="cursor:default">Type</span></th>
+                          <th scope="col"><span class="sort-btn" style="cursor:default">Location</span></th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        <tr data-wb-fav-open="prop_bench_01" data-wb-fav-tab="explorer" tabindex="0">
+                          <td><span class="cell-name"><svg class="icon icon-sm icon-glyph" width="14" height="14" viewBox="0 0 24 24" aria-hidden="true"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>Bench prop reference</span></td>
+                          <td>Drawable</td>
+                          <td class="mono">archive_01.rpf</td>
+                        </tr>
+                        <tr data-wb-fav-open="prop_lantern_02" data-wb-fav-tab="explorer" tabindex="0">
+                          <td><span class="cell-name"><svg class="icon icon-sm icon-glyph" width="14" height="14" viewBox="0 0 24 24" aria-hidden="true"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>Lantern post study</span></td>
+                          <td>Drawable</td>
+                          <td class="mono">archive_01.rpf</td>
+                        </tr>
+                        <tr data-wb-fav-open="texture_0a1b2c" data-wb-fav-tab="explorer" tabindex="0">
+                          <td><span class="cell-name"><svg class="icon icon-sm icon-glyph" width="14" height="14" viewBox="0 0 24 24" aria-hidden="true"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>Calibration grid tile</span></td>
+                          <td>TTPF Texture</td>
+                          <td class="mono">store_01.ttpf</td>
+                        </tr>
+                        <tr data-wb-fav-open="audio_bank_01" data-wb-fav-tab="audio" tabindex="0">
+                          <td><span class="cell-name"><svg class="icon icon-sm icon-glyph" width="14" height="14" viewBox="0 0 24 24" aria-hidden="true"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>Audio test bank</span></td>
+                          <td>AWC Audio</td>
+                          <td class="mono">audio_01.rpf</td>
+                        </tr>
+                      </tbody>
+                    </table>
+                  </div>
+                  <div class="mock-status">
+                    <span>Stored locally in favorites.json</span>
+                    <span>Synced across Explorer, Audio, and Radio</span>
                   </div>
                 </div>
               </div>
