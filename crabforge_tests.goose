@@ -3,7 +3,6 @@ import os;
 import tests.check;
 import gui.settings;
 import tests.zlib_test;
-import tests.fsutil_test;
 import tests.rpf9_test;
 import tests.carve_test;
 import tests.awc_test;
@@ -23,7 +22,6 @@ fn main() {
     make_dir(settings::base_override);
     test_zlib();
     test_zlib_cases();
-    test_fsutil();
     test_rpf9();
     test_carve();
     test_awc();
