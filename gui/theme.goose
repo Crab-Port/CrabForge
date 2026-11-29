@@ -88,6 +88,9 @@ let LUCIDE = embed_file("fonts/lucide.ttf");
 
 struct Fonts { atlas: ui::FontAtlas, text: ui::Font, bold: ui::Font, mono: ui::Font, title: ui::Font }
 
+// Set once by main; pages push fonts.mono / fonts.bold / fonts.title.
+var fonts = default<Fonts>();
+
 // Nuklear merges only into an atlas's first font, so the text font comes
 // first and carries the Lucide glyphs: icons are written into its labels.
 fn load_fonts(scale: f32) -> Fonts {

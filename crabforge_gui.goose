@@ -27,8 +27,8 @@ fn main() {
     }
     defer gfx::close();
     let scale = max(1.0, gfx::display_scale());
-    let fonts = theme::load_fonts(scale);
-    let ctx = ui::create_context(fonts.text);
+    theme::fonts = theme::load_fonts(scale);
+    let ctx = ui::create_context(theme::fonts.text);
     guard ctx.id != 0 else { write_stderr(str("ui: ", ui::error(), "\n")); exit(1); }
     defer ui::destroy(ctx);
     ui::set_scale(ctx, scale);
