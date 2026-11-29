@@ -14,7 +14,8 @@ import gui.stores.changelog;
 import tests.check;
 namespace gui_stores_test;
 
-let DIR = "/tmp/crabforge_gui_stores_test";
+// Scratch folder in the system temp dir (Windows has no /tmp).
+var DIR: u8[>..] = check::tmp("crabforge_gui_stores_test");
 
 fn reset_dir() {
     make_dir(DIR);
