@@ -1,0 +1,331 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Credits and License | CrabForge</title>
+  <meta name="description" content="CrabForge project lineage, GNU LGPL-3.0-only license, legal scope, and third-party component notices.">
+  <link rel="icon" type="image/svg+xml" href="assets/favicon.svg">
+  <script>
+    (function () {
+      try {
+        var t = localStorage.getItem("crabforge-theme");
+        if (t === "dark" || t === "light") document.documentElement.setAttribute("data-theme", t);
+      } catch (e) {}
+    })();
+  </script>
+  <link rel="stylesheet" href="assets/css/tokens.css">
+  <link rel="stylesheet" href="assets/css/site.css">
+</head>
+<body>
+  <a class="skip-link" href="#main">Skip to main content</a>
+  <div id="live-region" class="sr-only" aria-live="polite" aria-atomic="true"></div>
+
+  <header class="site-header">
+    <div class="container header-inner">
+      <a class="wordmark" href="index.html" aria-label="CrabForge home">
+        <svg class="wordmark-mark" width="22" height="22" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+          <rect x="0.75" y="0.75" width="22.5" height="22.5" rx="3.25" stroke="var(--border-strong)" stroke-width="1.5" fill="var(--bg-surface)"/>
+          <path d="M9.5 6.5L5.5 12L9.5 17.5" stroke="var(--glyph)" stroke-width="2" stroke-linecap="square" stroke-linejoin="miter"/>
+          <path d="M14.5 6.5L18.5 12L14.5 17.5" stroke="var(--glyph)" stroke-width="2" stroke-linecap="square" stroke-linejoin="miter"/>
+          <rect x="10.5" y="10.5" width="3" height="3" fill="var(--accent)"/>
+        </svg>
+        <span>CrabForge</span>
+      </a>
+
+      <nav class="site-nav" aria-label="Primary">
+        <a class="nav-link" href="index.html">Home</a>
+        <a class="nav-link" href="features.html">Features</a>
+        <a class="nav-link" href="cli.html">CLI</a>
+        <a class="nav-link" href="install.html">Install</a>
+        <a class="nav-link" href="credits.html" aria-current="page">Credits</a>
+      </nav>
+
+      <div class="header-actions">
+        <button type="button" class="icon-btn" data-theme-toggle aria-label="Switch theme" aria-pressed="false">
+          <svg class="icon" data-icon-sun width="16" height="16" viewBox="0 0 24 24" aria-hidden="true">
+            <circle cx="12" cy="12" r="4"/>
+            <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/>
+          </svg>
+          <svg class="icon" data-icon-moon width="16" height="16" viewBox="0 0 24 24" aria-hidden="true" style="display:none">
+            <path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/>
+          </svg>
+        </button>
+
+        <a class="btn btn-primary btn-compact header-download" href="https://github.com/Crab-Port/CrabForge/releases">
+          <svg class="icon icon-sm" width="14" height="14" viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
+            <polyline points="7 10 12 15 17 10"/>
+            <line x1="12" y1="15" x2="12" y2="3"/>
+          </svg>
+          <span>Releases</span>
+        </a>
+
+        <button type="button" class="icon-btn menu-toggle" data-menu-toggle aria-label="Toggle navigation menu" aria-expanded="false" aria-controls="mobile-nav">
+          <svg class="icon" data-icon-menu width="16" height="16" viewBox="0 0 24 24" aria-hidden="true">
+            <line x1="4" y1="6" x2="20" y2="6"/>
+            <line x1="4" y1="12" x2="20" y2="12"/>
+            <line x1="4" y1="18" x2="20" y2="18"/>
+          </svg>
+          <svg class="icon" data-icon-close width="16" height="16" viewBox="0 0 24 24" aria-hidden="true" style="display:none">
+            <line x1="18" y1="6" x2="6" y2="18"/>
+            <line x1="6" y1="6" x2="18" y2="18"/>
+          </svg>
+        </button>
+      </div>
+    </div>
+
+    <nav id="mobile-nav" class="mobile-nav" data-mobile-nav aria-label="Mobile navigation">
+      <ul class="mobile-nav-list">
+        <li><a href="index.html">Home</a></li>
+        <li><a href="features.html">Features</a></li>
+        <li><a href="cli.html">CLI</a></li>
+        <li><a href="install.html">Install</a></li>
+        <li><a href="credits.html" aria-current="page">Credits</a></li>
+        <li><a href="https://github.com/Crab-Port/CrabForge/releases">GitHub Releases</a></li>
+      </ul>
+    </nav>
+  </header>
+
+  <main id="main">
+    <section class="page-hero">
+      <div class="container">
+        <div class="page-hero-inner">
+          <h1>Credits and license</h1>
+          <p class="subtitle">
+            CrabForge builds on upstream open-source work from the RageForge lineage and distributes third-party notices alongside every release package.
+          </p>
+        </div>
+      </div>
+    </section>
+
+    <section class="section reveal" id="lineage">
+      <div class="container">
+        <div class="section-head">
+          <h2>Project lineage</h2>
+          <p class="subtitle">
+            Upstream repositories and contributors that shaped CrabForge.
+          </p>
+        </div>
+
+        <ul class="lineage-list">
+          <li class="lineage-item">
+            <div class="lineage-name">
+              <a href="https://github.com/Crab-Port/CrabForge">Crab-Port/CrabForge</a>
+            </div>
+            <div>
+              <p>
+                Current repository: CrabForge rebrand, standalone Audio and Radio tabs, and the ongoing cross-platform port from C# (.NET and Avalonia) to the <a href="https://github.com/aardappel/goose">Goose programming language</a> for Linux and Windows.
+              </p>
+            </div>
+          </li>
+
+          <li class="lineage-item">
+            <div class="lineage-name">
+              <a href="https://github.com/SKBwastaken/RageForge">SKBwastaken/RageForge</a>
+            </div>
+            <div>
+              <p>
+                Fork combining upstream viewer and assembler work with restored exports and quality-of-life additions: in-app Bink 2 video player, video export to <code>.mp4</code> / <code>.mov</code>, live volume slider and mute, viewer arrow-key navigation, scroll-wheel image zoom, Peds <code>.glb</code> export, Favorites, and archive/folder notes.
+              </p>
+            </div>
+          </li>
+
+          <li class="lineage-item">
+            <div class="lineage-name">
+              <a href="https://github.com/zsy-miao/RageForge">zsy-miao/RageForge</a>
+            </div>
+            <div>
+              <p>
+                Restored export and extraction layer: <code>Png</code> writer, <code>GltfExport</code> (<code>.glb</code>), <code>SceneExport</code>, <code>AwcDecoder.WriteWav</code>, GUI raw and batch texture export, and CLI export commands (<code>export</code>, <code>export-all</code>, <code>export-area</code>, <code>ttpf dump</code>, <code>ttpf dump-all</code>).
+              </p>
+            </div>
+          </li>
+
+          <li class="lineage-item">
+            <div class="lineage-name">
+              <a href="https://github.com/nullbrik/RageForge">nullbrik/RageForge</a>
+            </div>
+            <div>
+              <p>
+                Upstream base: RPF9 carving and TTPF decoding core, 3D World streaming viewer, 3D Peds character and animal assembler, Xbox BCPack BC1 support, RDNA2 shader disassembler, synthetic unit test suite, and safe update check.
+              </p>
+            </div>
+          </li>
+        </ul>
+      </div>
+    </section>
+
+    <section class="section reveal" id="license">
+      <div class="container">
+        <div class="section-head">
+          <h2>License</h2>
+          <p class="subtitle">
+            CrabForge is licensed under the GNU Lesser General Public License v3.0 (<code>LGPL-3.0-only</code>).
+          </p>
+        </div>
+
+        <div class="measure">
+          <p>
+            The LGPL v3.0 incorporates and supplements the terms of the GNU General Public License v3.0. Both full license texts are included in the repository as <a href="https://github.com/Crab-Port/CrabForge/blob/main/LICENSE">LICENSE</a> (LGPL-3.0) and <a href="https://github.com/Crab-Port/CrabForge/blob/main/COPYING">COPYING</a> (GPL-3.0).
+          </p>
+          <p>
+            The software is provided without warranty as set out in its license, subject to applicable law. The software license does not grant rights over third-party game content. Historical notes on removed features are documented in <a href="https://github.com/Crab-Port/CrabForge/blob/main/docs/HISTORY.md">docs/HISTORY.md</a>, and legal context is outlined in <a href="https://github.com/Crab-Port/CrabForge/blob/main/LEGAL.md">LEGAL.md</a>.
+          </p>
+        </div>
+      </div>
+    </section>
+
+    <section class="section reveal" id="third-party">
+      <div class="container">
+        <div class="section-head">
+          <h2>Third-party notices</h2>
+          <p class="subtitle">
+            Source-included tables and third-party components bundled in release packages, summarized from <a href="https://github.com/Crab-Port/CrabForge/blob/main/THIRD_PARTY_NOTICES.md">THIRD_PARTY_NOTICES.md</a>.
+          </p>
+        </div>
+
+        <h3 style="margin-bottom: var(--space-3);">Code included in sources</h3>
+        <div class="measure" style="margin-bottom: var(--space-8);">
+          <p>
+            <strong>Microsoft silicon-rans</strong> (<a href="https://github.com/microsoft/silicon-rans">github.com/microsoft/silicon-rans</a>): <code>src/RageForge.Core/Ttpf/BcPackModels.cs</code> includes the five rANS model tables from <code>mdu_minirans.v</code> (7,200 values), used under the MIT License (<a href="https://github.com/Crab-Port/CrabForge/blob/main/licenses/silicon-rans-LICENSE.txt">silicon-rans-LICENSE.txt</a>).
+          </p>
+        </div>
+
+        <h3 style="margin-bottom: var(--space-3);">Components bundled in release packages</h3>
+        <div class="table-wrap">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th scope="col">Component</th>
+                <th scope="col">Shipped in</th>
+                <th scope="col">License</th>
+                <th scope="col">Notice text</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td>.NET runtime (self-contained)</td>
+                <td>GUI, CLI</td>
+                <td>MIT, plus third-party notices</td>
+                <td><a href="https://github.com/Crab-Port/CrabForge/blob/main/licenses/dotnet-runtime-LICENSE.txt">License</a>, <a href="https://github.com/Crab-Port/CrabForge/blob/main/licenses/dotnet-runtime-THIRD-PARTY-NOTICES.txt">Notices</a></td>
+              </tr>
+              <tr>
+                <td>Avalonia (Desktop, Skia, HarfBuzz, Win32, X11, FreeDesktop, Fluent theme)</td>
+                <td>GUI</td>
+                <td>MIT</td>
+                <td><a href="https://github.com/Crab-Port/CrabForge/blob/main/licenses/Avalonia-LICENSE.txt">License</a></td>
+              </tr>
+              <tr>
+                <td>ANGLE (<code>av_libglesv2.dll</code>)</td>
+                <td>GUI</td>
+                <td>BSD-3-Clause</td>
+                <td><a href="https://github.com/Crab-Port/CrabForge/blob/main/licenses/ANGLE-LICENSE.txt">License</a></td>
+              </tr>
+              <tr>
+                <td>SkiaSharp and Skia native libraries (FreeType, libpng, libjpeg-turbo, libwebp, expat, ICU, zlib, SPIR-V)</td>
+                <td>GUI</td>
+                <td>MIT, BSD-3-Clause, and notice file licenses</td>
+                <td><a href="https://github.com/Crab-Port/CrabForge/blob/main/licenses/SkiaSharp-LICENSE.txt">License</a>, <a href="https://github.com/Crab-Port/CrabForge/blob/main/licenses/SkiaSharp-HarfBuzzSharp-THIRD-PARTY-NOTICES.txt">Notices</a></td>
+              </tr>
+              <tr>
+                <td>HarfBuzzSharp and HarfBuzz</td>
+                <td>GUI</td>
+                <td>MIT (wrapper), Old MIT (HarfBuzz)</td>
+                <td><a href="https://github.com/Crab-Port/CrabForge/blob/main/licenses/SkiaSharp-HarfBuzzSharp-THIRD-PARTY-NOTICES.txt">Notices</a></td>
+              </tr>
+              <tr>
+                <td>Inter typeface</td>
+                <td>GUI</td>
+                <td>SIL Open Font License 1.1</td>
+                <td><a href="https://github.com/Crab-Port/CrabForge/blob/main/licenses/Inter-OFL-1.1.txt">OFL-1.1</a></td>
+              </tr>
+              <tr>
+                <td>MicroCom.Runtime</td>
+                <td>GUI</td>
+                <td>MIT</td>
+                <td><a href="https://github.com/Crab-Port/CrabForge/blob/main/licenses/MicroCom-LICENSE.txt">License</a></td>
+              </tr>
+              <tr>
+                <td>Tmds.DBus.Protocol</td>
+                <td>GUI (Linux code path)</td>
+                <td>MIT</td>
+                <td><a href="https://github.com/Crab-Port/CrabForge/blob/main/licenses/Tmds.DBus-LICENSE.txt">License</a></td>
+              </tr>
+              <tr>
+                <td>CommunityToolkit.Mvvm and CommunityToolkit.HighPerformance</td>
+                <td>GUI, CLI</td>
+                <td>MIT</td>
+                <td><a href="https://github.com/Crab-Port/CrabForge/blob/main/licenses/CommunityToolkit-LICENSE.txt">License</a></td>
+              </tr>
+              <tr>
+                <td>NAudio.Core and NAudio.WinMM</td>
+                <td>GUI</td>
+                <td>MIT</td>
+                <td><a href="https://github.com/Crab-Port/CrabForge/blob/main/licenses/NAudio-LICENSE.txt">License</a></td>
+              </tr>
+              <tr>
+                <td>SharpZipLib</td>
+                <td>GUI, CLI</td>
+                <td>MIT</td>
+                <td><a href="https://github.com/Crab-Port/CrabForge/blob/main/licenses/SharpZipLib-LICENSE.txt">License</a></td>
+              </tr>
+              <tr>
+                <td>BCnEncoder.Net</td>
+                <td>GUI, CLI</td>
+                <td>MIT or Unlicense (used under Unlicense)</td>
+                <td><a href="https://github.com/Crab-Port/CrabForge/blob/main/THIRD_PARTY_NOTICES.md">Notices</a></td>
+              </tr>
+              <tr>
+                <td>Concentus (Opus)</td>
+                <td>GUI, CLI</td>
+                <td>BSD-3-Clause</td>
+                <td><a href="https://github.com/Crab-Port/CrabForge/blob/main/licenses/Concentus-LICENSE.txt">License</a></td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+
+        <h3 style="margin-top: var(--space-8); margin-bottom: var(--space-3);">Website fonts and icons</h3>
+        <div class="measure">
+          <p>
+            This static site self-hosts <a href="https://github.com/rsms/inter">Inter</a> (<a href="assets/fonts/Inter-OFL.txt">SIL OFL 1.1</a>) and <a href="https://github.com/JetBrains/JetBrainsMono">JetBrains Mono</a> (<a href="assets/fonts/JetBrainsMono-OFL.txt">SIL OFL 1.1</a>), and uses inline SVG icons from <a href="https://lucide.dev/">Lucide</a> (ISC License). No external font CDNs, analytics, or trackers are loaded.
+          </p>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="container footer-inner">
+      <div class="footer-brand">
+        <span class="wordmark">
+          <svg class="wordmark-mark" width="20" height="20" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+            <rect x="0.75" y="0.75" width="22.5" height="22.5" rx="3.25" stroke="var(--border-strong)" stroke-width="1.5" fill="var(--bg-surface)"/>
+            <path d="M9.5 6.5L5.5 12L9.5 17.5" stroke="var(--glyph)" stroke-width="2" stroke-linecap="square" stroke-linejoin="miter"/>
+            <path d="M14.5 6.5L18.5 12L14.5 17.5" stroke="var(--glyph)" stroke-width="2" stroke-linecap="square" stroke-linejoin="miter"/>
+            <rect x="10.5" y="10.5" width="3" height="3" fill="var(--accent)"/>
+          </svg>
+          <span>CrabForge</span>
+        </span>
+        <p class="footer-meta">
+          Licensed under GNU LGPL-3.0-only. Independent open-source project, not affiliated with Rockstar Games, Take-Two Interactive, or Epic Games.
+        </p>
+      </div>
+
+      <ul class="footer-links">
+        <li><a href="index.html">Home</a></li>
+        <li><a href="features.html">Features</a></li>
+        <li><a href="cli.html">CLI</a></li>
+        <li><a href="install.html">Install</a></li>
+        <li><a href="https://github.com/Crab-Port/CrabForge">GitHub</a></li>
+        <li><a href="https://github.com/Crab-Port/CrabForge/releases">Releases</a></li>
+        <li><a href="https://github.com/Crab-Port/CrabForge/blob/main/LEGAL.md">Legal</a></li>
+        <li><a href="https://github.com/Crab-Port/CrabForge/blob/main/SECURITY.md">Security</a></li>
+      </ul>
+    </div>
+  </footer>
+
+  <script src="assets/js/site.js"></script>
+</body>
+</html>

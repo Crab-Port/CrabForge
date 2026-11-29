@@ -1,0 +1,179 @@
+/* Self-hosted OFL fonts (Inter and JetBrains Mono) */
+
+@font-face {
+  font-family: "Inter";
+  font-style: normal;
+  font-weight: 100 900;
+  font-display: swap;
+  src: url("../fonts/inter-latin-ext-wght-normal.woff2") format("woff2-variations");
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+
+@font-face {
+  font-family: "Inter";
+  font-style: normal;
+  font-weight: 100 900;
+  font-display: swap;
+  src: url("../fonts/inter-latin-wght-normal.woff2") format("woff2-variations");
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+
+@font-face {
+  font-family: "JetBrains Mono";
+  font-style: normal;
+  font-weight: 100 800;
+  font-display: swap;
+  src: url("../fonts/jetbrains-mono-latin-ext-wght-normal.woff2") format("woff2-variations");
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+
+@font-face {
+  font-family: "JetBrains Mono";
+  font-style: normal;
+  font-weight: 100 800;
+  font-display: swap;
+  src: url("../fonts/jetbrains-mono-latin-wght-normal.woff2") format("woff2-variations");
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+
+/* CrabForge design tokens matching App.axaml (Dark default, Light via toggle or prefers-color-scheme) */
+
+:root {
+  color-scheme: dark;
+
+  /* App palette (Dark) */
+  --bg-chrome: #202022;
+  --bg-surface: #18181A;
+  --bg-card: #232326;
+  --bg-viewport: #141416;
+  --bg-row-hover: #242428;
+  --bg-row-selected: #1E293B;
+  --border: #333338;
+  --border-strong: #46464E;
+  --text-primary: #F2F2F5;
+  --text-secondary: #D1D1D7;
+  --text-subtle: #9A9AA2;
+  --glyph: #E0B050;
+  --file-glyph: #7FA7DC;
+  --accent: #3B82F6;
+  --accent-fill: #2563EB;
+  --accent-fill-hover: #1D4ED8;
+  --accent-on: #FFFFFF;
+  --accent-link: #60A5FA;
+  --checker-a: #26262A;
+  --checker-b: #34343A;
+
+  /* Typography */
+  --font-ui: "Inter", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, "Cascadia Mono", Consolas, monospace;
+
+  /* Type scale */
+  --text-xs: 0.75rem;
+  --text-sm: 0.875rem;
+  --text-base: 1rem;
+  --text-lg: 1.125rem;
+  --text-xl: 1.375rem;
+  --text-2xl: 1.75rem;
+  --text-3xl: 2.75rem;
+
+  /* Spacing scale */
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-6: 24px;
+  --space-8: 32px;
+  --space-12: 48px;
+  --space-16: 64px;
+  --space-24: 96px;
+
+  /* Radii */
+  --radius-sm: 4px;
+  --radius-md: 6px;
+  --radius-lg: 8px;
+
+  /* Layout */
+  --container-max: 1180px;
+  --measure: 64ch;
+  --header-h: 56px;
+
+  /* Motion */
+  --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+  --dur-fast: 140ms;
+  --dur-med: 220ms;
+  --dur-reveal: 380ms;
+}
+
+@media (prefers-color-scheme: light) {
+  :root:not([data-theme="dark"]) {
+    color-scheme: light;
+    --bg-chrome: #F3F3F3;
+    --bg-surface: #FFFFFF;
+    --bg-card: #F8F8F9;
+    --bg-viewport: #1E1E22;
+    --bg-row-hover: #EFEFF2;
+    --bg-row-selected: #E8F0FE;
+    --border: #D9D9D9;
+    --border-strong: #BDBDC4;
+    --text-primary: #141416;
+    --text-secondary: #2C2C31;
+    --text-subtle: #6B6B6B;
+    --glyph: #C08A1E;
+    --file-glyph: #4A6FA5;
+    --accent: #2563EB;
+    --accent-fill: #2563EB;
+    --accent-fill-hover: #1D4ED8;
+    --accent-on: #FFFFFF;
+    --accent-link: #1D4ED8;
+    --checker-a: #E2E2E6;
+    --checker-b: #F4F4F6;
+  }
+}
+
+:root[data-theme="light"] {
+  color-scheme: light;
+  --bg-chrome: #F3F3F3;
+  --bg-surface: #FFFFFF;
+  --bg-card: #F8F8F9;
+  --bg-viewport: #1E1E22;
+  --bg-row-hover: #EFEFF2;
+  --bg-row-selected: #E8F0FE;
+  --border: #D9D9D9;
+  --border-strong: #BDBDC4;
+  --text-primary: #141416;
+  --text-secondary: #2C2C31;
+  --text-subtle: #6B6B6B;
+  --glyph: #C08A1E;
+  --file-glyph: #4A6FA5;
+  --accent: #2563EB;
+  --accent-fill: #2563EB;
+  --accent-fill-hover: #1D4ED8;
+  --accent-on: #FFFFFF;
+  --accent-link: #1D4ED8;
+  --checker-a: #E2E2E6;
+  --checker-b: #F4F4F6;
+}
+
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --bg-chrome: #202022;
+  --bg-surface: #18181A;
+  --bg-card: #232326;
+  --bg-viewport: #141416;
+  --bg-row-hover: #242428;
+  --bg-row-selected: #1E293B;
+  --border: #333338;
+  --border-strong: #46464E;
+  --text-primary: #F2F2F5;
+  --text-secondary: #D1D1D7;
+  --text-subtle: #9A9AA2;
+  --glyph: #E0B050;
+  --file-glyph: #7FA7DC;
+  --accent: #3B82F6;
+  --accent-fill: #2563EB;
+  --accent-fill-hover: #1D4ED8;
+  --accent-on: #FFFFFF;
+  --accent-link: #60A5FA;
+  --checker-a: #26262A;
+  --checker-b: #34343A;
+}

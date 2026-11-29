@@ -1,0 +1,341 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Install | CrabForge</title>
+  <meta name="description" content="Download CrabForge for Windows and Linux, set up optional RAD Video Tools and FFmpeg, understand automatic and git updates, or build from source.">
+  <link rel="icon" type="image/svg+xml" href="assets/favicon.svg">
+  <script>
+    (function () {
+      try {
+        var t = localStorage.getItem("crabforge-theme");
+        if (t === "dark" || t === "light") document.documentElement.setAttribute("data-theme", t);
+      } catch (e) {}
+    })();
+  </script>
+  <link rel="stylesheet" href="assets/css/tokens.css">
+  <link rel="stylesheet" href="assets/css/site.css">
+</head>
+<body>
+  <a class="skip-link" href="#main">Skip to main content</a>
+  <div id="live-region" class="sr-only" aria-live="polite" aria-atomic="true"></div>
+
+  <header class="site-header">
+    <div class="container header-inner">
+      <a class="wordmark" href="index.html" aria-label="CrabForge home">
+        <svg class="wordmark-mark" width="22" height="22" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+          <rect x="0.75" y="0.75" width="22.5" height="22.5" rx="3.25" stroke="var(--border-strong)" stroke-width="1.5" fill="var(--bg-surface)"/>
+          <path d="M9.5 6.5L5.5 12L9.5 17.5" stroke="var(--glyph)" stroke-width="2" stroke-linecap="square" stroke-linejoin="miter"/>
+          <path d="M14.5 6.5L18.5 12L14.5 17.5" stroke="var(--glyph)" stroke-width="2" stroke-linecap="square" stroke-linejoin="miter"/>
+          <rect x="10.5" y="10.5" width="3" height="3" fill="var(--accent)"/>
+        </svg>
+        <span>CrabForge</span>
+      </a>
+
+      <nav class="site-nav" aria-label="Primary">
+        <a class="nav-link" href="index.html">Home</a>
+        <a class="nav-link" href="features.html">Features</a>
+        <a class="nav-link" href="cli.html">CLI</a>
+        <a class="nav-link" href="install.html" aria-current="page">Install</a>
+        <a class="nav-link" href="credits.html">Credits</a>
+      </nav>
+
+      <div class="header-actions">
+        <button type="button" class="icon-btn" data-theme-toggle aria-label="Switch theme" aria-pressed="false">
+          <svg class="icon" data-icon-sun width="16" height="16" viewBox="0 0 24 24" aria-hidden="true">
+            <circle cx="12" cy="12" r="4"/>
+            <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/>
+          </svg>
+          <svg class="icon" data-icon-moon width="16" height="16" viewBox="0 0 24 24" aria-hidden="true" style="display:none">
+            <path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/>
+          </svg>
+        </button>
+
+        <a class="btn btn-primary btn-compact header-download" href="https://github.com/Crab-Port/CrabForge/releases">
+          <svg class="icon icon-sm" width="14" height="14" viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
+            <polyline points="7 10 12 15 17 10"/>
+            <line x1="12" y1="15" x2="12" y2="3"/>
+          </svg>
+          <span>Releases</span>
+        </a>
+
+        <button type="button" class="icon-btn menu-toggle" data-menu-toggle aria-label="Toggle navigation menu" aria-expanded="false" aria-controls="mobile-nav">
+          <svg class="icon" data-icon-menu width="16" height="16" viewBox="0 0 24 24" aria-hidden="true">
+            <line x1="4" y1="6" x2="20" y2="6"/>
+            <line x1="4" y1="12" x2="20" y2="12"/>
+            <line x1="4" y1="18" x2="20" y2="18"/>
+          </svg>
+          <svg class="icon" data-icon-close width="16" height="16" viewBox="0 0 24 24" aria-hidden="true" style="display:none">
+            <line x1="18" y1="6" x2="6" y2="18"/>
+            <line x1="6" y1="6" x2="18" y2="18"/>
+          </svg>
+        </button>
+      </div>
+    </div>
+
+    <nav id="mobile-nav" class="mobile-nav" data-mobile-nav aria-label="Mobile navigation">
+      <ul class="mobile-nav-list">
+        <li><a href="index.html">Home</a></li>
+        <li><a href="features.html">Features</a></li>
+        <li><a href="cli.html">CLI</a></li>
+        <li><a href="install.html" aria-current="page">Install</a></li>
+        <li><a href="credits.html">Credits</a></li>
+        <li><a href="https://github.com/Crab-Port/CrabForge/releases">GitHub Releases</a></li>
+      </ul>
+    </nav>
+  </header>
+
+  <main id="main">
+    <section class="page-hero">
+      <div class="container">
+        <div class="page-hero-inner">
+          <h1>Install CrabForge</h1>
+          <p class="subtitle">
+            Download prebuilt binaries from GitHub Releases or compile directly from source. Release archives bundle the runtime needed to run without extra setup.
+          </p>
+          <div class="hero-actions">
+            <a class="btn btn-primary" href="https://github.com/Crab-Port/CrabForge/releases">
+              <svg class="icon" width="16" height="16" viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
+                <polyline points="7 10 12 15 17 10"/>
+                <line x1="12" y1="15" x2="12" y2="3"/>
+              </svg>
+              <span>Download latest release</span>
+            </a>
+            <a class="btn" href="https://github.com/Crab-Port/CrabForge">Browse repository</a>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="section reveal" id="platforms">
+      <div class="container">
+        <div class="section-head">
+          <h2>Windows and Linux</h2>
+          <p class="subtitle">
+            CrabForge is transitioning from C# (.NET and Avalonia) to the Goose language to support both Linux and Windows natively.
+          </p>
+        </div>
+
+        <div class="split-grid-even">
+          <div class="spec-item">
+            <h3 class="spec-title">
+              <svg class="icon icon-glyph" width="16" height="16" viewBox="0 0 24 24" aria-hidden="true">
+                <rect x="2" y="3" width="20" height="14" rx="2"/>
+                <line x1="8" y1="21" x2="16" y2="21"/>
+                <line x1="12" y1="17" x2="12" y2="21"/>
+              </svg>
+              <span>Windows (x64)</span>
+            </h3>
+            <p class="spec-desc">
+              Download the self-contained GUI or CLI zip archive from <a href="https://github.com/Crab-Port/CrabForge/releases">GitHub Releases</a> and extract it to a local folder. The release packages include the .NET 10 runtime and Avalonia dependencies, so no separate runtime installation is required.
+            </p>
+          </div>
+
+          <div class="spec-item">
+            <h3 class="spec-title">
+              <svg class="icon icon-glyph" width="16" height="16" viewBox="0 0 24 24" aria-hidden="true">
+                <polyline points="4 17 10 11 4 5"/>
+                <line x1="12" y1="19" x2="20" y2="19"/>
+              </svg>
+              <span>Linux and Windows (Goose port)</span>
+            </h3>
+            <p class="spec-desc">
+              The ongoing port to the <a href="https://github.com/aardappel/goose">Goose programming language</a> runs on both Linux and Windows. Development takes place on the <code>goose-port</code> branch of <a href="https://github.com/Crab-Port/CrabForge">Crab-Port/CrabForge</a>.
+            </p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="section reveal" id="external-tools">
+      <div class="container">
+        <div class="section-head">
+          <h2>Optional external tools (not bundled)</h2>
+          <p class="subtitle">
+            To comply with third-party licenses, no proprietary third-party binaries are included in this repository or its releases.
+          </p>
+        </div>
+
+        <div class="split-grid-even">
+          <div class="spec-item">
+            <h3 class="spec-title">
+              <svg class="icon icon-glyph" width="16" height="16" viewBox="0 0 24 24" aria-hidden="true">
+                <rect width="18" height="18" x="3" y="3" rx="2"/>
+                <path d="M7 3v18M17 3v18M3 7.5h4M3 12h18M3 16.5h4M17 7.5h4M17 16.5h4"/>
+              </svg>
+              <span>RAD Video Tools (<code>radvideo64.exe</code>)</span>
+            </h3>
+            <p class="spec-desc">
+              Required for in-app <code>.bk2</code> video playback and <code>.mp4</code> / <code>.mov</code> video conversion. Download officially from <a href="https://www.radgametools.com/bnkdown.htm">radgametools.com</a> and either install RAD Video Tools or place <code>radvideo64.exe</code> in the same folder as the CrabForge GUI executable.
+            </p>
+          </div>
+
+          <div class="spec-item">
+            <h3 class="spec-title">
+              <svg class="icon icon-glyph" width="16" height="16" viewBox="0 0 24 24" aria-hidden="true">
+                <polygon points="5 3 19 12 5 21 5 3"/>
+              </svg>
+              <span>FFmpeg (<code>ffmpeg.exe</code>)</span>
+            </h3>
+            <p class="spec-desc">
+              Required only for <code>.mp4</code> / <code>.mov</code> video encoding. Place <code>ffmpeg.exe</code> in your system <code>PATH</code> or in the same folder as the GUI executable. Raw <code>.bk2</code> export works without any external tools.
+            </p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="section reveal" id="updating">
+      <div class="container">
+        <div class="section-head">
+          <h2>Updating CrabForge</h2>
+          <p class="subtitle">
+            Update method depends on whether you installed a prebuilt release package or built from a local git clone.
+          </p>
+        </div>
+
+        <div class="split-grid-even">
+          <div class="spec-item">
+            <h3 class="spec-title">
+              <svg class="icon icon-glyph" width="16" height="16" viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/>
+                <path d="M3 3v5h5"/>
+                <path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16"/>
+                <path d="M16 16h5v5"/>
+              </svg>
+              <span>Auto-updater for prebuilt releases</span>
+            </h3>
+            <p class="spec-desc">
+              The desktop application checks <a href="https://github.com/Crab-Port/CrabForge/releases">GitHub Releases</a> over HTTPS for newer releases and can update itself. Update checks transmit no game files or personal user data.
+            </p>
+          </div>
+
+          <div class="spec-item">
+            <h3 class="spec-title">
+              <svg class="icon icon-glyph" width="16" height="16" viewBox="0 0 24 24" aria-hidden="true">
+                <line x1="6" y1="3" x2="6" y2="15"/>
+                <circle cx="18" cy="6" r="3"/>
+                <circle cx="6" cy="18" r="3"/>
+                <path d="M18 9a9 9 0 0 1-9 9"/>
+              </svg>
+              <span>Updating a git checkout</span>
+            </h3>
+            <p class="spec-desc">
+              If you run CrabForge from source, pull the latest commits with <code>git pull</code> and rebuild using the build commands below.
+            </p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="section reveal" id="build-from-source">
+      <div class="container">
+        <div class="section-head">
+          <h2>Build from source</h2>
+          <p class="subtitle">
+            Building the current C# solution requires the .NET 10 SDK. All unit tests run against synthetic data only.
+          </p>
+        </div>
+
+        <div class="split-grid-even">
+          <div>
+            <h3 style="margin-bottom: var(--space-3);">C# (.NET 10 SDK)</h3>
+            <div class="code-block">
+              <div class="code-head">
+                <span class="mono">Shell</span>
+                <button type="button" class="wb-tool-btn" data-copy-target="build-dotnet">
+                  <svg class="icon icon-sm" width="14" height="14" viewBox="0 0 24 24" aria-hidden="true">
+                    <rect width="14" height="14" x="8" y="8" rx="2" ry="2"/>
+                    <path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/>
+                  </svg>
+                  <span data-copy-label>Copy</span>
+                </button>
+              </div>
+              <div class="code-body">
+                <pre><code id="build-dotnet">git clone https://github.com/Crab-Port/CrabForge.git
+cd CrabForge
+dotnet build RageForge.slnx -c Release
+dotnet test -c Release</code></pre>
+              </div>
+            </div>
+          </div>
+
+          <div>
+            <h3 style="margin-bottom: var(--space-3);">Goose port (Linux and Windows)</h3>
+            <p>
+              The cross-platform port is developed on the <code>goose-port</code> branch using the <a href="https://github.com/aardappel/goose">Goose</a> compiler. Once checked out, update with <code>git pull</code> and rebuild using the <code>goose</code> toolchain.
+            </p>
+            <div class="code-block" style="margin-top: var(--space-4);">
+              <div class="code-head">
+                <span class="mono">Updating a checkout</span>
+                <button type="button" class="wb-tool-btn" data-copy-target="update-git">
+                  <svg class="icon icon-sm" width="14" height="14" viewBox="0 0 24 24" aria-hidden="true">
+                    <rect width="14" height="14" x="8" y="8" rx="2" ry="2"/>
+                    <path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/>
+                  </svg>
+                  <span data-copy-label>Copy</span>
+                </button>
+              </div>
+              <div class="code-body">
+                <pre><code id="update-git">git pull</code></pre>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="section reveal" id="privacy-security">
+      <div class="container">
+        <div class="section-head">
+          <h2>Local files, privacy, and security</h2>
+          <p class="subtitle">
+            CrabForge opens archives read-only and stores only local metadata, preferences, and crash diagnostics on disk.
+          </p>
+        </div>
+
+        <div class="measure">
+          <p>
+            Only the latest release receives security fixes. If you discover a security vulnerability in CrabForge itself (such as a crash or code execution when opening a crafted file), report it privately through GitHub's "Report a vulnerability" button on the <a href="https://github.com/Crab-Port/CrabForge/blob/main/SECURITY.md">CrabForge repository</a> with reproduction steps using synthetic files only. Do not include proprietary game files or encryption keys.
+          </p>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="container footer-inner">
+      <div class="footer-brand">
+        <span class="wordmark">
+          <svg class="wordmark-mark" width="20" height="20" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+            <rect x="0.75" y="0.75" width="22.5" height="22.5" rx="3.25" stroke="var(--border-strong)" stroke-width="1.5" fill="var(--bg-surface)"/>
+            <path d="M9.5 6.5L5.5 12L9.5 17.5" stroke="var(--glyph)" stroke-width="2" stroke-linecap="square" stroke-linejoin="miter"/>
+            <path d="M14.5 6.5L18.5 12L14.5 17.5" stroke="var(--glyph)" stroke-width="2" stroke-linecap="square" stroke-linejoin="miter"/>
+            <rect x="10.5" y="10.5" width="3" height="3" fill="var(--accent)"/>
+          </svg>
+          <span>CrabForge</span>
+        </span>
+        <p class="footer-meta">
+          Licensed under GNU LGPL-3.0-only. Independent open-source project, not affiliated with Rockstar Games, Take-Two Interactive, or Epic Games.
+        </p>
+      </div>
+
+      <ul class="footer-links">
+        <li><a href="index.html">Home</a></li>
+        <li><a href="features.html">Features</a></li>
+        <li><a href="cli.html">CLI</a></li>
+        <li><a href="credits.html">Credits</a></li>
+        <li><a href="https://github.com/Crab-Port/CrabForge">GitHub</a></li>
+        <li><a href="https://github.com/Crab-Port/CrabForge/releases">Releases</a></li>
+        <li><a href="https://github.com/Crab-Port/CrabForge/blob/main/LEGAL.md">Legal</a></li>
+        <li><a href="https://github.com/Crab-Port/CrabForge/blob/main/SECURITY.md">Security</a></li>
+      </ul>
+    </div>
+  </footer>
+
+  <script src="assets/js/site.js"></script>
+</body>
+</html>

@@ -1,0 +1,322 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>CLI Reference | CrabForge</title>
+  <meta name="description" content="Complete CLI command reference for CrabForge: indexing, searching, inspecting RPF9 archives and TTPF stores, disassembling shaders, and exporting assets.">
+  <link rel="icon" type="image/svg+xml" href="assets/favicon.svg">
+  <script>
+    (function () {
+      try {
+        var t = localStorage.getItem("crabforge-theme");
+        if (t === "dark" || t === "light") document.documentElement.setAttribute("data-theme", t);
+      } catch (e) {}
+    })();
+  </script>
+  <link rel="stylesheet" href="assets/css/tokens.css">
+  <link rel="stylesheet" href="assets/css/site.css">
+</head>
+<body>
+  <a class="skip-link" href="#main">Skip to main content</a>
+  <div id="live-region" class="sr-only" aria-live="polite" aria-atomic="true"></div>
+
+  <header class="site-header">
+    <div class="container header-inner">
+      <a class="wordmark" href="index.html" aria-label="CrabForge home">
+        <svg class="wordmark-mark" width="22" height="22" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+          <rect x="0.75" y="0.75" width="22.5" height="22.5" rx="3.25" stroke="var(--border-strong)" stroke-width="1.5" fill="var(--bg-surface)"/>
+          <path d="M9.5 6.5L5.5 12L9.5 17.5" stroke="var(--glyph)" stroke-width="2" stroke-linecap="square" stroke-linejoin="miter"/>
+          <path d="M14.5 6.5L18.5 12L14.5 17.5" stroke="var(--glyph)" stroke-width="2" stroke-linecap="square" stroke-linejoin="miter"/>
+          <rect x="10.5" y="10.5" width="3" height="3" fill="var(--accent)"/>
+        </svg>
+        <span>CrabForge</span>
+      </a>
+
+      <nav class="site-nav" aria-label="Primary">
+        <a class="nav-link" href="index.html">Home</a>
+        <a class="nav-link" href="features.html">Features</a>
+        <a class="nav-link" href="cli.html" aria-current="page">CLI</a>
+        <a class="nav-link" href="install.html">Install</a>
+        <a class="nav-link" href="credits.html">Credits</a>
+      </nav>
+
+      <div class="header-actions">
+        <button type="button" class="icon-btn" data-theme-toggle aria-label="Switch theme" aria-pressed="false">
+          <svg class="icon" data-icon-sun width="16" height="16" viewBox="0 0 24 24" aria-hidden="true">
+            <circle cx="12" cy="12" r="4"/>
+            <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/>
+          </svg>
+          <svg class="icon" data-icon-moon width="16" height="16" viewBox="0 0 24 24" aria-hidden="true" style="display:none">
+            <path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/>
+          </svg>
+        </button>
+
+        <a class="btn btn-primary btn-compact header-download" href="https://github.com/Crab-Port/CrabForge/releases">
+          <svg class="icon icon-sm" width="14" height="14" viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
+            <polyline points="7 10 12 15 17 10"/>
+            <line x1="12" y1="15" x2="12" y2="3"/>
+          </svg>
+          <span>Releases</span>
+        </a>
+
+        <button type="button" class="icon-btn menu-toggle" data-menu-toggle aria-label="Toggle navigation menu" aria-expanded="false" aria-controls="mobile-nav">
+          <svg class="icon" data-icon-menu width="16" height="16" viewBox="0 0 24 24" aria-hidden="true">
+            <line x1="4" y1="6" x2="20" y2="6"/>
+            <line x1="4" y1="12" x2="20" y2="12"/>
+            <line x1="4" y1="18" x2="20" y2="18"/>
+          </svg>
+          <svg class="icon" data-icon-close width="16" height="16" viewBox="0 0 24 24" aria-hidden="true" style="display:none">
+            <line x1="18" y1="6" x2="6" y2="18"/>
+            <line x1="6" y1="6" x2="18" y2="18"/>
+          </svg>
+        </button>
+      </div>
+    </div>
+
+    <nav id="mobile-nav" class="mobile-nav" data-mobile-nav aria-label="Mobile navigation">
+      <ul class="mobile-nav-list">
+        <li><a href="index.html">Home</a></li>
+        <li><a href="features.html">Features</a></li>
+        <li><a href="cli.html" aria-current="page">CLI</a></li>
+        <li><a href="install.html">Install</a></li>
+        <li><a href="credits.html">Credits</a></li>
+        <li><a href="https://github.com/Crab-Port/CrabForge/releases">GitHub Releases</a></li>
+      </ul>
+    </nav>
+  </header>
+
+  <main id="main">
+    <section class="page-hero">
+      <div class="container">
+        <div class="page-hero-inner">
+          <h1>CLI reference</h1>
+          <p class="subtitle">
+            Every command and argument documented in README.md. Input archives are always opened read-only; index metadata is cached locally.
+          </p>
+        </div>
+      </div>
+    </section>
+
+    <section class="section">
+      <div class="container">
+        <div class="cli-controls">
+          <div class="search-field">
+            <svg class="icon" width="16" height="16" viewBox="0 0 24 24" aria-hidden="true">
+              <circle cx="11" cy="11" r="8"/>
+              <line x1="21" y1="21" x2="16.65" y2="16.65"/>
+            </svg>
+            <label for="cli-search" class="sr-only">Filter CLI commands</label>
+            <input id="cli-search" class="search-input" type="search" data-cli-search placeholder="Filter commands or arguments">
+          </div>
+
+          <div class="filter-tabs" role="group" aria-label="Filter commands by group">
+            <button type="button" class="filter-tab" data-cli-cat="all" aria-pressed="true">All</button>
+            <button type="button" class="filter-tab" data-cli-cat="index" aria-pressed="false">Index and query</button>
+            <button type="button" class="filter-tab" data-cli-cat="export" aria-pressed="false">Export</button>
+            <button type="button" class="filter-tab" data-cli-cat="stores" aria-pressed="false">Archives and TTPF</button>
+            <button type="button" class="filter-tab" data-cli-cat="shaders" aria-pressed="false">Shaders and materials</button>
+          </div>
+        </div>
+
+        <div class="table-wrap">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th scope="col">Command</th>
+                <th scope="col">Description</th>
+                <th scope="col"><span class="sr-only">Copy command</span></th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr data-cli-row="index">
+                <td class="mono">rageforge index &lt;gameRoot&gt;</td>
+                <td>Index every archive (cached)</td>
+                <td><button type="button" class="wb-tool-btn" data-copy-text="rageforge index <gameRoot>"><span data-copy-label>Copy</span></button></td>
+              </tr>
+              <tr data-cli-row="index">
+                <td class="mono">rageforge categories &lt;gameRoot&gt;</td>
+                <td>Categories with item counts</td>
+                <td><button type="button" class="wb-tool-btn" data-copy-text="rageforge categories <gameRoot>"><span data-copy-label>Copy</span></button></td>
+              </tr>
+              <tr data-cli-row="index">
+                <td class="mono">rageforge archives &lt;gameRoot&gt;</td>
+                <td>Archives with item counts</td>
+                <td><button type="button" class="wb-tool-btn" data-copy-text="rageforge archives <gameRoot>"><span data-copy-label>Copy</span></button></td>
+              </tr>
+              <tr data-cli-row="index">
+                <td class="mono">rageforge list &lt;gameRoot&gt; [category] [n]</td>
+                <td>List indexed files of a category</td>
+                <td><button type="button" class="wb-tool-btn" data-copy-text="rageforge list <gameRoot> [category] [n]"><span data-copy-label>Copy</span></button></td>
+              </tr>
+              <tr data-cli-row="index">
+                <td class="mono">rageforge search &lt;gameRoot&gt; &lt;text&gt; [n]</td>
+                <td>Search every archive by name</td>
+                <td><button type="button" class="wb-tool-btn" data-copy-text="rageforge search <gameRoot> <text> [n]"><span data-copy-label>Copy</span></button></td>
+              </tr>
+              <tr data-cli-row="index">
+                <td class="mono">rageforge show &lt;gameRoot&gt; &lt;name&gt;</td>
+                <td>Describe a model, textures, audio, video, place or text</td>
+                <td><button type="button" class="wb-tool-btn" data-copy-text="rageforge show <gameRoot> <name>"><span data-copy-label>Copy</span></button></td>
+              </tr>
+              <tr data-cli-row="index">
+                <td class="mono">rageforge peds &lt;gameRoot&gt; [filter]</td>
+                <td>Characters and animals with their pieces</td>
+                <td><button type="button" class="wb-tool-btn" data-copy-text="rageforge peds <gameRoot> [filter]"><span data-copy-label>Copy</span></button></td>
+              </tr>
+              <tr data-cli-row="export">
+                <td class="mono">rageforge export &lt;gameRoot&gt; &lt;name&gt; &lt;out&gt;</td>
+                <td>Export <code>.glb</code>, <code>.png</code>, <code>.wav</code>, <code>.bk2</code>, text, or raw</td>
+                <td><button type="button" class="wb-tool-btn" data-copy-text="rageforge export <gameRoot> <name> <out>"><span data-copy-label>Copy</span></button></td>
+              </tr>
+              <tr data-cli-row="export">
+                <td class="mono">rageforge export-all &lt;gameRoot&gt; &lt;category&gt; &lt;out&gt;</td>
+                <td>Export every file of a category</td>
+                <td><button type="button" class="wb-tool-btn" data-copy-text="rageforge export-all <gameRoot> <category> <out>"><span data-copy-label>Copy</span></button></td>
+              </tr>
+              <tr data-cli-row="export">
+                <td class="mono">rageforge export-area &lt;gameRoot&gt; &lt;block&gt; &lt;radius&gt; &lt;out&gt;</td>
+                <td>Export a map area as one <code>.glb</code></td>
+                <td><button type="button" class="wb-tool-btn" data-copy-text="rageforge export-area <gameRoot> <block> <radius> <out>"><span data-copy-label>Copy</span></button></td>
+              </tr>
+              <tr data-cli-row="stores">
+                <td class="mono">rageforge info &lt;archive.rpf&gt;</td>
+                <td>Show an RPF9 header</td>
+                <td><button type="button" class="wb-tool-btn" data-copy-text="rageforge info <archive.rpf>"><span data-copy-label>Copy</span></button></td>
+              </tr>
+              <tr data-cli-row="stores">
+                <td class="mono">rageforge ttpf list &lt;store.ttpf&gt;</td>
+                <td>List textures in a store</td>
+                <td><button type="button" class="wb-tool-btn" data-copy-text="rageforge ttpf list <store.ttpf>"><span data-copy-label>Copy</span></button></td>
+              </tr>
+              <tr data-cli-row="stores">
+                <td class="mono">rageforge ttpf dump &lt;store.ttpf&gt; &lt;out&gt; [format]</td>
+                <td>Decode every texture to PNG</td>
+                <td><button type="button" class="wb-tool-btn" data-copy-text="rageforge ttpf dump <store.ttpf> <out> [format]"><span data-copy-label>Copy</span></button></td>
+              </tr>
+              <tr data-cli-row="stores">
+                <td class="mono">rageforge ttpf dump-all &lt;gameRoot&gt; &lt;out&gt;</td>
+                <td>Decode every store of the game</td>
+                <td><button type="button" class="wb-tool-btn" data-copy-text="rageforge ttpf dump-all <gameRoot> <out>"><span data-copy-label>Copy</span></button></td>
+              </tr>
+              <tr data-cli-row="shaders">
+                <td class="mono">rageforge shaders &lt;shaders.rpf&gt; [n] [--hlsl]</td>
+                <td>Shader cache summary or one shader's disassembly</td>
+                <td><button type="button" class="wb-tool-btn" data-copy-text="rageforge shaders <shaders.rpf> [n] [--hlsl]"><span data-copy-label>Copy</span></button></td>
+              </tr>
+              <tr data-cli-row="shaders">
+                <td class="mono">rageforge materials &lt;gameRoot&gt; &lt;model&gt;</td>
+                <td>Shader parameters and textures of a model</td>
+                <td><button type="button" class="wb-tool-btn" data-copy-text="rageforge materials <gameRoot> <model>"><span data-copy-label>Copy</span></button></td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+
+        <div class="cli-empty" data-cli-empty hidden>
+          <p>No CLI commands matched the current filter.</p>
+          <button type="button" class="btn btn-compact" data-cli-reset>Reset filter</button>
+        </div>
+      </div>
+    </section>
+
+    <section class="section reveal">
+      <div class="container">
+        <div class="section-head">
+          <h2>Full usage summary</h2>
+          <p class="subtitle">
+            Verbatim CLI block from README.md. Required arguments are shown in angle brackets and optional arguments in square brackets.
+          </p>
+        </div>
+
+        <div class="code-block">
+          <div class="code-head">
+            <span class="mono">README.md CLI</span>
+            <button type="button" class="wb-tool-btn" data-copy-target="cli-full-block">
+              <svg class="icon icon-sm" width="14" height="14" viewBox="0 0 24 24" aria-hidden="true">
+                <rect width="14" height="14" x="8" y="8" rx="2" ry="2"/>
+                <path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/>
+              </svg>
+              <span data-copy-label>Copy</span>
+            </button>
+          </div>
+          <div class="code-body">
+            <pre><code id="cli-full-block">rageforge index &lt;gameRoot&gt;                        Index every archive (cached)
+rageforge categories &lt;gameRoot&gt;                   Categories with item counts
+rageforge archives &lt;gameRoot&gt;                     Archives with item counts
+rageforge list &lt;gameRoot&gt; [category] [n]          List indexed files of a category
+rageforge search &lt;gameRoot&gt; &lt;text&gt; [n]            Search every archive by name
+rageforge show &lt;gameRoot&gt; &lt;name&gt;                  Describe a model, textures, audio, video, place or text
+rageforge peds &lt;gameRoot&gt; [filter]                Characters and animals with their pieces
+rageforge export &lt;gameRoot&gt; &lt;name&gt; &lt;out&gt;          Export .glb, .png, .wav, .bk2, text, or raw
+rageforge export-all &lt;gameRoot&gt; &lt;category&gt; &lt;out&gt;  Export every file of a category
+rageforge export-area &lt;gameRoot&gt; &lt;block&gt; &lt;radius&gt; &lt;out&gt;  Export a map area as one .glb
+rageforge info &lt;archive.rpf&gt;                      Show an RPF9 header
+rageforge ttpf list &lt;store.ttpf&gt;                  List textures in a store
+rageforge ttpf dump &lt;store.ttpf&gt; &lt;out&gt; [format]   Decode every texture to PNG
+rageforge ttpf dump-all &lt;gameRoot&gt; &lt;out&gt;          Decode every store of the game
+rageforge shaders &lt;shaders.rpf&gt; [n] [--hlsl]      Shader cache summary or one shader's disassembly
+rageforge materials &lt;gameRoot&gt; &lt;model&gt;            Shader parameters and textures of a model</code></pre>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="section reveal">
+      <div class="container">
+        <div class="section-head">
+          <h2>Local cache and read-only behavior</h2>
+          <p class="subtitle">
+            Archives are never modified. The index cache and local preferences are stored under the user's local application data folder.
+          </p>
+        </div>
+
+        <div class="measure">
+          <p>
+            On Windows, local user data is written under <code>%LOCALAPPDATA%\RageForge\</code>:
+          </p>
+          <ul class="feature-points" style="margin-top: var(--space-3);">
+            <li><code>index\</code>: cached archive scan metadata.</li>
+            <li><code>favorites.json</code> and <code>notes.json</code>: user-created favorites and archive/folder notes.</li>
+            <li><code>lastfolder.txt</code>, <code>theme.txt</code>, <code>volume.txt</code>: UI preferences.</li>
+            <li><code>crash.log</code>: local error log.</li>
+          </ul>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="container footer-inner">
+      <div class="footer-brand">
+        <span class="wordmark">
+          <svg class="wordmark-mark" width="20" height="20" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+            <rect x="0.75" y="0.75" width="22.5" height="22.5" rx="3.25" stroke="var(--border-strong)" stroke-width="1.5" fill="var(--bg-surface)"/>
+            <path d="M9.5 6.5L5.5 12L9.5 17.5" stroke="var(--glyph)" stroke-width="2" stroke-linecap="square" stroke-linejoin="miter"/>
+            <path d="M14.5 6.5L18.5 12L14.5 17.5" stroke="var(--glyph)" stroke-width="2" stroke-linecap="square" stroke-linejoin="miter"/>
+            <rect x="10.5" y="10.5" width="3" height="3" fill="var(--accent)"/>
+          </svg>
+          <span>CrabForge</span>
+        </span>
+        <p class="footer-meta">
+          Licensed under GNU LGPL-3.0-only. Independent open-source project, not affiliated with Rockstar Games, Take-Two Interactive, or Epic Games.
+        </p>
+      </div>
+
+      <ul class="footer-links">
+        <li><a href="index.html">Home</a></li>
+        <li><a href="features.html">Features</a></li>
+        <li><a href="install.html">Install</a></li>
+        <li><a href="credits.html">Credits</a></li>
+        <li><a href="https://github.com/Crab-Port/CrabForge">GitHub</a></li>
+        <li><a href="https://github.com/Crab-Port/CrabForge/releases">Releases</a></li>
+        <li><a href="https://github.com/Crab-Port/CrabForge/blob/main/LEGAL.md">Legal</a></li>
+        <li><a href="https://github.com/Crab-Port/CrabForge/blob/main/SECURITY.md">Security</a></li>
+      </ul>
+    </div>
+  </footer>
+
+  <script src="assets/js/site.js"></script>
+</body>
+</html>
