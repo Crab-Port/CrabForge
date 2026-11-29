@@ -45,7 +45,10 @@ fn read_path(name: const u8[:]) -> u8[>..] {
     app_dir(old_dir, "RageForge");
     var old: u8[>..] = [];
     fsutil::join(old, old_dir, name);
-    if file_exists(old) || is_dir(old) { return old; }
+    if file_exists(old) || is_dir(old) {
+        out.clear();
+        out.append(old);
+    }
     return out;
 }
 
