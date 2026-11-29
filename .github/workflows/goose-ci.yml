@@ -19,6 +19,15 @@ jobs:
       - name: Tests
         shell: bash
         run: goose build crabforge_tests.goose -o crabforge_tests && ./crabforge_tests
+      - name: GUI tests (AOT, headless)
+        shell: bash
+        env:
+          GOOSE_GFX_HEADLESS: 1
+        run: |
+          goose build crabforge_gui_tests.goose -o crabforge_gui_tests
+          # The tests write settings: keep them out of the runner's profile.
+          mkdir -p "$RUNNER_TEMP/cfdata"
+          XDG_DATA_HOME="$RUNNER_TEMP/cfdata" LOCALAPPDATA="$RUNNER_TEMP/cfdata" ./crabforge_gui_tests
       - name: Build CLI and GUI
         shell: bash
         run: |

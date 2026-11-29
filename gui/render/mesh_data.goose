@@ -97,10 +97,6 @@ struct MeshMsg {
 // (TexKey); ok is false when the catalog has no copy.
 struct TexMsg { key: u64, width: u32, size: u32, w: u32, h: u32, ok: bool, rgba: u8[] }
 
-fn snorm(v: f32) -> u32 { ((clamp(round(v * 127.0), -127.0, 127.0) as i64) & 0xff) as! u32 }
-
-fn pack_normal(n: float3, alpha: u8) -> u32 { snorm(n.x) | snorm(n.y) << 8 | snorm(n.z) << 16 | (alpha as u32 * 127 / 255) << 24 }
-
 let WHITE: u32 = 0xffffffff;
 
 fn put_vertex(out: u32[>..]&, p: float3, normal: u32, uv: float2, uv1: float2, tint: u32) {
@@ -175,7 +171,7 @@ fn add_mesh_set(d: MeshData&, s: const model::MeshSet&) {
         for i in vc {
             let r: u32 = if has_tint { tints[4 * i] } else { 0 };
             let tint = if has_tint { r | (tints[4 * i + 1] as u32) << 8 | (tints[4 * i + 2] as u32) << 16 | (tints[4 * i + 3] as u32) << 24 } else { WHITE };
-            put_vertex(d.vertices, pos[i], pack_normal(normals[i], if has_alpha { alpha[i] } else { 255 }),
+            put_vertex(d.vertices, pos[i], world::pack_normal(normals[i], if has_alpha { alpha[i] } else { 255 }),
                        if has_uv { uv[i] } else { float2_0 }, if terrain { uv1[i] } else { float2_0 }, tint);
         }
         var p = Part { first_vertex: first, vertex_count: vc, first_index: d.indices.len,

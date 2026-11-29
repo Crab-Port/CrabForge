@@ -1,0 +1,16 @@
+// The GUI tests that reach worker threads or the gfx packages, so they run
+// only AOT: goose build crabforge_gui_tests.goose -o /tmp/cfgt && /tmp/cfgt
+// (crabforge_tests.goose stays runnable in-process with `goose`.)
+
+import os;
+import tests.check;
+import gui.settings;
+import tests.gui_audio_test;
+
+fn main() {
+    // Settings files these tests write go to scratch, never to the user's profile.
+    settings::base_override.append(check::tmp("crabforge_gui_tests_data"));
+    make_dir(settings::base_override);
+    test_gui_audio();
+    check::finish();
+}

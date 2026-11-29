@@ -72,7 +72,7 @@ fn take_input(ctx: ui::Context, v: View&, r: ui::Rect, scale: f32, dt: f32) {
 // input, its frame, and its image. Returns where it is, for overlays.
 fn view_widget(ctx: ui::Context, id: i64) -> ui::Rect {
     let start = gfx::time();
-    backlog = poll();
+    poll();
     let state, r = ui::widget(ctx);
     if state == ui::WIDGET_INVALID || r.w < 1.0 || r.h < 1.0 { return r; }
     let v .= views[id];
@@ -80,8 +80,9 @@ fn view_widget(ctx: ui::Context, id: i64) -> ui::Rect {
     v.last_frame = start;
     let scale = ui::scale(ctx);
     take_input(ctx, v, r, scale, dt);
-    let w = max(1, (r.w * scale) as i64);
-    let h = max(1, (r.h * scale) as i64);
+    // Truncated, as the original's (int)(Bounds.Width * scale).
+    let w = max(1, (r.w * scale) as! i64);
+    let h = max(1, (r.h * scale) as! i64);
     render_view(id, w, h);
     ui::draw_image(ctx, r, ui::texture_image(v.resolve), ui::rgb(255, 255, 255));
     update_stats(v, gfx::time(), (gfx::time() - start) * 1000.0);

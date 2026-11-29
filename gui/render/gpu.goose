@@ -151,8 +151,7 @@ struct View {
 }
 
 var pool = Pool {};
-// Whether the last poll left meshes waiting: pages take their workers'
-// done messages only once it did not.
+// Whether this frame's poll left meshes waiting.
 var backlog = false;
 var pipes = Pipelines {};
 var views: View[8];
@@ -392,16 +391,27 @@ fn upload(m: const MeshMsg&) {
 fn to_y_up_box_lo(lo: float3, hi: float3) -> float3 { float3 { lo.x, lo.z, -hi.y } }
 fn to_y_up_box_hi(lo: float3, hi: float3) -> float3 { float3 { hi.x, hi.z, -lo.y } }
 
+var polled_frame: i64 = -1;
+
 // Uploads what the workers finished, for about UPLOAD_BUDGET seconds a
-// frame; true when more may be waiting.
+// frame (once a frame, however many views call it); true when meshes may
+// still be waiting. A page takes its workers' done messages only after a
+// poll that returned false: each mesh was queued before its done message,
+// so by then it is uploaded.
 fn poll() -> bool {
+    if polled_frame == gfx::frame_count() { return backlog; }
+    polled_frame = gfx::frame_count();
     let start = gfx::time();
     poll_detail(start + UPLOAD_BUDGET * 0.5);
+    backlog = false;
     loop {
         let m, got = qpoll<MeshMsg>();
         if !got { return false; }
         upload(m);
-        if gfx::time() - start > UPLOAD_BUDGET { return true; }
+        if gfx::time() - start > UPLOAD_BUDGET {
+            backlog = true;
+            return true;
+        }
     }
 }
 
@@ -420,8 +430,7 @@ fn request_detail(slot: i64, size: u32) {
     if t.pending != 0 || size == t.size { return; }
     t.pending = size;
     pool.detail_in_flight += 1;
-    let none: i64[0] = [];
-    var j = base_job(JOB_TEXTURE, none);
+    var j = plain_job(JOB_TEXTURE);
     j.key = t.key as! i64;
     j.tier = size;
     j.width = t.width;

@@ -51,14 +51,24 @@ fn open_folder(path: const u8[:]) {
     if index_dir.len == 0 { index::default_index_dir(index_dir); }
     index::load_cached(ix, root, index_dir);
     generation++;
-    if ix.entries.len == 0 {
-        start_indexing();
-    } else {
+    if ix.entries.len > 0 {
         var s: u8[>..] = [];
         index::format_n0(s, ix.entries.len);
         s.append(" entries loaded from the index");
         set_status(s);
+    } else {
+        set_status("No index for this folder yet. Use Index > Build index (one-time scan, cached per archive).");
     }
+}
+
+// Index > Cancel Indexing: the worker finishes the archive it is on (its
+// cache is saved) and stops; the next Build / Update Index resumes there.
+struct CancelIndex { generation: i64 }
+
+fn cancel_indexing() {
+    if !busy { return; }
+    qput(CancelIndex { generation: generation });
+    set_status("Cancelling after the current archive...");
 }
 
 fn start_indexing() {

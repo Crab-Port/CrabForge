@@ -3,6 +3,7 @@ import os;
 import tests.check;
 import gui.settings;
 import tests.zlib_test;
+import tests.fsutil_test;
 import tests.rpf9_test;
 import tests.carve_test;
 import tests.awc_test;
@@ -13,6 +14,8 @@ import tests.model_test;
 import tests.update_test;
 import tests.peds_test;
 import tests.gui_render_test;
+import tests.gui_viewer_test;
+import tests.gui_stores_test;
 
 fn main() {
     // Settings files the GUI tests write go to scratch, never to the user's profile.
@@ -20,6 +23,7 @@ fn main() {
     make_dir(settings::base_override);
     test_zlib();
     test_zlib_cases();
+    test_fsutil();
     test_rpf9();
     test_carve();
     test_awc();
@@ -30,5 +34,7 @@ fn main() {
     test_update();
     test_peds();
     test_gui_render();
+    test_gui_viewer();
+    test_gui_stores();
     check::finish();
 }

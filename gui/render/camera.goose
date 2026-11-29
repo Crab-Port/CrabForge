@@ -233,7 +233,7 @@ fn detail_for(eye: float3, center: float3, radius: f32) -> u32 {
     if d > DETAIL_RANGE { return 0; }
     let texels = min(DETAIL_SCALE / d, DETAIL_MAX);
     if texels < 1.0 { return 0; }
-    return (1 as u32) << (log2(texels) as u32);
+    return (1 as u32) << (log2(texels) as! u32);   // truncates, as the C# (int)Math.Log2 does
 }
 
 // What the world page hears of the camera while streaming: where the eye is

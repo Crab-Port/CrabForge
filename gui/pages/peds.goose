@@ -12,8 +12,10 @@ import gui.theme;
 import gui.icons;
 import gui.game;
 import gui.dialog;
+import core.carve.kind;
 import core.index.game_index;
 import core.peds.ped_library;
+import core.peds.face_presets;
 import gui.render.gpu;
 import gui.render.view;
 import gui.render.jobs;
@@ -22,13 +24,19 @@ namespace pedsview;
 
 let V = render::VIEW_PEDS;
 let FILTERS = ["All", "People", "Animals"];
+let KIND_LABELS = ["Cutscene", "Story", "Unique", "Special", "Player", "World ped", "Animal"];
 let SIDE_W: f32 = 300.0;
 let ROW_H: f32 = 26.0;
 let SEARCH_DEBOUNCE: f64 = 0.18;
 let HELP = "Left drag: rotate · Right drag: pan · Wheel: zoom · Double-click: reset";
 
 var lib = peds::PedLibrary {};
-var lib_generation = -1;
+var lib_generation = -1;               // game::generation the list was built from
+var faces = peds::FacePresets {};
+var faces_generation = -1;             // game::generation the face presets were read for
+var faces_requested = -1;
+var pending: i64 = -1;                 // a character waiting for the face presets
+var shown_source: u8[>..] = [];        // the head lending the shown character its face
 var search: u8[..256] = "";
 var filter = 0;
 var items: i64[>..] = [];              // character indices shown
@@ -64,12 +72,15 @@ fn set_info(text: const u8[:]) {
 
 fn name_of(i: i64) -> const u8[:] { peds::character_name(lib, lib.characters[i]) }
 
-// PedsViewModel.RefreshAsync.
+// PedsViewModel.RefreshAsync. The list comes from the index, which only
+// this thread has (PedLibrary.Build).
 fn refresh() {
     if lib_generation != game::generation {
         peds::build_peds(lib, game::ix);
         lib_generation = game::generation;
         selected = -1;
+        shown = -1;
+        pending = -1;
     }
     let q = trim(search);
     items.clear();
@@ -89,26 +100,88 @@ fn refresh() {
     listed_search.clear();
     listed_search.append(search);
     listed_filter = filter;
+    listed_generation = game::generation;
+    listed_library = lib_generation;
 }
 
+var listed_generation = -1;
+var listed_library = -1;
+
 fn refresh_if_needed() {
-    let stale = lib_generation != game::generation || listed_filter != filter;
+    let stale = listed_generation != game::generation || listed_library != lib_generation || listed_filter != filter;
     if !stale && listed_search == search { return; }
     if !stale && gfx::time() - search_changed_at < SEARCH_DEBOUNCE { return; }
     refresh();
 }
 
-fn job(kind: i64, character: i64) -> render::Job {
-    let none: i64[0] = [];
-    var j = render::base_job(kind, none);
+// FacePresets.Load: a worker reads the face preset resources, in the order
+// load_face_presets takes them (archive by archive, as they first appear);
+// the links come back to be matched with the index's heads here.
+fn request_faces() {
+    if faces_requested == game::generation { return; }
+    faces_requested = game::generation;
+    let ix .= game::ix;
+    var archives: i64[>..] = [];
+    for e in ix.entries {
+        if is_face_resource(e) && !contains(archives, e.archive) { archives.push(e.archive); }
+    }
+    var rows: i64[>..] = [];
+    for a in archives {
+        for e, i in ix.entries { if e.archive == a && is_face_resource(e) { rows.push(i); } }
+    }
+    var j = render::resource_job(render::JOB_FACES, rows);
+    j.generation = generation;
+    render::send_job(j);
+}
+
+fn is_face_resource(e: index::Entry) -> bool {
+    e.tag.len == 0 && e.sub == peds::FACE_RESOURCE_SUB && e.kind == carve::Kind.Resource
+}
+
+fn take_faces() {
+    loop {
+        let m, got = qpoll<render::FacesMsg>();
+        if !got { return; }
+        if m.index_generation != game::generation { continue; }
+        faces.by_drawable.clear();
+        for l in m.links { if !faces.by_drawable.contains(l.drawable) { faces.by_drawable.insert(l.drawable, l.textures); } }
+        peds::link_donors(faces, game::ix);
+        faces_generation = m.index_generation;
+        if pending >= 0 {
+            let i = pending;
+            pending = -1;
+            assemble(i);
+        }
+    }
+}
+
+// The job for character i: its pieces, and the face its head wears.
+fn job(kind: i64, i: i64) -> render::Job {
+    let c = lib.characters[i];
+    var j = render::ped_job(kind, lib, c);
     j.generation = generation;
     j.key = render::SINGLE_KEY;
-    j.character = character;
+    shown_source.clear();
+    let head, has_head = peds::head_of(lib, c);
+    if has_head && head.entry >= 0 && head.entry < game::ix.entries.len && faces_generation == game::generation {
+        let head_name = index::name(game::ix, game::ix.entries[head.entry]);
+        let face, found = peds::face_for(faces, head_name, shown_source);
+        if found {
+            j.head.append(head_name[..min(head_name.len, j.head.cap)]);
+            j.face = face;
+            j.has_face = true;
+        }
+    }
     return j;
 }
 
-// PedsViewModel.ShowAsync: the worker assembles it; the view shows it when
-// it arrives.
+fn assemble(i: i64) {
+    let j = job(render::JOB_PED, i);
+    render::send_job(j);
+}
+
+// PedsViewModel.ShowAsync: a character with a head waits for the face
+// presets; the worker assembles it; the view shows it when it arrives.
 fn show(i: i64) {
     generation = render::begin_generation(V);
     shown = i;
@@ -116,8 +189,14 @@ fn show(i: i64) {
     let name = name_of(i);
     set_info(str("Assembling ", name, "..."));
     game::set_status(str("Peds: assembling ", name, " (", lib.characters[i].piece_count, " pieces)..."));
-    let j = job(render::JOB_PED, i);
-    render::send_job(j);
+    let head, has_head = peds::head_of(lib, lib.characters[i]);
+    if has_head && faces_generation != game::generation {
+        pending = i;
+        request_faces();
+        return;
+    }
+    pending = -1;
+    assemble(i);
 }
 
 fn piece_names(c: peds::PedCharacter) -> u8[>..] {
@@ -146,9 +225,9 @@ fn assembled(d: render::PedDone) {
     index::format_n0(s, d.vertices);
     s.append(" vertices");
     let head, has_head = peds::head_of(lib, c);
-    if d.face_source.len > 0 {
+    if shown_source.len > 0 {
         let head_name = if has_head && head.entry >= 0 { index::name(game::ix, game::ix.entries[head.entry]) } else { "" };
-        if d.face_source != head_name { format(s, "    face borrowed from ", d.face_source); }
+        if shown_source != head_name { format(s, "    face borrowed from ", shown_source); }
     }
     set_info(s);
     game::set_status(str("Peds: ", name, ": ", piece_names(c)));
@@ -162,7 +241,8 @@ fn exported(d: render::PedDone) {
 }
 
 fn poll_results() {
-    if render::backlog { return; }
+    take_faces();
+    if render::poll() { return; }
     loop {
         let d, got = qpoll<render::PedDone>();
         if !got { break; }
@@ -186,7 +266,7 @@ fn poll_dialog() {
     let r = dialog::poll(path);
     if r == 0 { return; }
     exporting = false;
-    if r < 0 || shown < 0 { return; }
+    if r < 0 || shown < 0 || shown >= lib.characters.len { return; }
     export_path.clear();
     export_path.append(path);
     var j = job(render::JOB_EXPORT, shown);
@@ -204,19 +284,21 @@ fn side(ctx: ui::Context, h: f32) {
     let can_export = has_meshes && !exporting;
     if !can_export { ui::widget_disable_begin(ctx); }
     if ui::button_label(ctx, "Export .glb") {
-        exporting = dialog::save_file("", suggested_name(), "glb");
+        exporting = dialog::save_file(suggested_name(), "glTF binary", "glb");
     }
     if !can_export { ui::widget_disable_end(ctx); }
 
     let list_h = max(40.0, h - 3.0 * ROW_H - 20.0 - 4.0 * 4.0 - 12.0);
     ui::layout_row_dynamic(ctx, list_h, 1);
-    let lv, open = ui::list_view_begin(ctx, "ped_list", 0, 22, items.len);
+    let lv, open = ui::list_view_begin(ctx, "ped_list", 0, render::list_row_height(), items.len);
     if open {
+        let kind_w = render::kind_width(KIND_LABELS);
+        let avail = ui::window_get_content_region(ctx).w;
         for k in lv.begin..lv.end {
             let i = items[k];
             let c = lib.characters[i];
             let animal = c.kind == peds::PedKind.Animal;
-            let picked, twice = render::list_row(ctx, SIDE_W - 12.0, if animal { icons::DOG } else { icons::USERS },
+            let picked, twice = render::list_row(ctx, avail, kind_w, if animal { icons::DOG } else { icons::USERS },
                                                  peds::character_name(lib, c), peds::kind_label(c.kind), i == selected);
             if picked && i != selected {
                 selected = i;

@@ -15,7 +15,10 @@ import gui.theme;
 import gui.icons;
 import gui.game;
 import core.index.game_index;
+import core.index.model_lookup;
 import core.world.map_grid;
+import core.world.map_placement;
+import core.world.scene;
 import gui.render.camera;
 import gui.render.gpu;
 import gui.render.view;
@@ -88,25 +91,39 @@ fn less_ci(a: const u8[:], b: const u8[:]) -> bool {
     return a.len < b.len;
 }
 
-// WorldViewModel.RefreshAsync: interiors first, then map blocks, by name.
-fn refresh() {
+var place_rows: i64[>..] = [];        // every place, in list order
+var place_rows_generation = -1;
+
+// Every interior and map block, interiors first, then by name: sorted once
+// per index, so a search only filters.
+fn sorted_places() {
+    if place_rows_generation == game::generation { return; }
     let ix .= game::ix;
-    let q = trim(search);
-    var all: i64[>..] = [];
-    for e, i in ix.entries {
-        if !is_place(e) { continue; }
-        if filter == 1 && e.tag != "it" { continue; }
-        if filter == 2 && e.tag != "mp" { continue; }
-        if q.len > 0 && !contains_ci(index::name(ix, e), q) { continue; }
-        all.push(i);
-    }
-    stable_sort(all) { a, b =>
+    place_rows.clear();
+    for e, i in ix.entries { if is_place(e) { place_rows.push(i); } }
+    stable_sort(place_rows) { a, b =>
         let ea = ix.entries[a];
         let eb = ix.entries[b];
         let ia = ea.tag == "it";
         let ib = eb.tag == "it";
         if ia != ib { ia } else { less_ci(index::name(ix, ea), index::name(ix, eb)) }
     };
+    place_rows_generation = game::generation;
+}
+
+// WorldViewModel.RefreshAsync.
+fn refresh() {
+    sorted_places();
+    let ix .= game::ix;
+    let q = trim(search);
+    var all: i64[>..] = [];
+    for i in place_rows {
+        let e = ix.entries[i];
+        if filter == 1 && e.tag != "it" { continue; }
+        if filter == 2 && e.tag != "mp" { continue; }
+        if q.len > 0 && !contains_ci(index::name(ix, e), q) { continue; }
+        all.push(i);
+    }
     places.clear();
     places.append(all[..min(all.len, MAX_LISTED)]);
     list_info.clear();
@@ -162,7 +179,7 @@ var failed_cells = 0;
 var camera = float2 { 0.0, 0.0 };
 var height: f32 = 0.0;
 var loaded = dictionary<i64, i64> {};       // chunk key -> geometry bytes
-var loading = dictionary<i64, bool> {};     // chunk key -> cancelled
+var loading = dictionary<i64, bool> {};     // chunk key, parsing or building -> cancelled
 var retiring = dictionary<i64, f64> {};     // chunk key -> since
 var pumped_at: f64 = 0.0;
 
@@ -292,11 +309,14 @@ fn total_bytes() -> i64 {
     return total;
 }
 
+// A chunk loads in two steps: a worker reads its cell's map blocks, then the
+// entities this tier draws, classified here against the model lookup, go
+// back to a worker with their resolved sources to be built.
 fn load_chunk(key: i64) {
     let c = chunk_of(key);
     let level = render::level_of(c.tier);
     let rows = rows_of(level, c.cell);
-    var j = render::base_job(render::JOB_CHUNK, rows);
+    var j = render::resource_job(render::JOB_PARSE, rows);
     j.generation = generation;
     j.key = key;
     j.tier = c.tier;
@@ -384,6 +404,7 @@ fn start_streaming(center: float3, label: const u8[:], camera_radius: f32) {
     stop_streaming();
     loading_place = false;
     build_grids();
+    ensure_lookup();
     failed_cells = 0;
     streaming = true;
     camera = float2 { center.x, center.y };
@@ -409,7 +430,7 @@ fn update_camera(eye: float3, h: f32) {
 
 fn median(v: f32[>..]&) -> f32 {
     sort(v) { a, b => a < b };
-    return v[clamp((0.5 * (v.len - 1)) as i64, 0, v.len - 1)];
+    return v[clamp((0.5 * (v.len - 1)) as! i64, 0, v.len - 1)];   // truncates, as the C# (int) did
 }
 
 struct CellCount { x: i64, y: i64 }
@@ -424,7 +445,7 @@ fn load_world() {
     for e in ix.entries {
         if e.tag != "mp" || !index::has_bounds(e) || e.bounds.w > MAX_BLOCK_RADIUS { continue; }
         any = true;
-        counts.update(CellCount { floor(e.bounds.x / 1000.0) as i64, floor(e.bounds.y / 1000.0) as i64 }, 0) { it += 1; };
+        counts.update(CellCount { world::cell_coord(e.bounds.x / 1000.0), world::cell_coord(e.bounds.y / 1000.0) }, 0) { it += 1; };
     }
     if !any {
         stop_streaming();
@@ -439,7 +460,7 @@ fn load_world() {
     var zs: f32[>..] = [];
     for e in ix.entries {
         if e.tag != "mp" || !index::has_bounds(e) || e.bounds.w > MAX_BLOCK_RADIUS { continue; }
-        if floor(e.bounds.x / 1000.0) as i64 != best.x || floor(e.bounds.y / 1000.0) as i64 != best.y { continue; }
+        if world::cell_coord(e.bounds.x / 1000.0) != best.x || world::cell_coord(e.bounds.y / 1000.0) != best.y { continue; }
         xs.push(e.bounds.x);
         ys.push(e.bounds.y);
         zs.push(e.bounds.z);
@@ -469,11 +490,11 @@ fn load_place(row: i64) -> bool {
     v.world = true;
     v.cam.streaming = false;
     set_info(str("Loading ", name, "..."));
+    ensure_lookup();
     let rows: i64[1] = [row];
-    var j = render::base_job(render::JOB_PLACE, rows);
+    var j = render::resource_job(render::JOB_PARSE, rows);
     j.generation = generation;
     j.key = render::SINGLE_KEY;
-    j.interior = place_interior;
     render::send_job(j);
     return true;
 }
@@ -495,10 +516,152 @@ fn cancel_load() {
     set_info("Loading cancelled.");
 }
 
+// --- classification (the index side of BuildChunk) -------------------------------
+
+let MAX_ENTITIES = 120000;
+
+var ml = index::ModelLookup {};
+var ml_generation = -1;
+var radii = dictionary<u32, f32> {};        // model radii the builds measured
+var names = dictionary<u32, NameInfo> {};   // per archetype, from its model's name
+var src = world::SceneSources {};
+
+// What an archetype's model name says: whether it has a model, whether
+// that is named as a LOD, and the tier its name gives.
+struct NameInfo { has_model: bool, lod_name: bool, tier: i64 }
+
+fn ensure_lookup() {
+    if ml_generation == game::generation { return; }
+    index::build_model_lookup(ml, game::ix);
+    ml_generation = game::generation;
+    radii.clear();
+    names.clear();
+}
+
+fn name_info(archetype: u32) -> NameInfo {
+    let have = names.get(archetype);
+    if have { return have; }
+    var info = NameInfo { has_model: false, lod_name: false, tier: render::TIER_LOD };
+    let m = ml.models.get(archetype);
+    if m {
+        info.has_model = true;
+        var n: u8[>..] = [];
+        n.append(index::name(game::ix, game::ix.entries[m.entry]));
+        info.lod_name = index::is_lod_name(n);
+        to_lower(n);
+        if find(n, "slod3") >= 0 || find(n, "slod4") >= 0 { info.tier = render::TIER_SLOD3; }
+        else if find(n, "slod2") >= 0 { info.tier = render::TIER_SLOD2; }
+        else if find(n, "slod") >= 0 { info.tier = render::TIER_SLOD1; }
+    }
+    names.insert(archetype, info);
+    return info;
+}
+
+// ModelLookup.IsLodParent, with the name test remembered per archetype.
+fn is_lod_parent(e: world::MapEntity) -> bool {
+    if world::has_lod_level(e) { return world::is_lod(e); }
+    if e.child_lod_distance > 0.0 { return true; }
+    let info = name_info(e.archetype);
+    return info.has_model && info.lod_name;
+}
+
+// WorldViewModel.LodTierOf: the LOD tier an entity streams in, NO_TIER for
+// an HD model.
+fn lod_tier_of(e: world::MapEntity) -> i64 {
+    if world::has_lod_level(e) {
+        return match e.level {
+            Lod => render::TIER_LOD,
+            Slod1 => render::TIER_SLOD1,
+            Slod2 => render::TIER_SLOD2,
+            Slod3, Slod4 => render::TIER_SLOD3,
+            _ => render::NO_TIER,
+        };
+    }
+    if !is_lod_parent(e) { return render::NO_TIER; }
+    let lod = index::lod_distance(ml, e);
+    let info = name_info(e.archetype);
+    if lod <= 0.0 && info.has_model { return info.tier; }
+    if lod <= 750.0 { return render::TIER_LOD; }
+    if lod <= 1600.0 { return render::TIER_SLOD1; }
+    if lod <= 3200.0 { return render::TIER_SLOD2; }
+    return render::TIER_SLOD3;
+}
+
+// A model's radius: its archetype's, else what a build measured.
+fn known_radius(archetype: u32) -> f32, bool {
+    let r, ok = index::model_radius(ml, archetype);
+    if ok { return r, true; }
+    let learned = radii.get(archetype);
+    if learned { return learned, true; }
+    return 0.0, false;
+}
+
+// Resolves `picked` and sends it to be built under `key`.
+fn send_build(picked: const world::MapEntity[:], key: i64, tier: i64, cell_size: f32, interior: bool) {
+    world::resolve_sources(src, picked, ml, game::ix, game::root);
+    var known: f32[>..] = [];
+    for row in src.rows {
+        let r, ok = index::model_radius(ml, row.hash);
+        known.push(if ok { r } else { -1.0 });
+    }
+    var j = render::build_job(picked, src, known);
+    j.generation = generation;
+    j.key = key;
+    j.tier = tier;
+    j.cell_size = cell_size;
+    j.interior = interior;
+    render::send_job(j);
+}
+
+// A chunk's entities are back: the ones its tier draws go to be built.
+fn chunk_parsed(m: const render::ParsedMsg&) {
+    var cancelled = true;
+    let state = loading.get(m.key);
+    if state { cancelled = state; } else { return; }
+    if cancelled {
+        loading.remove(m.key);
+        return;
+    }
+    let c = chunk_of(m.key);
+    let lod = is_lod_tier(c.tier);
+    var picked: world::MapEntity[>..] = [];
+    for e in m.entities {
+        let t = lod_tier_of(e);
+        if lod {
+            if t == c.tier { picked.push(e); }
+            continue;
+        }
+        if t != render::NO_TIER { continue; }
+        let r, known = known_radius(e.archetype);
+        if known && render::hd_tier_of(r) != c.tier { continue; }
+        picked.push(e);
+    }
+    if picked.len == 0 {
+        loading.remove(m.key);
+        loaded.insert(m.key, 0);
+        return;
+    }
+    send_build(picked, m.key, c.tier, size_of(render::level_of(c.tier)), false);
+}
+
+// The place's entities are back: all but LOD parents go to be built.
+fn place_parsed(m: const render::ParsedMsg&) {
+    place_skipped = m.skipped;
+    var picked: world::MapEntity[>..] = [];
+    for e in m.entities {
+        if is_lod_parent(e) { continue; }
+        picked.push(e);
+        if picked.len >= MAX_ENTITIES { break; }
+    }
+    send_build(picked, render::SINGLE_KEY, 0, render::CELL_SIZE, place_interior);
+}
+
+var place_skipped = 0;
+
 // Takes the workers' answers. Called only once the meshes they sent before
 // them are uploaded, so a cancelled chunk can be dropped for good.
 fn poll_results() {
-    if render::backlog { return; }
+    if render::poll() { return; }
     loop {
         let p, got = qpoll<render::WorldProgress>();
         if !got { break; }
@@ -513,8 +676,20 @@ fn poll_results() {
     }
     var changed = false;
     loop {
+        let m, got = qpoll<render::ParsedMsg>();
+        if !got { break; }
+        if m.generation != generation { continue; }
+        if m.key == render::SINGLE_KEY {
+            if loading_place { place_parsed(m); }
+            continue;
+        }
+        chunk_parsed(m);
+        changed = true;
+    }
+    loop {
         let d, got = qpoll<render::WorldDone>();
         if !got { break; }
+        for l in d.learned { radii.insert(l.hash, l.radius); }
         if d.generation != generation {
             if !d.place { render::remove_chunk(V, d.key); }
             continue;
@@ -536,7 +711,7 @@ fn poll_results() {
     if changed { pump(); }
 }
 
-fn place_done(d: render::WorldDone) {
+fn place_done(d: const render::WorldDone&) {
     var s: u8[>..] = [];
     format(s, place_name, "    ");
     if place_interior { s.append("interior"); } else { format(s, place_blocks, " map blocks within ", RADII[radius_index], " m"); }
@@ -546,7 +721,7 @@ fn place_done(d: render::WorldDone) {
     index::format_n0(s, d.models);
     s.append(" models");
     if d.missing > 0 { s.append(" ("); index::format_n0(s, d.missing); s.append(" missing)"); }
-    if d.skipped > 0 { s.append(", "); index::format_n0(s, d.skipped); s.append(" unreadable blocks skipped"); }
+    if place_skipped > 0 { s.append(", "); index::format_n0(s, place_skipped); s.append(" unreadable blocks skipped"); }
     set_info(s);
     game::set_status(str("World: ", s));
 }
@@ -615,13 +790,15 @@ fn side(ctx: ui::Context, h: f32) {
     let list_h = max(40.0, h - (ROW_H + 2.0) - 3.0 * ROW_H - 20.0 - 5.0 * 4.0 - 12.0);
     ui::layout_row_dynamic(ctx, list_h, 1);
     let ix .= game::ix;
-    let lv, open = ui::list_view_begin(ctx, "world_places", 0, 22, places.len);
+    let lv, open = ui::list_view_begin(ctx, "world_places", 0, render::list_row_height(), places.len);
     if open {
+        let kind_w = render::kind_width(["Interior", "Map"]);
+        let avail = ui::window_get_content_region(ctx).w;
         for i in lv.begin..lv.end {
             let row = places[i];
             let e = ix.entries[row];
             let interior = e.tag == "it";
-            let picked, twice = render::list_row(ctx, SIDE_W - 12.0, if interior { icons::HOUSE } else { icons::MAP },
+            let picked, twice = render::list_row(ctx, avail, kind_w, if interior { icons::HOUSE } else { icons::MAP },
                                                  index::name(ix, e), if interior { "Interior" } else { "Map" }, row == selected);
             if picked { selected = row; }
             if twice { load_place(row); }

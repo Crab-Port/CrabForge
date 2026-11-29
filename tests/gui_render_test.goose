@@ -11,6 +11,10 @@ import gui.render.streaming;
 import gui.render.mesh_data;
 import core.model.mesh;
 import core.world.map_grid;
+import ui;
+import gui.theme;
+import gui.icons;
+import gui.render.overlay;
 namespace gui_render_test;
 
 fn near(a: f32, b: f32, eps: f32 = 1e-3) -> bool { abs(a - b) <= eps }
@@ -128,8 +132,20 @@ fn mesh_data() {
     check::that(msg.key == render::SINGLE_KEY && msg.view == 3, "a single model for view 3");
     check::that(msg.hi == float3 { 1.0, 2.0, 0.0 } && msg.lo == float3_0, "bounds of the vertices");
     check::eq(msg.vertices[3], 0x7f0000 | 0x7f000000, "the face normal (+z) packed with full alpha");
-    check::eq(render::pack_normal(float3 { -1.0, 0.0, 0.0 }, 0), 0x81, "snorm bytes as the C# packs them");
     check::that(msg.parts.len == 1 && msg.parts[0].texture == -1 && !msg.parts[0].blend, "untextured, opaque");
+}
+
+fn fitting() {
+    if theme::fonts.atlas.id == 0 { theme::fonts = theme::load_fonts(1.0); }
+    let f = theme::fonts.text;
+    check::that(render::fit_text(f, "short", 200.0) == "short", "text that fits is kept whole");
+    let long = str(icons::MAP, "  xa_some_very_long_map_block_name_that_does_not_fit_01");
+    let cut = render::fit_text(f, long, 120.0);
+    check::that(ends_with(cut, render::ELLIPSIS), "a long name ends in an ellipsis");
+    check::that(ui::text_width(f, cut) <= 120.0, "and fits its width");
+    check::that(starts_with(cut, icons::MAP), "its icon is kept whole");
+    let tiny = render::fit_text(f, long, 2.0);
+    check::that(tiny == render::ELLIPSIS, "no room leaves the ellipsis alone");
 }
 
 fn ::test_gui_render() {
@@ -138,4 +154,5 @@ fn ::test_gui_render() {
     gui_render_test::atmosphere();
     gui_render_test::streaming();
     gui_render_test::mesh_data();
+    gui_render_test::fitting();
 }
