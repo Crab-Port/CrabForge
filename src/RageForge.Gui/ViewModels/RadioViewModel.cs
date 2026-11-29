@@ -336,8 +336,55 @@ public sealed partial class RadioViewModel : ViewModelBase, IDisposable
     [ObservableProperty] private ObservableCollection<RadioStationTrack> _stationTracks = [];
     [ObservableProperty] private RadioStationTrack? _selectedStationTrack;
     [ObservableProperty] private string _stationPlaylistInfo = string.Empty;
-    [ObservableProperty] private string _stationSortBy = "Natural Order";
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(
+        nameof(StationNumberHeader),
+        nameof(StationTitleHeader),
+        nameof(StationArtistHeader),
+        nameof(StationKindHeader),
+        nameof(StationDurationHeader),
+        nameof(StationSizeHeader),
+        nameof(StationArchiveHeader))]
+    private string _stationSortBy = "Number";
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(
+        nameof(StationNumberHeader),
+        nameof(StationTitleHeader),
+        nameof(StationArtistHeader),
+        nameof(StationKindHeader),
+        nameof(StationDurationHeader),
+        nameof(StationSizeHeader),
+        nameof(StationArchiveHeader))]
+    private bool _stationSortDescending;
     [ObservableProperty] private string _stationKindFilter = "All";
+
+    public string StationNumberHeader => FormatSortHeader("#", "Number");
+    public string StationTitleHeader => FormatSortHeader("Title", "Title");
+    public string StationArtistHeader => FormatSortHeader("Artist", "Artist");
+    public string StationKindHeader => FormatSortHeader("Kind", "Kind");
+    public string StationDurationHeader => FormatSortHeader("Duration", "Duration");
+    public string StationSizeHeader => FormatSortHeader("Size", "Size");
+    public string StationArchiveHeader => FormatSortHeader("Archive", "Archive");
+
+    private string FormatSortHeader(string label, string key) =>
+        string.Equals(StationSortBy, key, StringComparison.Ordinal)
+            ? $"{label} {(StationSortDescending ? "\u25BC" : "\u25B2")}"
+            : label;
+
+    [RelayCommand]
+    private void SortStationBy(string column)
+    {
+        if (string.Equals(StationSortBy, column, StringComparison.Ordinal))
+        {
+            StationSortDescending = !StationSortDescending;
+        }
+        else
+        {
+            StationSortBy = column;
+            StationSortDescending = false;
+        }
+        ApplyStationTrackView();
+    }
 
     public bool IsBankMode => !IsSongsMode && !IsStationPlaylistMode;
     [ObservableProperty] private bool _isLoadingSongs;
@@ -1222,9 +1269,19 @@ public sealed partial class RadioViewModel : ViewModelBase, IDisposable
                 int c = string.Compare(a.Kind, b.Kind, StringComparison.OrdinalIgnoreCase);
                 return c != 0 ? c : a.Number.CompareTo(b.Number);
             },
+            "Size" => (a, b) =>
+            {
+                int c = a.SizeBytes.CompareTo(b.SizeBytes);
+                return c != 0 ? c : a.Number.CompareTo(b.Number);
+            },
+            "Archive" => (a, b) =>
+            {
+                int c = string.Compare(a.Archive, b.Archive, StringComparison.OrdinalIgnoreCase);
+                return c != 0 ? c : a.Number.CompareTo(b.Number);
+            },
             _ => (a, b) => a.Number.CompareTo(b.Number),
         };
-        list.Sort(comparison);
+        list.Sort(StationSortDescending ? (a, b) => comparison(b, a) : comparison);
 
         var previous = SelectedStationTrack;
         StationTracks = new ObservableCollection<RadioStationTrack>(list);

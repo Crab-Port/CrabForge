@@ -686,15 +686,13 @@
                 <DockPanel Grid.Column="2" IsVisible="{Binding IsStationPlaylistMode}">
                     <Border DockPanel.Dock="Top" Background="{DynamicResource RfChrome}"
                             BorderBrush="{DynamicResource RfBorder}" BorderThickness="0,0,0,1" Padding="8,6">
-                        <Grid ColumnDefinitions="*,180,150">
+                        <Grid ColumnDefinitions="*,150">
                             <StackPanel Grid.Column="0" Spacing="2" VerticalAlignment="Center">
                                 <TextBlock Text="{Binding SelectedStation.DisplayName}" FontWeight="SemiBold" />
                                 <TextBlock Text="{Binding StationPlaylistInfo}" Foreground="{DynamicResource RfSubtle}"
                                            FontSize="11" TextTrimming="CharacterEllipsis" />
                             </StackPanel>
-                            <ComboBox Grid.Column="1" Margin="8,0,8,0" ItemsSource="{Binding StationSortOptions}"
-                                      SelectedItem="{Binding StationSortBy}" ToolTip.Tip="Station playlist sort order" />
-                            <ComboBox Grid.Column="2" ItemsSource="{Binding StationKindOptions}"
+                            <ComboBox Grid.Column="1" ItemsSource="{Binding StationKindOptions}"
                                       SelectedItem="{Binding StationKindFilter}" ToolTip.Tip="Filter station playlist entries" />
                         </Grid>
                     </Border>
@@ -702,13 +700,22 @@
                     <Border DockPanel.Dock="Top" BorderBrush="{DynamicResource RfBorder}" BorderThickness="0,0,0,1"
                             Background="{DynamicResource RfSurface}">
                         <Grid ColumnDefinitions="40,*,170,64,70,82,155" Margin="0,0,14,0">
-                            <TextBlock Grid.Column="0" Text="#" Margin="10,6" Foreground="{DynamicResource RfSubtle}" />
-                            <TextBlock Grid.Column="1" Text="Title" Margin="6,6" FontWeight="SemiBold" />
-                            <TextBlock Grid.Column="2" Text="Artist" Margin="6,6" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
-                            <TextBlock Grid.Column="3" Text="Kind" Margin="6,6" FontWeight="SemiBold" />
-                            <TextBlock Grid.Column="4" Text="Duration" Margin="6,6" FontWeight="SemiBold" TextAlignment="Right" />
-                            <TextBlock Grid.Column="5" Text="Size" Margin="6,6" FontWeight="SemiBold" TextAlignment="Right" />
-                            <TextBlock Grid.Column="6" Text="Archive" Margin="6,6" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
+                            <Button Grid.Column="0" Classes="header" Content="{Binding StationNumberHeader}"
+                                    Command="{Binding SortStationByCommand}" CommandParameter="Number" />
+                            <Button Grid.Column="1" Classes="header" Content="{Binding StationTitleHeader}"
+                                    Command="{Binding SortStationByCommand}" CommandParameter="Title" />
+                            <Button Grid.Column="2" Classes="header" Content="{Binding StationArtistHeader}"
+                                    Command="{Binding SortStationByCommand}" CommandParameter="Artist" />
+                            <Button Grid.Column="3" Classes="header" Content="{Binding StationKindHeader}"
+                                    Command="{Binding SortStationByCommand}" CommandParameter="Kind" />
+                            <Button Grid.Column="4" Classes="header" Content="{Binding StationDurationHeader}"
+                                    Command="{Binding SortStationByCommand}" CommandParameter="Duration"
+                                    HorizontalContentAlignment="Right" />
+                            <Button Grid.Column="5" Classes="header" Content="{Binding StationSizeHeader}"
+                                    Command="{Binding SortStationByCommand}" CommandParameter="Size"
+                                    HorizontalContentAlignment="Right" />
+                            <Button Grid.Column="6" Classes="header" Content="{Binding StationArchiveHeader}"
+                                    Command="{Binding SortStationByCommand}" CommandParameter="Archive" />
                         </Grid>
                     </Border>
 
@@ -735,31 +742,6 @@
                     </ListBox>
                 </DockPanel>
                 </Grid>
-
-                <Border Grid.Row="1" Background="{DynamicResource RfChrome}"
-                        BorderBrush="{DynamicResource RfBorder}" BorderThickness="0,1,0,0" Padding="8,6">
-                    <Grid ColumnDefinitions="Auto,Auto,Auto,Auto,Auto,Auto,*,Auto" VerticalAlignment="Center">
-                        <Button Grid.Column="0" Classes="accent" Content="Play Station" Margin="0,0,6,0"
-                                Command="{Binding PlayStationCommand}"
-                                ToolTip.Tip="Play the active station or song queue in sequence" />
-                        <Button Grid.Column="1" Classes="compact" Content="Stop" Margin="0,0,6,0"
-                                Command="{Binding StopRadioCommand}" IsEnabled="{Binding IsRadioPlaying}" />
-                        <Button Grid.Column="2" Classes="compact" Content="Prev" Margin="0,0,6,0"
-                                Command="{Binding PrevRadioTrackCommand}" IsEnabled="{Binding IsRadioPlaying}" />
-                        <Button Grid.Column="3" Classes="compact" Content="Next" Margin="0,0,12,0"
-                                Command="{Binding NextRadioTrackCommand}" IsEnabled="{Binding IsRadioPlaying}" />
-                        <CheckBox Grid.Column="4" Content="Shuffle" Margin="0,0,12,0" VerticalAlignment="Center"
-                                  IsChecked="{Binding ShuffleRadio}" />
-                        <CheckBox Grid.Column="5" Content="Include Ads &amp; Chatter" Margin="0,0,16,0" VerticalAlignment="Center"
-                                  IsChecked="{Binding IncludeAds}"
-                                  ToolTip.Tip="Interleave short non-song streams from the same bank between songs" />
-                        <TextBlock Grid.Column="6" Text="{Binding NowPlayingText}" VerticalAlignment="Center"
-                                   TextTrimming="CharacterEllipsis" FontWeight="SemiBold" />
-                        <TextBlock Grid.Column="7" Text="{Binding QueuePositionText}" VerticalAlignment="Center"
-                                   Foreground="{DynamicResource RfSubtle}" FontFamily="{StaticResource RfMono}"
-                                   FontSize="11" Margin="12,0,0,0" />
-                    </Grid>
-                </Border>
             </Grid>
         </Panel>
 
