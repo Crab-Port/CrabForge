@@ -16,12 +16,18 @@ fn ::test_fsutil() {
     let sub = str(root, "/sub");
     make_dir(root);
     make_dir(sub);
-    make_dir(str(root, "/.hid"));
-    make_dir(str(sub, "/.hidden"));
-    for name in ["z.rpf", "a.rpf", "B.RPF", ".h.rpf", "c.rpfx"] { fsutil_test::touch(root, name); }
+    for name in ["z.rpf", "a.rpf", "B.RPF", "c.rpfx"] { fsutil_test::touch(root, name); }
     fsutil_test::touch(sub, "m.rpf");
-    fsutil_test::touch(str(sub, "/.hidden"), "x.rpf");
-    fsutil_test::touch(str(root, "/.hid"), "h.rpf");
+    // A leading dot hides an entry from .NET only where the OS calls it
+    // hidden: on Linux and macOS. Windows hides by attribute instead, which
+    // the native lister checks, so dot names are created only elsewhere.
+    if !platform::is_windows() {
+        make_dir(str(root, "/.hid"));
+        make_dir(str(sub, "/.hidden"));
+        fsutil_test::touch(root, ".h.rpf");
+        fsutil_test::touch(str(sub, "/.hidden"), "x.rpf");
+        fsutil_test::touch(str(root, "/.hid"), "h.rpf");
+    }
 
     var raw: u8[>..] = [];
     check::that(platform::list_dir_raw(root, raw), "fsutil raw listing reads the folder");
