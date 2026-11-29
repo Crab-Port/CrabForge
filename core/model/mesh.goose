@@ -74,6 +74,9 @@ root struct MeshSet {
     palette_rgba: u8[>..] = [],
     hashes: u64[>..] = [],
     params: TexParam[>..] = [],
+    // Streamed texture hash -> index in textures (-1: undecodable), shared by
+    // every extraction into this set so models reuse one copy.
+    streamed: dictionary<u64, i64> = dictionary<u64, i64> {},
 }
 
 fn is_translucent(m: const Mesh&) -> bool { m.pass == MaterialPass.Alpha || m.pass == MaterialPass.Decal }

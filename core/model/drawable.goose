@@ -16,8 +16,8 @@ import core.model.texture_catalog;
 namespace model;
 
 // A streamed texture decoded into the set once per hash; -1 when missing.
-fn catalog_texture(c: const TextureCatalog&, s: MeshSet&, seen: dictionary<u64, i64>&, hash: u64) -> i64 {
-    let known = seen.get(hash);
+fn catalog_texture(c: const TextureCatalog&, s: MeshSet&, hash: u64) -> i64 {
+    let known = s.streamed.get(hash);
     if known { return known; }
     var index = -1;
     var d = ttpf::DecodedTexture { .. };
@@ -26,7 +26,7 @@ fn catalog_texture(c: const TextureCatalog&, s: MeshSet&, seen: dictionary<u64, 
         s.pixels.append(d.rgba);
         index = s.textures.len - 1;
     }
-    seen.insert(hash, index);
+    s.streamed.insert(hash, index);
     return index;
 }
 
@@ -66,22 +66,22 @@ fn apply_material(m: Mesh&, mat: const Material&) {
 
 // Streamed textures, terrain layers and the engine's magenta placeholder.
 // False when the mesh is a placeholder decal and should be dropped.
-fn finish_textures(c: const TextureCatalog&, s: MeshSet&, seen: dictionary<u64, i64>&, m: Mesh&) -> bool {
+fn finish_textures(c: const TextureCatalog&, s: MeshSet&, m: Mesh&) -> bool {
     if m.texture < 0 && m.has_texture_hash {
-        let t = catalog_texture(c, s, seen, m.texture_hash);
+        let t = catalog_texture(c, s, m.texture_hash);
         if t >= 0 {
             m.texture = t;
             m.texture_cutout = is_cutout(m.pass, rgba_of(s, s.textures[t]));
         }
     }
-    if m.normal_map < 0 && m.has_normal_hash { m.normal_map = catalog_texture(c, s, seen, m.normal_hash); }
+    if m.normal_map < 0 && m.has_normal_hash { m.normal_map = catalog_texture(c, s, m.normal_hash); }
     if m.has_terrain_material {
-        let mask = catalog_texture(c, s, seen, m.terrain_mask_hash);
+        let mask = catalog_texture(c, s, m.terrain_mask_hash);
         if mask >= 0 {
             var layers: i64[..4] = [];
             var any = false;
             for h in m.terrain_layer_hashes {
-                let t = catalog_texture(c, s, seen, h);
+                let t = catalog_texture(c, s, h);
                 layers.push(t);
                 any = any || t >= 0;
             }
@@ -128,7 +128,6 @@ fn extract_meshes(r: carve::Res, s: MeshSet&, catalog: const TextureCatalog? = n
     var palettes = dictionary<u64, PaletteRef> {};
     var scanned = false;
     var palette_index = dictionary<u64, i64> {};
-    var seen = dictionary<u64, i64> {};
     let before = s.meshes.len;
     // Each mesh decodes into scratch first: `s` cannot shrink while `r` may view it.
     var scratch = MeshSet { .. };
@@ -158,7 +157,7 @@ fn extract_meshes(r: carve::Res, s: MeshSet&, catalog: const TextureCatalog? = n
                 palette_index.insert(mat.tint_key, m.tint);
             }
         }
-        if catalog && !finish_textures(catalog, s, seen, m) { continue; }
+        if catalog && !finish_textures(catalog, s, m) { continue; }
         commit(s, scratch, m);
         s.meshes.push(m);
     }
