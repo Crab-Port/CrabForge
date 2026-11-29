@@ -412,7 +412,11 @@ public sealed partial class PreviewViewModel : ViewModelBase, IDisposable
     }
 
     [ObservableProperty] private string _text = string.Empty;
-    [ObservableProperty] private AudioTrack? _selectedTrack;
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(CurrentAudio))]
+    private AudioTrack? _selectedTrack;
+
+    public DecodedAudio? CurrentAudio => SelectedTrack?.Audio;
     [ObservableProperty] private bool _isPlaying;
     [ObservableProperty] private bool _isVideoPlaying;
     [ObservableProperty]

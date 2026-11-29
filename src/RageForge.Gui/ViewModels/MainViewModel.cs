@@ -1084,7 +1084,7 @@ public sealed partial class MainViewModel : ViewModelBase, IDisposable
     {
         bool Match(string name) => filter.Length == 0 || name.Contains(filter, StringComparison.OrdinalIgnoreCase);
 
-        var folderRows = folders.Where(f => Match(f.Name)).Select(RowItem.ForFolder).ToList();
+        var folderRows = folders.Where(f => Match(f.Name)).Select(f => AnnotateFavorite(RowItem.ForFolder(f))).ToList();
         Comparison<RowItem> rowCmp = column switch
         {
             "Type" => (a, b) => string.Compare(a.Type, b.Type, StringComparison.OrdinalIgnoreCase),
@@ -1155,10 +1155,13 @@ public sealed partial class MainViewModel : ViewModelBase, IDisposable
         return (folderRows, total);
     }
 
-    private RowItem AnnotateFavorite(RowItem row) =>
-        FavoritesStore.TryGet(row.FavoriteKey) is { } fav ? row.WithFavorite(fav)
-        : FavoritesStore.GetLabel(row.FavoriteKey) is { } lbl ? row.WithCustomLabel(lbl)
-        : row;
+    private RowItem AnnotateFavorite(RowItem row)
+    {
+        var annotated = FavoritesStore.TryGet(row.FavoriteKey) is { } fav ? row.WithFavorite(fav)
+            : FavoritesStore.GetLabel(row.FavoriteKey) is { } lbl ? row.WithCustomLabel(lbl)
+            : row;
+        return FavoritesStore.GetColor(annotated.FavoriteKey) is { } col ? annotated.WithTagColor(col) : annotated;
+    }
 
     public void Open(RowItem? row, IReadOnlyList<RowItem>? siblingSource = null)
     {
@@ -1190,6 +1193,58 @@ public sealed partial class MainViewModel : ViewModelBase, IDisposable
         var clean = string.IsNullOrWhiteSpace(label) || label.Trim().Equals(row.Name, StringComparison.Ordinal) ? null : label.Trim();
         FavoritesStore.SetLabel(key, clean);
         Status = clean is null ? $"Cleared custom name for {row.Name}" : $"Renamed {row.Name} -> {clean}";
+    }
+
+    public void BatchSetCustomLabels(IReadOnlyList<RowItem> rows, string? baseName)
+    {
+        if (rows.Count == 0) return;
+        var ordered = rows
+            .OrderBy(r => Rows.IndexOf(r))
+            .ToList();
+        var cleanBase = string.IsNullOrWhiteSpace(baseName) ? null : baseName.Trim();
+
+        var pairs = new List<(string Key, string? Label)>(ordered.Count);
+        int n = 0;
+        foreach (var row in ordered)
+        {
+            if (row.Folder is { } folder)
+            {
+                n++;
+                var folderLabel = cleanBase is null ? null : $"{cleanBase} ({n})";
+                FavoritesStore.SetNote(folder.Path, folderLabel);
+                folder.Note = FavoritesStore.GetNote(folder.Path);
+                continue;
+            }
+            var key = FavoritesStore.KeyOf(row, FolderPath);
+            if (string.IsNullOrEmpty(key)) continue;
+            n++;
+            pairs.Add((key, cleanBase is null ? null : $"{cleanBase} ({n})"));
+        }
+
+        if (pairs.Count > 0)
+            FavoritesStore.SetLabelsBatch(pairs);
+
+        Status = cleanBase is null
+            ? $"Cleared custom names for {n:N0} items."
+            : $"Renamed {n:N0} items as '{cleanBase} (1..{n})'.";
+    }
+
+    public void BatchSetColor(IReadOnlyList<RowItem> rows, string? hexColor)
+    {
+        if (rows.Count == 0) return;
+        var clean = string.IsNullOrWhiteSpace(hexColor) ? null : hexColor.Trim();
+        var pairs = new List<(string Key, string? HexColor)>(rows.Count);
+        foreach (var row in rows)
+        {
+            var key = row.Folder is { } folder ? folder.Path : FavoritesStore.KeyOf(row, FolderPath);
+            if (!string.IsNullOrEmpty(key))
+                pairs.Add((key, clean));
+        }
+        if (pairs.Count == 0) return;
+        FavoritesStore.SetColorsBatch(pairs);
+        Status = clean is null
+            ? $"Cleared color on {pairs.Count:N0} item(s)."
+            : $"Applied color to {pairs.Count:N0} item(s).";
     }
 
     public void SetFavorite(RowItem row, string label)

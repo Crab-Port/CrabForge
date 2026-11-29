@@ -45,4 +45,17 @@ public partial class FavoriteDialog : Window
         dlg.RemoveButton.Content = "Clear name";
         return dlg;
     }
+
+    public static FavoriteDialog ForBatchRename(int count)
+    {
+        var dlg = new FavoriteDialog
+        {
+            Title = "Batch Rename",
+        };
+        dlg.NameBox.Text = string.Empty;
+        dlg.OriginalText.Text = $"Renaming {count:N0} selected items as: Name (1), Name (2), Name (3)...";
+        dlg.RemoveButton.Content = "Clear names";
+        dlg.RemoveButton.IsVisible = true;
+        return dlg;
+    }
 }

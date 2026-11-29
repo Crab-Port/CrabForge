@@ -162,17 +162,20 @@
                 </Border>
             </Grid>
 
-            <ListBox IsVisible="{Binding IsAudio}" ItemsSource="{Binding Tracks}" SelectedItem="{Binding SelectedTrack}"
-                     Name="TrackList" Background="{DynamicResource RfSurface}">
-                <ListBox.ItemTemplate>
-                    <DataTemplate x:DataType="vm:AudioTrack">
-                        <StackPanel Orientation="Horizontal" Spacing="8" Margin="4,2">
-                            <TextBlock Classes="icon" Text="&#xE8D6;" Foreground="{DynamicResource RfFileGlyph}" />
-                            <TextBlock Text="{Binding Display}" FontFamily="{StaticResource RfMono}" VerticalAlignment="Center" />
-                        </StackPanel>
-                    </DataTemplate>
-                </ListBox.ItemTemplate>
-            </ListBox>
+            <DockPanel IsVisible="{Binding IsAudio}" Background="{DynamicResource RfSurface}">
+                <c:WaveformControl DockPanel.Dock="Top" Height="88" Margin="8,8,8,4" Audio="{Binding CurrentAudio}" />
+                <ListBox ItemsSource="{Binding Tracks}" SelectedItem="{Binding SelectedTrack}"
+                         Name="TrackList" Background="{DynamicResource RfSurface}">
+                    <ListBox.ItemTemplate>
+                        <DataTemplate x:DataType="vm:AudioTrack">
+                            <StackPanel Orientation="Horizontal" Spacing="8" Margin="4,2">
+                                <TextBlock Classes="icon" Text="&#xE8D6;" Foreground="{DynamicResource RfFileGlyph}" />
+                                <TextBlock Text="{Binding Display}" FontFamily="{StaticResource RfMono}" VerticalAlignment="Center" />
+                            </StackPanel>
+                        </DataTemplate>
+                    </ListBox.ItemTemplate>
+                </ListBox>
+            </DockPanel>
 
             <Panel IsVisible="{Binding IsVideo}" Background="{DynamicResource RfViewport}">
                 <TextBox IsVisible="{Binding !HasVideoFrame}" Text="{Binding Text}" IsReadOnly="True" AcceptsReturn="True"

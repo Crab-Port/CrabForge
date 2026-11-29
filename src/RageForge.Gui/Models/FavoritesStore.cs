@@ -28,10 +28,14 @@ public sealed class FavoritesStore
     private static readonly string LabelsPath =
         Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "RageForge", "labels.json");
 
+    private static readonly string ColorsPath =
+        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "RageForge", "colors.json");
+
     private readonly Lock _gate = new();
     private readonly Dictionary<string, FavoriteEntry> _items = new(StringComparer.Ordinal);
     private readonly Dictionary<string, string> _notes = new(StringComparer.Ordinal);
     private readonly Dictionary<string, string> _labels = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, string> _colors = new(StringComparer.Ordinal);
 
     public event Action? Changed;
 
@@ -148,6 +152,59 @@ public sealed class FavoritesStore
         Changed?.Invoke();
     }
 
+    public void SetLabelsBatch(IEnumerable<(string Key, string? Label)> updates)
+    {
+        bool favsChanged = false;
+        lock (_gate)
+        {
+            foreach (var (key, label) in updates)
+            {
+                if (string.IsNullOrEmpty(key)) continue;
+                var clean = label?.Trim();
+                if (string.IsNullOrEmpty(clean))
+                {
+                    _labels.Remove(key);
+                }
+                else
+                {
+                    _labels[key] = clean;
+                    if (_items.TryGetValue(key, out var fav))
+                    {
+                        _items[key] = fav with { Label = clean };
+                        favsChanged = true;
+                    }
+                }
+            }
+            if (favsChanged) SaveLocked();
+            SaveLabelsLocked();
+        }
+        Changed?.Invoke();
+    }
+
+    public string? GetColor(string? key)
+    {
+        if (string.IsNullOrEmpty(key)) return null;
+        lock (_gate) return _colors.GetValueOrDefault(key);
+    }
+
+    public void SetColorsBatch(IEnumerable<(string Key, string? HexColor)> updates)
+    {
+        lock (_gate)
+        {
+            foreach (var (key, hexColor) in updates)
+            {
+                if (string.IsNullOrEmpty(key)) continue;
+                var clean = hexColor?.Trim();
+                if (string.IsNullOrEmpty(clean))
+                    _colors.Remove(key);
+                else
+                    _colors[key] = clean;
+            }
+            SaveColorsLocked();
+        }
+        Changed?.Invoke();
+    }
+
     private void Load()
     {
         try
@@ -203,6 +260,36 @@ public sealed class FavoritesStore
                     }
                 }
             }
+            if (File.Exists(ColorsPath))
+            {
+                var cJson = File.ReadAllText(ColorsPath);
+                var dict = JsonSerializer.Deserialize<Dictionary<string, string>>(cJson);
+                if (dict is not null)
+                {
+                    lock (_gate)
+                    {
+                        _colors.Clear();
+                        foreach (var (k, v) in dict)
+                        {
+                            if (!string.IsNullOrWhiteSpace(k) && !string.IsNullOrWhiteSpace(v))
+                                _colors[k] = v;
+                        }
+                    }
+                }
+            }
+        }
+        catch
+        {
+        }
+    }
+
+    private void SaveColorsLocked()
+    {
+        try
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(ColorsPath)!);
+            var json = JsonSerializer.Serialize(_colors, JsonOptions);
+            File.WriteAllText(ColorsPath, json);
         }
         catch
         {

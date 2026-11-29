@@ -31,6 +31,7 @@
                 <MenuItem Header="_Batch Export Converted..." Name="MenuBatchExport" />
                 <Separator />
                 <MenuItem Header="Re_name..." Name="MenuRename" InputGesture="F2" />
+                <MenuItem Header="Set _Color" Name="MenuColor" />
                 <MenuItem Header="Add / _Rename Favorite..." Name="MenuFavorite" InputGesture="Ctrl+D" HotKey="Ctrl+D" />
                 <MenuItem Header="Re_move from Favorites" Name="MenuUnfavorite" />
                 <Separator />
@@ -480,6 +481,7 @@
                                     <MenuItem Header="Batch Export Converted..." Name="CtxBatchExport" />
                                     <Separator />
                                     <MenuItem Header="Rename..." Name="CtxRename" />
+                                    <MenuItem Header="Set Color" Name="CtxColor" />
                                     <MenuItem Header="Add / Rename Favorite..." Name="CtxFavorite" />
                                     <MenuItem Header="Remove from Favorites" Name="CtxUnfavorite" />
                                     <Separator />
@@ -493,7 +495,9 @@
                             </ListBox.ContextMenu>
                             <ListBox.ItemTemplate>
                                 <DataTemplate DataType="m:RowItem">
-                                    <DockPanel Background="Transparent">
+                                    <DockPanel Background="{Binding TagRowBrush}">
+                                        <Border DockPanel.Dock="Left" Width="3" Background="{Binding TagAccentBrush}"
+                                                IsVisible="{Binding HasTagColor}" />
                                         <TextBlock DockPanel.Dock="Left" Text="{Binding RowNumberText}" Width="48" Padding="0,0,8,0"
                                                    TextAlignment="Right" VerticalAlignment="Center" Foreground="{DynamicResource RfSubtle}"
                                                    FontFamily="{StaticResource RfMono}" FontSize="11" />
@@ -543,6 +547,7 @@
                                                     PointerPressed="OnGalleryCardPointerPressed"
                                                     DoubleTapped="OnGalleryCardDoubleTapped">
                                                 <StackPanel>
+                                                    <Border Height="3" Background="{Binding TagAccentBrush}" IsVisible="{Binding HasTagColor}" />
                                                     <Panel Height="{Binding $parent[Window].((vm:MainViewModel)DataContext).GalleryTileSize}"
                                                            Background="#1A1A1D">
                                                         <Border Background="{StaticResource RfCheckerboard}"
@@ -599,6 +604,9 @@
                     </Border>
 
                     <StackPanel DockPanel.Dock="Top" Spacing="6" Margin="8,8,8,6" IsVisible="{Binding IsAudioMode}">
+                        <c:WaveformControl Name="AudioWaveform" Height="64" Audio="{Binding CurrentAudio}" Progress="{Binding ProgressRatio}"
+                                           ToolTip.Tip="Click or drag waveform to seek" />
+
                         <Grid ColumnDefinitions="28,*,78" Margin="0,0,0,2">
                             <TextBlock Grid.Column="0" Classes="icon" Text="&#xE8D6;" Foreground="{DynamicResource RfSubtle}"
                                        HorizontalAlignment="Center" VerticalAlignment="Center" />

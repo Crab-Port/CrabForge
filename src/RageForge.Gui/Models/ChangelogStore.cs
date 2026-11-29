@@ -14,8 +14,17 @@ public static class ChangelogStore
     public static IReadOnlyList<ChangelogRelease> Releases { get; } =
     [
         new(
-            "v0.8.3.1",
+            "v0.8.3.2",
             "Current Release",
+            "Audio Waveform, Batch Rename & Color Tags",
+            [
+                "Added interactive audio waveform display (peak + RMS envelope with live playhead and click/drag scrubbing) in both the Explorer preview pane and standalone Audio Viewer.",
+                "Added batch rename for multi-selected items (Shift+Click / Ctrl+Click, F2 or Rename...) with automatic (1), (2), (3) numbering.",
+                "Added persistent color tagging for single or multiple items via Edit > Set Color and the right-click menu in both List and Gallery views.",
+            ]),
+        new(
+            "v0.8.3.1",
+            "Previous Release",
             "Two-Step Updater & Explorer Polish",
             [
                 "Update checks now run 3 seconds after startup with a clean top-bar Update pill visible across all tabs.",

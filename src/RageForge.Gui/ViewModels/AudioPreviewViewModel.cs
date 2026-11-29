@@ -51,7 +51,11 @@ public sealed partial class AudioPreviewViewModel : ViewModelBase, IDisposable
     [ObservableProperty] private bool _isLoading;
     [ObservableProperty] private string _title = string.Empty;
     [ObservableProperty] private string _info = string.Empty;
-    [ObservableProperty] private AudioTrack? _selectedTrack;
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(CurrentAudio))]
+    private AudioTrack? _selectedTrack;
+
+    public DecodedAudio? CurrentAudio => SelectedTrack?.Audio;
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(CanStop))]
     private bool _isPlaying;
@@ -80,13 +84,15 @@ public sealed partial class AudioPreviewViewModel : ViewModelBase, IDisposable
     });
 
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(TimeText), nameof(CanStop))]
+    [NotifyPropertyChangedFor(nameof(TimeText), nameof(CanStop), nameof(ProgressRatio))]
     private double _positionSeconds;
 
     public bool CanStop => IsPlaying || PositionSeconds > 0.01;
 
+    public double ProgressRatio => DurationSeconds > 0 ? Math.Clamp(PositionSeconds / DurationSeconds, 0, 1) : 0;
+
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(TimeText))]
+    [NotifyPropertyChangedFor(nameof(TimeText), nameof(ProgressRatio))]
     private double _durationSeconds;
 
     public string TimeText => $"{FormatTime(PositionSeconds)} / {FormatTime(DurationSeconds)}";

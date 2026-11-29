@@ -35,8 +35,10 @@ public partial class MainWindow : Window
         CtxExtract.Click += async (_, _) => await ExtractAsync();
         MenuBatchExport.Click += async (_, _) => await BatchExportConvertedAsync();
         CtxBatchExport.Click += async (_, _) => await BatchExportConvertedAsync();
-        MenuRename.Click += async (_, _) => await RenameRowAsync(ActiveSelectedRow());
-        CtxRename.Click += async (_, _) => await RenameRowAsync(List.SelectedItem as RowItem);
+        MenuRename.Click += async (_, _) => await RenameSelectedAsync();
+        CtxRename.Click += async (_, _) => await RenameSelectedAsync();
+        PopulateColorMenu(MenuColor);
+        PopulateColorMenu(CtxColor);
         MenuFavorite.Click += async (_, _) => await FavoriteRowAsync(ActiveSelectedRow());
         CtxFavorite.Click += async (_, _) => await FavoriteRowAsync(List.SelectedItem as RowItem);
         MenuUnfavorite.Click += (_, _) => UnfavoriteRow(ActiveSelectedRow());
@@ -63,6 +65,18 @@ public partial class MainWindow : Window
                 Vm.Open(r);
         };
         SetRadVideoButton.Click += async (_, _) => await PickRadVideoAsync();
+        AudioWaveform.ScrubPreview += ratio =>
+        {
+            if (Vm is not { AudioPreview.DurationSeconds: > 0 } vm) return;
+            UpdateAudioTimelineByRatio(ratio);
+            vm.AudioPreview.PreviewScrub(ratio * vm.AudioPreview.DurationSeconds);
+        };
+        AudioWaveform.ScrubCommitted += ratio =>
+        {
+            if (Vm is not { AudioPreview.DurationSeconds: > 0 } vm) return;
+            UpdateAudioTimelineByRatio(ratio);
+            vm.AudioPreview.SeekTo(ratio * vm.AudioPreview.DurationSeconds);
+        };
         AudioTrackHit.SizeChanged += (_, _) => UpdateAudioTimelineVisual();
         AudioTrackHit.PointerPressed += (_, e) =>
         {
@@ -255,7 +269,7 @@ public partial class MainWindow : Window
                 e.Handled = true;
                 break;
             case Key.F2:
-                _ = RenameRowAsync(vm.SelectedRow);
+                _ = RenameSelectedAsync();
                 e.Handled = true;
                 break;
         }
@@ -711,6 +725,75 @@ public partial class MainWindow : Window
             vm.SetNodeNote(node, res.Label);
         else if (res.Action == FavoriteDialogAction.Remove)
             vm.SetNodeNote(node, null);
+    }
+
+    private static readonly (string Name, string Hex)[] TagColorPresets =
+    [
+        ("Red", "#EF4444"),
+        ("Orange", "#F59E0B"),
+        ("Yellow", "#EAB308"),
+        ("Green", "#22C55E"),
+        ("Blue", "#3B82F6"),
+        ("Purple", "#A855F7"),
+        ("Pink", "#EC4899"),
+    ];
+
+    private void PopulateColorMenu(MenuItem parent)
+    {
+        foreach (var (name, hex) in TagColorPresets)
+        {
+            var colorHex = hex;
+            var mi = new MenuItem
+            {
+                Header = name,
+                Icon = new Border
+                {
+                    Width = 10,
+                    Height = 10,
+                    CornerRadius = new CornerRadius(2),
+                    Background = new SolidColorBrush(Color.Parse(colorHex)),
+                },
+            };
+            mi.Click += (_, _) => ApplyColorToSelected(colorHex);
+            parent.Items.Add(mi);
+        }
+        parent.Items.Add(new Separator());
+        var clear = new MenuItem { Header = "Clear Color" };
+        clear.Click += (_, _) => ApplyColorToSelected(null);
+        parent.Items.Add(clear);
+    }
+
+    private void ApplyColorToSelected(string? hexColor)
+    {
+        if (Vm is not { } vm) return;
+        System.Collections.Generic.List<RowItem> rows = vm.IsExplorerMode && !vm.IsGalleryView
+            ? (List.SelectedItems?.OfType<RowItem>().ToList() ?? [])
+            : (ActiveSelectedRow() is { } r ? [r] : []);
+        if (rows.Count == 0 && ActiveSelectedRow() is { } fallback)
+            rows.Add(fallback);
+        if (rows.Count > 0)
+            vm.BatchSetColor(rows, hexColor);
+    }
+
+    private async Task RenameSelectedAsync()
+    {
+        if (Vm is not { } vm) return;
+        if (vm.IsExplorerMode && !vm.IsGalleryView)
+        {
+            var selected = List.SelectedItems?.OfType<RowItem>().ToList() ?? [];
+            if (selected.Count > 1)
+            {
+                var dlg = FavoriteDialog.ForBatchRename(selected.Count);
+                var res = await dlg.ShowDialog<FavoriteDialogResult?>(this);
+                if (res is null) return;
+                if (res.Action == FavoriteDialogAction.Save)
+                    vm.BatchSetCustomLabels(selected, res.Label);
+                else if (res.Action == FavoriteDialogAction.Remove)
+                    vm.BatchSetCustomLabels(selected, null);
+                return;
+            }
+        }
+        await RenameRowAsync(ActiveSelectedRow());
     }
 
     private async Task RenameRowAsync(RowItem? row)

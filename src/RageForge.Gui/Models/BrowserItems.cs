@@ -1,6 +1,8 @@
 /* RAGEFORGE - Browser Items */
 
+using System.Collections.Concurrent;
 using System.Collections.ObjectModel;
+using Avalonia.Media;
 using CommunityToolkit.Mvvm.ComponentModel;
 using RageForge.Core.Carve;
 using RageForge.Core.Index;
@@ -86,8 +88,31 @@ public sealed partial class RowItem : ObservableObject
     public bool IsFavorite { get; init; }
     public string? FavoriteLabel { get; init; }
     public string? ResolvedName { get; init; }
+    public string? TagColor { get; init; }
     public int RowNumber { get; set; }
     public string RowNumberText => RowNumber > 0 ? RowNumber.ToString() : string.Empty;
+
+    private static readonly ConcurrentDictionary<string, (IBrush Accent, IBrush Row)> TagBrushes = new(StringComparer.OrdinalIgnoreCase);
+
+    public bool HasTagColor => !string.IsNullOrEmpty(TagColor);
+    public IBrush TagAccentBrush => GetTagBrushPair(TagColor).Accent;
+    public IBrush TagRowBrush => GetTagBrushPair(TagColor).Row;
+
+    private static (IBrush Accent, IBrush Row) GetTagBrushPair(string? hex)
+    {
+        if (string.IsNullOrWhiteSpace(hex))
+            return (Brushes.Transparent, Brushes.Transparent);
+        return TagBrushes.GetOrAdd(hex, static h =>
+        {
+            if (Color.TryParse(h, out var c))
+            {
+                var accent = new SolidColorBrush(Color.FromArgb(255, c.R, c.G, c.B));
+                var row = new SolidColorBrush(Color.FromArgb(0x2E, c.R, c.G, c.B));
+                return (accent, row);
+            }
+            return (Brushes.Transparent, Brushes.Transparent);
+        });
+    }
 
     internal bool ThumbnailRequested;
 
@@ -125,6 +150,7 @@ public sealed partial class RowItem : ObservableObject
         IsFavorite = true,
         FavoriteLabel = fav.Label,
         ResolvedName = ResolvedName,
+        TagColor = TagColor,
         RowNumber = RowNumber,
         Thumbnail = Thumbnail,
         ThumbnailRequested = ThumbnailRequested,
@@ -146,6 +172,29 @@ public sealed partial class RowItem : ObservableObject
         IsFavorite = IsFavorite,
         FavoriteLabel = label,
         ResolvedName = ResolvedName,
+        TagColor = TagColor,
+        RowNumber = RowNumber,
+        Thumbnail = Thumbnail,
+        ThumbnailRequested = ThumbnailRequested,
+    };
+
+    public RowItem WithTagColor(string? color) => string.IsNullOrWhiteSpace(color) ? this : new()
+    {
+        Name = Name,
+        Type = Type,
+        Size = Size,
+        Location = Location,
+        Offset = Offset,
+        Glyph = Glyph,
+        Folder = Folder,
+        Entry = Entry,
+        Store = Store,
+        Texture = Texture,
+        FavoriteKey = FavoriteKey,
+        IsFavorite = IsFavorite,
+        FavoriteLabel = FavoriteLabel,
+        ResolvedName = ResolvedName,
+        TagColor = color,
         RowNumber = RowNumber,
         Thumbnail = Thumbnail,
         ThumbnailRequested = ThumbnailRequested,
