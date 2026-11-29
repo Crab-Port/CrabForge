@@ -7,6 +7,7 @@ import tests.awc_test;
 import tests.shaders_test;
 import tests.ttpf_test;
 import tests.world_test;
+import tests.model_test;
 
 fn main() {
     test_zlib();
@@ -16,5 +17,6 @@ fn main() {
     test_shaders();
     test_ttpf();
     test_world();
+    test_model();
     check::finish();
 }
