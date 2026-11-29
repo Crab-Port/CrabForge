@@ -1,0 +1,30 @@
+name: Goose CI
+
+on:
+  push:
+    branches: [ goose-port ]
+  pull_request:
+    branches: [ goose-port ]
+
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ ubuntu-latest, windows-latest ]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/setup-goose
+      - name: Tests
+        shell: bash
+        run: goose build crabforge_tests.goose -o crabforge_tests && ./crabforge_tests
+      - name: Build CLI and GUI
+        shell: bash
+        run: |
+          goose build crabforge.goose -o crabforge
+          goose build crabforge_gui.goose -o crabforge_gui
+      - name: CLI end to end
+        if: runner.os == 'Linux' && hashFiles('cli/test_cli.sh') != ''
+        shell: bash
+        run: bash cli/test_cli.sh

@@ -1,0 +1,42 @@
+name: Set up Goose
+description: Builds the Goose compiler (with gfx, ui and audio) at the pinned commit, cached.
+inputs:
+  commit:
+    description: aardappel/goose commit the port is developed against
+    default: 96bc6e2
+runs:
+  using: composite
+  steps:
+    - name: Linux build dependencies
+      if: runner.os == 'Linux'
+      shell: bash
+      run: |
+        sudo apt-get update
+        sudo apt-get install -y --no-install-recommends cmake ninja-build libopus0 libopus-dev \
+          libx11-dev libxext-dev libxrandr-dev libxcursor-dev libxi-dev libxss-dev libxtst-dev \
+          libxkbcommon-dev libwayland-dev wayland-protocols libegl1-mesa-dev libgl1-mesa-dev \
+          libdrm-dev libgbm-dev libasound2-dev libpulse-dev libpipewire-0.3-dev libudev-dev libdbus-1-dev
+    - name: Cache the compiler
+      id: cache
+      uses: actions/cache@v4
+      with:
+        path: goose-src/build
+        key: goose-${{ runner.os }}-${{ inputs.commit }}-v1
+    - name: Fetch Goose
+      shell: bash
+      run: |
+        git clone --filter=blob:none https://github.com/aardappel/goose goose-src-tmp
+        git -C goose-src-tmp checkout ${{ inputs.commit }}
+        mkdir -p goose-src && cp -r goose-src-tmp/. goose-src/ && rm -rf goose-src-tmp
+    - name: Build Goose
+      if: steps.cache.outputs.cache-hit != 'true'
+      shell: bash
+      run: |
+        cmake -S goose-src -B goose-src/build -DCMAKE_BUILD_TYPE=Release -DGOOSE_BUILTIN_LIBS=gfx
+        cmake --build goose-src/build --config Release --parallel
+    - name: Put goose on PATH
+      shell: bash
+      run: |
+        for d in goose-src/build/Release goose-src/build; do
+          if [ -x "$d/goose" ] || [ -x "$d/goose.exe" ]; then echo "$GITHUB_WORKSPACE/$d" >> "$GITHUB_PATH"; break; fi
+        done

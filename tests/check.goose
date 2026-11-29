@@ -1,4 +1,7 @@
 // The smallest test harness: count failures, name each one, exit nonzero.
+import std;
+import core.fsutil;
+import core.platform;
 namespace check;
 
 var failures = 0;
@@ -22,3 +25,12 @@ fn finish() {
 }
 
 fn put32(b: u8[:], at: i64, v: u32) { for k in 4 { b[at + k] = ((v >> (8 * k)) & 0xff) as! u8; } }
+
+// A path for scratch files in the system's temporary folder.
+fn tmp(name: const u8[:]) -> u8[>..] {
+    var dir: u8[>..] = [];
+    platform::temp_dir(dir);
+    var out: u8[>..] = [];
+    fsutil::join(out, dir, name);
+    return out;
+}

@@ -22,14 +22,14 @@ fn archive(toc_end: u32, toc_stream: i64, data_stream: i64, valid_magic: bool) -
     return file;
 }
 
-let TMP = "/tmp/crabforge_carver_test.rpf";
 
-fn scan(data: const u8[:], entries: carve::Entry[>..]&, table: carve::ZStream[>..]&) {
+fn scan(TMP: const u8[:], data: const u8[:], entries: carve::Entry[>..]&, table: carve::ZStream[>..]&) {
     assert(write_file(TMP, data));
     carve::scan_archive(TMP, entries, table) { done, total => };
 }
 
 fn test_carve() {
+    let TMP = check::tmp("crabforge_carver_test.rpf");
     var entries: carve::Entry[>..] = [];
     var table: carve::ZStream[>..] = [];
 
@@ -39,7 +39,7 @@ fn test_carve() {
     check::that(sok, "carve data_start found");
     check::eq(start, rpf9::HEADER_SIZE + TOC_END, "carve data starts after the toc");
 
-    scan(good, entries, table);
+    scan(TMP, good, entries, table);
     check::eq(entries.len, 1, "carve toc streams are never scanned");
     if entries.len == 1 {
         check::eq(entries[0].offset, 0x400, "carve entry offset");
@@ -57,14 +57,14 @@ fn test_carve() {
     assert(write_file(TMP, bad));
     let s2, ok2 = carve::data_start(TMP);
     check::that(!ok2, "carve invalid header has no data start");
-    scan(bad, entries, table);
+    scan(TMP, bad, entries, table);
     check::eq(entries.len, 0, "carve invalid header scans nothing");
 
     let past = archive(0x100000, 0x100, 0x400, true);
     assert(write_file(TMP, past));
     let s3, ok3 = carve::data_start(TMP);
     check::that(!ok3, "carve toc past eof has no data start");
-    scan(past, entries, table);
+    scan(TMP, past, entries, table);
     check::eq(entries.len, 0, "carve toc past eof scans nothing");
 
     var short: u8[40] = [0; 40];
@@ -72,11 +72,11 @@ fn test_carve() {
     assert(write_file(TMP, short));
     let s4, ok4 = carve::data_start(TMP);
     check::that(!ok4, "carve truncated header has no data start");
-    scan(short, entries, table);
+    scan(TMP, short, entries, table);
     check::eq(entries.len, 0, "carve truncated header scans nothing");
 
     let cut = 0x400 + embed_file("data/carve_z2.z").len / 2;
-    scan(good[..cut], entries, table);
+    scan(TMP, good[..cut], entries, table);
     check::eq(entries.len, 0, "carve stream cut by eof is not indexed");
 
     var noise: u8[>..] = [];
@@ -89,7 +89,7 @@ fn test_carve() {
     }
     for c, i in rpf9::MAGIC { noise[i] = c; }
     check::put32(noise, 0x04, TOC_END);
-    scan(noise, entries, table);
+    scan(TMP, noise, entries, table);
     check::eq(entries.len, 0, "carve encrypted data yields no entries");
 
     let k, t = carve::kind_of("RBF0xxxx");

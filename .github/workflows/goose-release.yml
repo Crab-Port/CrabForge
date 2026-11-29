@@ -1,0 +1,72 @@
+name: Goose Release
+
+# Tags goose-v<version> are the Goose builds; the auto-updater looks only at
+# these, and at the assets named below.
+on:
+  push:
+    tags: [ 'goose-v*' ]
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    strategy:
+      matrix:
+        include:
+          - os: ubuntu-latest
+            asset: CrabForge-goose-linux-x64.tar.gz
+          - os: windows-latest
+            asset: CrabForge-goose-win-x64.zip
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/setup-goose
+      - name: Check the version matches the tag
+        shell: bash
+        run: |
+          want="${GITHUB_REF_NAME#goose-v}"
+          grep -q "let VERSION = \"$want\";" core/update/updater.goose || { echo "core/update/updater.goose VERSION is not $want"; exit 1; }
+      - name: Tests
+        shell: bash
+        run: goose build crabforge_tests.goose -o crabforge_tests && ./crabforge_tests
+      - name: Build
+        shell: bash
+        run: |
+          mkdir -p dist
+          ext=""; [ "$RUNNER_OS" = "Windows" ] && ext=".exe"
+          goose build crabforge_gui.goose -o "dist/crabforge_gui$ext"
+          goose build crabforge.goose -o "dist/crabforge$ext"
+          cp README.md LICENSE COPYING THIRD_PARTY_NOTICES.md dist/
+          cp gui/fonts/*-LICENSE.txt dist/
+      - name: Bundle libopus (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          vcpkg install opus:x64-windows
+          Copy-Item "$env:VCPKG_INSTALLATION_ROOT/installed/x64-windows/bin/opus.dll" dist/
+      - name: Package (Linux)
+        if: runner.os == 'Linux'
+        run: tar -czf ${{ matrix.asset }} -C dist .
+      - name: Package (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: Compress-Archive -Path dist/* -DestinationPath ${{ matrix.asset }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.asset }}
+          path: ${{ matrix.asset }}
+
+  release:
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          merge-multiple: true
+      - uses: softprops/action-gh-release@v2
+        with:
+          name: CrabForge (Goose) ${{ github.ref_name }}
+          files: |
+            CrabForge-goose-linux-x64.tar.gz
+            CrabForge-goose-win-x64.zip

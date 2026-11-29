@@ -307,7 +307,7 @@ fn test_glb(s: model::MeshSet&) {
     s.meshes[0].has_texture_hash = true;
     s.meshes[0].texture_hash = 0x0123456789abcdef;
     s.meshes[0].texture_cutout = true;
-    let path = "/tmp/crabforge_model_test.glb";
+    let path = check::tmp("crabforge_model_test.glb");
     eq_text(model::write_glb(s, path), "", "model glb written");
     var file: u8[>..] = [];
     check::that(read_file(path, file), "model glb read back");
@@ -461,12 +461,12 @@ let HASH_A: u64 = 0x1111222233334444;   // 32x32 RGBA8 in the ttpf fixture
 let HASH_B: u64 = 0x5555666677778888;   // 16x16 BC1
 
 fn test_catalog() {
-    let dir = "/tmp/crabforge_model_catalog";
+    let dir = check::tmp("crabforge_model_catalog");
     make_dir(dir);
     let store = embed_file("data/ttpf_store.bin");
-    check::that(write_file("/tmp/crabforge_model_catalog/b.ttpf", store), "model catalog fixture written");
-    write_file("/tmp/crabforge_model_catalog/A.ttpf", store);
-    write_file("/tmp/crabforge_model_catalog/junk.ttpf", "not a store");
+    check::that(write_file(str(dir, "/b.ttpf"), store), "model catalog fixture written");
+    write_file(str(dir, "/A.ttpf"), store);
+    write_file(str(dir, "/junk.ttpf"), "not a store");
     var c = model::TextureCatalog { .. };
     model::build_catalog(c, dir, 0);
     check::eq(c.stores.len, 2, "model catalog skips a broken store");
@@ -533,12 +533,16 @@ fn test_catalog() {
         check::eq(s.textures[m.texture].width, 32, "model streamed texture width");
     }
     check::eq(m.params_count, 1, "model streamed texture params");
+    let textures_before = s.textures.len;
+    check::eq(model::extract_meshes(r, s, c, -1, 1), 1, "model second model extracted into the same set");
+    check::eq(s.textures.len, textures_before, "model streamed texture shared across extractions");
+    check::eq(s.meshes[1].texture, m.texture, "model second model reuses the texture index");
 
     let moved: float4x4 = [float4 { 1.0, 0.0, 0.0, 0.0 }, float4 { 0.0, 1.0, 0.0, 0.0 }, float4 { 0.0, 0.0, 1.0, 0.0 }, float4 { 5.0, 0.0, 2.0, 1.0 }];
     let insts: model::Instance[3] = [model::Instance { model: 0, transform: float4x4_identity },
                                      model::Instance { model: 0, transform: moved },
                                      model::Instance { model: 3, transform: moved }];
-    let path = "/tmp/crabforge_model_scene.glb";
+    let path = check::tmp("crabforge_model_scene.glb");
     eq_text(model::write_scene(s, insts, path), "", "model scene written");
     var file: u8[>..] = [];
     read_file(path, file);
@@ -574,7 +578,7 @@ fn test_fuzz() {
         model::render(s, 24, 24, 0.5, 0.25, px);
         var normals: float3[>..] = [];
         for &m in s.meshes { model::mesh_normals(s, m, normals); }
-        model::write_glb(s, "/tmp/crabforge_model_fuzz.glb");
+        model::write_glb(s, check::tmp("crabforge_model_fuzz.glb"));
         runs++;
     }
     check::eq(runs, 300, "model damaged drawables never abort");

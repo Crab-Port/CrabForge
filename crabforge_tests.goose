@@ -8,6 +8,7 @@ import tests.shaders_test;
 import tests.ttpf_test;
 import tests.world_test;
 import tests.model_test;
+import tests.update_test;
 
 fn main() {
     test_zlib();
@@ -18,5 +19,6 @@ fn main() {
     test_ttpf();
     test_world();
     test_model();
+    test_update();
     check::finish();
 }

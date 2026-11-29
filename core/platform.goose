@@ -1,6 +1,7 @@
 // Bindings to native/platform.c (listed in each root's .build sidecar).
 
 import std;
+import os;
 namespace platform;
 
 extern fn cf_stat(path: const u8&, size: i64&, mtime_ns: i64&) -> i32;
@@ -53,4 +54,20 @@ fn exe_path(out: u8[>..]&) -> bool {
     if n <= 0 { return false; }
     out.append(buf[..n]);
     return true;
+}
+
+extern fn cf_is_windows() -> i32;
+fn is_windows() -> bool { cf_is_windows() != 0 }
+
+// A writable folder for temporary files, without a trailing separator.
+fn temp_dir(out: u8[>..]&) {
+    if is_windows() {
+        if env("TEMP", out) && out.len > 0 { return; }
+        out.clear();
+        env("LOCALAPPDATA", out);
+        return;
+    }
+    if env("TMPDIR", out) && out.len > 0 { return; }
+    out.clear();
+    out.append("/tmp");
 }

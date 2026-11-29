@@ -33,6 +33,15 @@ int32_t cf_stat(const uint8_t *path, int64_t *size, int64_t *mtime_ns)
 }
 #endif
 
+int32_t cf_is_windows(void)
+{
+#ifdef _WIN32
+    return 1;
+#else
+    return 0;
+#endif
+}
+
 /* Subprocesses: argv arrives as NUL-separated strings (count of them in argc),
    stdout/stderr go to out_path when given (NUL-terminated, may be empty). */
 
