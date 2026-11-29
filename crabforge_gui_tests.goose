@@ -6,11 +6,13 @@ import os;
 import tests.check;
 import gui.settings;
 import tests.gui_audio_test;
+import tests.gui_click_test;
 
 fn main() {
     // Settings files these tests write go to scratch, never to the user's profile.
     settings::base_override.append(check::tmp("crabforge_gui_tests_data"));
     make_dir(settings::base_override);
     test_gui_audio();
+    test_gui_click();
     check::finish();
 }

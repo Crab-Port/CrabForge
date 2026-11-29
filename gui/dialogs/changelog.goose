@@ -10,7 +10,7 @@ namespace dialogs;
 fn draw_changelog(ctx: ui::Context, w: f32, h: f32) {
     let dw: f32 = 540.0;
     let dh = min(520.0, h - 40.0);
-    if !begin(ctx, "What's New in CrabForge", w, h, dw, dh) { active = NONE; return; }
+    if !begin(ctx, "What's New in CrabForge", w, h, dw, dh) { end_closed(ctx); return; }
     ui::layout_row_dynamic(ctx, 18.0, 1);
     subtle(ctx, "Recent highlights, performance improvements, and fixes.");
     ui::layout_row_dynamic(ctx, dh - 110.0, 1);

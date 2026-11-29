@@ -5,6 +5,7 @@
 
 import std;
 import ui;
+import gui.gate;
 import gui.theme;
 import gui.audio.rows;
 import gui.audio.meta_cache;
@@ -85,7 +86,7 @@ fn group_row(ctx: ui::Context, glyph: const u8[:], name: const u8[:], count: i64
     let cw = ui::text_width(mono(ctx), c) + 2.0 * CELL_PAD + 2.0;
     cell(ctx, r, r.x + 22.0, r.w - 22.0 - cw, name, theme::pal.text, false);
     cell_in(ctx, mono(ctx), r, r.x + r.w - cw, cw, c, theme::pal.subtle, true);
-    if state == ui::WIDGET_VALID && ui::input_is_mouse_hovering_rect(ctx, r) { ui::tooltip(ctx, tip); }
+    if state == ui::WIDGET_VALID && gate::hovering(ctx, r) { ui::tooltip(ctx, tip); }
     return hit(ctx, state, r).clicked;
 }
 

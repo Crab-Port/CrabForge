@@ -10,10 +10,12 @@ import ui;
 import gui.render.camera;
 import gui.render.mesh_data;
 import gui.render.gpu;
+import gui.render.speed;
+import gui.render.pointer;
+import gui.gate;
 import core.model.mesh;
 namespace render;
 
-fn inside(r: ui::Rect, p: float2) -> bool { p.x >= r.x && p.y >= r.y && p.x < r.x + r.w && p.y < r.y + r.h }
 
 fn ctrl_held() -> bool { gfx::key_down("Left Ctrl") || gfx::key_down("Right Ctrl") }
 fn alt_held() -> bool { gfx::key_down("Left Alt") || gfx::key_down("Right Alt") }
@@ -32,39 +34,29 @@ fn held_keys() -> Keys {
     };
 }
 
-// Mouse and keys for the view whose image is at r (ui units). A press
-// inside gives it the keyboard; a press elsewhere takes it away.
-fn take_input(ctx: ui::Context, v: View&, r: ui::Rect, scale: f32, dt: f32) {
+fn pointer_now(scale: f32) -> Pointer {
     let px = gfx::mouse_pos();
     let p = float2 { px.x / scale, px.y / scale };
-    let over = inside(r, p) && gfx::mouse_in_window();
-    let buttons = [gfx::MOUSE_LEFT, gfx::MOUSE_RIGHT, gfx::MOUSE_MIDDLE];
-    for b in buttons {
-        if !gfx::mouse_pressed(b) { continue; }
-        v.focused = over;
-        if over {
-            v.dragging = true;
-            v.panning = b != gfx::MOUSE_LEFT;
-            v.last = p;
-        }
+    var double_click = false;
+    for e in gfx::events() {
+        if e.kind == gfx::EVENT_MOUSE_BUTTON && e.down && e.clicks == 2 { double_click = true; }
     }
-    if over {
-        for e in gfx::events() {
-            if e.kind == gfx::EVENT_MOUSE_BUTTON && e.down && e.clicks == 2 { reset_view(v.cam); }
-        }
-        let wheel = gfx::mouse_wheel();
-        if wheel != 0.0 { zoom(v.cam, wheel); }
-    }
-    if v.dragging {
-        if !gfx::mouse_down(gfx::MOUSE_LEFT) && !gfx::mouse_down(gfx::MOUSE_RIGHT) && !gfx::mouse_down(gfx::MOUSE_MIDDLE) {
-            v.dragging = false;
-        } else {
-            drag(v.cam, p.x - v.last.x, p.y - v.last.y, v.panning);
-            v.last = p;
-        }
-    }
-    if v.focused && !ui::wants_keyboard(ctx) && gfx::focused() {
-        apply_movement(v.cam, held_keys(), dt);
+    return Pointer {
+        p: p,
+        in_window: gfx::mouse_in_window(),
+        pressed: [gfx::mouse_pressed(gfx::MOUSE_LEFT), gfx::mouse_pressed(gfx::MOUSE_RIGHT), gfx::mouse_pressed(gfx::MOUSE_MIDDLE)],
+        down: gfx::mouse_down(gfx::MOUSE_LEFT) || gfx::mouse_down(gfx::MOUSE_RIGHT) || gfx::mouse_down(gfx::MOUSE_MIDDLE),
+        double_click: double_click,
+        wheel: gfx::mouse_wheel(),
+        blocked: gate::blocked(p),
+    };
+}
+
+// Mouse and keys for the view whose image is at r (ui units).
+fn take_input(ctx: ui::Context, v: View&, r: ui::Rect, scale: f32, dt: f32) {
+    pointer_input(v.pointer, v.cam, r, pointer_now(scale));
+    if v.pointer.focused && !ui::wants_keyboard(ctx) && !gate::keys_blocked() && gfx::focused() {
+        apply_movement(v.cam, held_keys(), dt, speed_scale());
     }
 }
 

@@ -14,6 +14,7 @@ import math;
 import dictionary;
 import gfx;
 import gui.render.camera;
+import gui.render.pointer;
 import gui.render.atmosphere;
 import gui.render.mesh_data;
 import gui.render.shaders;
@@ -131,10 +132,7 @@ struct View {
     wireframe: bool = false,
     chunks: i64 = 0,
     has_single: bool = false,
-    dragging: bool = false,
-    panning: bool = false,
-    last: float2 = float2 { 0.0, 0.0 },
-    focused: bool = false,
+    pointer: PointerState = PointerState {},
     last_frame: f64 = 0.0,
     last_eye: float3 = float3 { 0.0, 0.0, 0.0 },
     // The eye while streaming, in game space, and its height over the

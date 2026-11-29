@@ -6,6 +6,7 @@ import std;
 import vec;
 import gfx;
 import ui;
+import gui.gate;
 import gui.theme;
 import gui.icons;
 import gui.game;
@@ -128,7 +129,7 @@ fn row(ctx: ui::Context, k: i64, w: f32) {
     let state, r = ui::widget(ctx);
     if state == ui::WIDGET_INVALID { return; }
     let item = items[k];
-    let hovered = state == ui::WIDGET_VALID && ui::input_is_mouse_hovering_rect(ctx, r);
+    let hovered = state == ui::WIDGET_VALID && gate::hovering(ctx, r);
     if k == selected { ui::fill_rect(ctx, r, 2.0, theme::with_alpha(theme::pal.accent, 90)); }
     else if hovered { ui::fill_rect(ctx, r, 2.0, theme::pal.hover); }
     let right = r.x + r.w - 14.0;
@@ -150,9 +151,9 @@ fn row(ctx: ui::Context, k: i64, w: f32) {
     var l: u8[>..] = [];
     explorer::row_location(l, item);
     explorer::text_in(ctx, ui::rect(loc_x + 6.0, r.y, 188.0, r.h), l, theme::fonts.text, theme::pal.subtle, false);
-    if state != ui::WIDGET_VALID || dialogs::is_open() { return; }
-    if hovered && (ui::input_is_mouse_pressed(ctx, ui::BUTTON_LEFT) || ui::input_is_mouse_pressed(ctx, ui::BUTTON_RIGHT)) { selected = k; }
-    if ui::input_is_mouse_click_in_rect(ctx, ui::BUTTON_DOUBLE, r) { open_selected(); }
+    if state != ui::WIDGET_VALID { return; }
+    if hovered && (gate::pressed(ctx, ui::BUTTON_LEFT) || gate::pressed(ctx, ui::BUTTON_RIGHT)) { selected = k; }
+    if gate::click_in(ctx, ui::BUTTON_DOUBLE, r) { open_selected(); }
 }
 
 fn headers(ctx: ui::Context) {
@@ -171,8 +172,8 @@ fn headers(ctx: ui::Context) {
 }
 
 fn context_menu(ctx: ui::Context, area: ui::Rect) {
-    if dialogs::is_open() { return; }
-    if !ui::contextual_begin(ctx, 0, float2 { 210.0, 120.0 }, area) { return; }
+    if !ui::contextual_begin(ctx, 0, float2 { 210.0, 120.0 }, gate::trigger(ctx, area)) { return; }
+    let outer = gate::enter_popup(ctx);
     ui::layout_row_dynamic(ctx, 22.0, 1);
     ui::style_push_font(ctx, theme::fonts.bold);
     let open = ui::contextual_item_label(ctx, "Open", ui::TEXT_LEFT);
@@ -184,6 +185,7 @@ fn context_menu(ctx: ui::Context, area: ui::Rect) {
         var r = explorer::Row { kind: -1, ref: -1 };
         if current(r) { gfx::set_clipboard(display_of(r)); }
     }
+    gate::leave(outer);
     ui::contextual_end(ctx);
 }
 
@@ -226,11 +228,7 @@ fn draw(ctx: ui::Context, w: f32, h: f32) {
     st.combo.sym_hover = ui::SYMBOL_CHEVRON_DOWN;
     st.combo.sym_active = ui::SYMBOL_CHEVRON_DOWN;
     ui::push_style(ctx, st);
-    if ui::combo_begin_label(ctx, FILTERS[filter], float2 { 140.0, 170.0 }) {
-        ui::layout_row_dynamic(ctx, 22.0, 1);
-        for f, i in FILTERS { if ui::combo_item_label(ctx, f, ui::TEXT_LEFT) && filter != i { filter = i; dirty = true; } }
-        ui::combo_end(ctx);
-    }
+    if gate::combobox(ctx, FILTERS, filter, 22, float2 { 140.0, 170.0 }) { dirty = true; }
     ui::pop_style(ctx);
     ui::layout_row_push(ctx, 80.0);
     if ui::button_label(ctx, "Open") { open_selected(); }

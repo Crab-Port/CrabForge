@@ -157,10 +157,13 @@ fn drag(c: Camera&, dx: f32, dy: f32, panning: bool) {
     }
 }
 
+// The wheel turned by `wheel` notches this frame (positive: away from the
+// user, zooming in): 1.1 times nearer per notch, as the original's one step
+// per wheel event, and a fraction of a step for a touchpad's fraction of a
+// notch, so a scroll gesture zooms in proportion to its length.
 fn zoom(c: Camera&, wheel: f32) {
     let most = if c.streaming { max(4000.0, c.view_radius * 0.8) } else { c.radius * 40.0 };
-    let f: f32 = if wheel > 0.0 { 1.0 / 1.1 } else { 1.1 };
-    c.distance = clamp(c.distance * f, min(c.radius * 0.05, 1.0), most);
+    c.distance = clamp(c.distance * pow(1.1 as f32, -wheel), min(c.radius * 0.05, 1.0), most);
 }
 
 // The movement keys held this frame, as ModelViewport's key set has them.
@@ -170,8 +173,9 @@ struct Keys {
 
 fn any_move(k: Keys) -> bool { k.forward || k.back || k.right || k.left || k.up || k.down }
 
-// Flies the target; false when no movement key is held.
-fn apply_movement(c: Camera&, k: Keys, dt: f32) -> bool {
+// Flies the target; false when no movement key is held. `scale` is the
+// views' speed setting, a factor on the original's speed.
+fn apply_movement(c: Camera&, k: Keys, dt: f32, scale: f32 = 1.0) -> bool {
     let forward = -float3 { cos(c.pitch) * sin(c.yaw), sin(c.pitch), cos(c.pitch) * cos(c.yaw) };
     let up = float3 { 0.0, 1.0, 0.0 };
     let right = normalize(cross(forward, up));
@@ -184,7 +188,7 @@ fn apply_movement(c: Camera&, k: Keys, dt: f32) -> bool {
     if k.down { move = move - up; }
     if move.x == 0.0 && move.y == 0.0 && move.z == 0.0 { return false; }
     let base_speed = if c.streaming { 2.5 * clamp(c.distance, 2.0, 40.0) } else { max(c.radius * 0.35, 2.0) };
-    let speed = base_speed * (if k.fast { 4.0 } else { 1.0 }) * (if k.slow { 0.25 } else { 1.0 });
+    let speed = base_speed * scale * (if k.fast { 4.0 } else { 1.0 }) * (if k.slow { 0.25 } else { 1.0 });
     c.pan = c.pan + normalize(move) * (speed * dt);
     return true;
 }

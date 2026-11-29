@@ -11,7 +11,7 @@ namespace dialogs;
 fn draw_custom_tags(ctx: ui::Context, w: f32, h: f32) {
     let dw: f32 = 420.0;
     let dh = min(480.0, h - 40.0);
-    if !begin(ctx, "Custom Tags", w, h, dw, dh) { active = NONE; return; }
+    if !begin(ctx, "Custom Tags", w, h, dw, dh) { end_closed(ctx); return; }
     ui::layout_row_dynamic(ctx, 22.0, 2);
     var names = stores::show_custom_names;
     if ui::checkbox_label(ctx, "Show Custom Names", names) { stores::set_show_custom_names(names); }

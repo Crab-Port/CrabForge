@@ -20,6 +20,7 @@ import gui.render.gpu;
 import gui.render.view;
 import gui.render.jobs;
 import gui.render.overlay;
+import gui.gate;
 namespace pedsview;
 
 let V = render::VIEW_PEDS;
@@ -28,7 +29,7 @@ let KIND_LABELS = ["Cutscene", "Story", "Unique", "Special", "Player", "World pe
 let SIDE_W: f32 = 300.0;
 let ROW_H: f32 = 26.0;
 let SEARCH_DEBOUNCE: f64 = 0.18;
-let HELP = "Left drag: rotate · Right drag: pan · Wheel: zoom · Double-click: reset";
+let HELP = "Left drag: rotate · Right drag: pan · Wheel: zoom · WASD: move · Shift/Ctrl: faster/slower · Speed: move speed · Double-click: reset";
 
 var lib_generation = -1;               // game::generation the list was shown for
 var faces = peds::FacePresets {};
@@ -275,9 +276,11 @@ fn poll_dialog() {
 fn side(ctx: ui::Context, h: f32) {
     ui::layout_row_dynamic(ctx, ROW_H, 1);
     if render::search_field(ctx, search, "Search characters by name...") { search_changed_at = gfx::time(); }
-    ui::layout_row_dynamic(ctx, ROW_H, 1);
-    if ui::widget_is_hovered(ctx) { ui::tooltip(ctx, "Show people, animals or both"); }
-    filter = ui::combo(ctx, FILTERS, filter, 22, float2 { 280.0, 100.0 });
+    ui::layout_row_dynamic(ctx, ROW_H, 2);
+    let over_filter = ui::widget_is_hovered(ctx);
+    filter = gate::combo(ctx, FILTERS, filter, 22, float2 { 140.0, 100.0 });
+    render::combo_tip(ctx, over_filter, "Show people, animals or both");
+    render::speed_combo(ctx);
     ui::layout_row_dynamic(ctx, ROW_H, 1);
     let can_export = has_meshes && !exporting;
     if !can_export { ui::widget_disable_begin(ctx); }

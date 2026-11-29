@@ -26,7 +26,7 @@ fn pressed_key() -> u8[>..] {
 
 fn draw_keybindings(ctx: ui::Context, w: f32, h: f32) {
     let dw: f32 = 420.0;
-    if !begin(ctx, "Keybindings", w, h, dw, 330.0) { active = NONE; capturing = -1; return; }
+    if !begin(ctx, "Keybindings", w, h, dw, 330.0) { capturing = -1; end_closed(ctx); return; }
     ui::layout_row_dynamic(ctx, 34.0, 1);
     wrapped(ctx, "Click a button, then press any key to rebind. Applies within the active directory only.", theme::pal.subtle);
     var esc_used = false;

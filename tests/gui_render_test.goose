@@ -15,6 +15,11 @@ import ui;
 import gui.theme;
 import gui.icons;
 import gui.render.overlay;
+import os;
+import gui.render.speed;
+import gui.render.pointer;
+import gui.stores.textmap;
+import gui.stores.view_speed;
 namespace gui_render_test;
 
 fn near(a: f32, b: f32, eps: f32 = 1e-3) -> bool { abs(a - b) <= eps }
@@ -148,6 +153,99 @@ fn fitting() {
     check::that(tiny == render::ELLIPSIS, "no room leaves the ellipsis alone");
 }
 
+fn zoom_steps() {
+    var c = render::Camera { radius: 10.0, distance: 20.0, .. };
+    render::zoom(c, 1.0);
+    check::that(near(c.distance, 20.0 / 1.1), "a wheel notch away zooms in 1.1 times");
+    render::zoom(c, -1.0);
+    check::that(near(c.distance, 20.0), "a notch back zooms out again");
+    render::zoom(c, 0.5);
+    check::that(near(c.distance, 20.0 / sqrt(1.1 as f32)), "half a notch is half a step");
+    c.distance = 20.0;
+    for i in 10 { render::zoom(c, 0.1); }
+    check::that(near(c.distance, 20.0 / 1.1), "ten tenths of a notch make one notch");
+    render::zoom(c, 0.0);
+    check::that(near(c.distance, 20.0 / 1.1), "no scroll, no zoom");
+    render::zoom(c, 500.0);
+    check::that(near(c.distance, 0.5), "zooming in stops at a twentieth of the radius");
+    render::zoom(c, -500.0);
+    check::that(near(c.distance, 400.0), "zooming out stops at 40 radii");
+    var w = render::Camera { streaming: true, view_radius: 3000.0, radius: 140.0, distance: 300.0, .. };
+    render::zoom(w, -500.0);
+    check::that(near(w.distance, 4000.0), "streaming zooms out to 4 km");
+}
+
+fn speeds() {
+    let dir = check::tmp("crabforge_view_speed_test");
+    make_dir(dir);
+    delete_file(str(dir, "/viewspeed.txt"));
+    stores::test_dir.clear();
+    stores::test_dir.append(dir);
+    check::that(near(stores::load_view_speed() as f32, 1.0), "no file: the original speed");
+    render::speed_loaded = false;
+    check::eq(render::current_speed(), render::DEFAULT_SPEED, "the default preset is 1x");
+    render::set_speed(1);
+    var text: u8[>..] = [];
+    check::that(read_file(str(dir, "/viewspeed.txt"), text) && text == "0.25", str("the speed is saved as 0.25: ", text));
+    render::speed_loaded = false;
+    render::speed_index = render::DEFAULT_SPEED;
+    check::eq(render::current_speed(), 1, "and read back");
+    check::that(near(render::speed_scale(), 0.25), "0.25 times the original");
+    assert(write_file(str(dir, "/viewspeed.txt"), "fast"));
+    check::that(near(stores::load_view_speed() as f32, 1.0), "a file that holds no number gives 1x");
+    check::eq(render::nearest_speed(0.3), 1, "a hand-written 0.3 lands on 0.25x");
+    check::eq(render::nearest_speed(3.0), 5, "3 lands on 4x");
+    check::eq(render::nearest_speed(-2.0), render::DEFAULT_SPEED, "a negative factor is ignored");
+    render::set_speed(render::DEFAULT_SPEED);
+    stores::test_dir.clear();
+
+    var a = render::Camera { radius: 10.0, distance: 26.0, .. };
+    var b = render::Camera { radius: 10.0, distance: 26.0, .. };
+    let keys = render::Keys { forward: true, .. };
+    render::apply_movement(a, keys, 0.5, 1.0);
+    render::apply_movement(b, keys, 0.5, 0.25);
+    check::that(near(length(b.pan), length(a.pan) * 0.25), "0.25x moves a quarter as far");
+    var s = render::Camera { radius: 10.0, distance: 26.0, .. };
+    render::apply_movement(s, render::Keys { forward: true, fast: true, .. }, 0.5, 0.25);
+    check::that(near(length(s.pan), length(a.pan)), "Shift still multiplies by 4 on top");
+}
+
+fn pointer() {
+    let r = ui::rect(100.0, 100.0, 400.0, 300.0);
+    var s = render::PointerState {};
+    var cam = render::Camera { radius: 10.0, distance: 26.0, .. };
+    var m = render::Pointer { p: float2 { 300.0, 250.0 }, in_window: true, pressed: [true, false, false], down: true,
+                              double_click: false, wheel: 1.0, blocked: true };
+    render::pointer_input(s, cam, r, m);
+    check::that(!s.dragging && !s.focused, "a press on something above the view starts no drag");
+    check::that(near(cam.distance, 26.0), "nor does its wheel zoom");
+    cam.yaw = 2.0;
+    m.pressed = [false, false, false];
+    m.double_click = true;
+    render::pointer_input(s, cam, r, m);
+    check::that(near(cam.yaw, 2.0), "nor does its double click reset");
+    m.blocked = false;
+    m.double_click = false;
+    m.pressed = [true, false, false];
+    render::pointer_input(s, cam, r, m);
+    check::that(s.dragging && s.focused && !s.panning, "the same press on the view starts a turn");
+    check::that(near(cam.distance, 26.0 / 1.1), "and the wheel zooms");
+    m.p = float2 { 320.0, 250.0 };
+    m.pressed = [false, false, false];
+    m.wheel = 0.0;
+    m.blocked = true;
+    render::pointer_input(s, cam, r, m);
+    check::that(s.dragging && near(cam.yaw, 2.0 - 20.0 * 0.008), "a drag begun in the view goes on over a menu");
+    m.down = false;
+    render::pointer_input(s, cam, r, m);
+    check::that(!s.dragging, "and ends when the button is let go");
+    m.p = float2 { 50.0, 50.0 };
+    m.pressed = [true, false, false];
+    m.blocked = false;
+    render::pointer_input(s, cam, r, m);
+    check::that(!s.focused && !s.dragging, "a press beside the view takes its keyboard away");
+}
+
 fn ::test_gui_render() {
     gui_render_test::camera();
     gui_render_test::detail();
@@ -155,4 +253,7 @@ fn ::test_gui_render() {
     gui_render_test::streaming();
     gui_render_test::mesh_data();
     gui_render_test::fitting();
+    gui_render_test::zoom_steps();
+    gui_render_test::speeds();
+    gui_render_test::pointer();
 }

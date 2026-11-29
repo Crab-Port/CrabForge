@@ -8,6 +8,8 @@ import math;
 import gfx;
 import ui;
 import gui.theme;
+import gui.render.speed;
+import gui.gate;
 namespace render;
 
 let CLEAR = ui::Color { 0, 0, 0, 0 };
@@ -108,6 +110,30 @@ fn search_field(ctx: ui::Context, text: u8[..256]&, placeholder: const u8[:]) ->
     return text != before;
 }
 
+// A combo box's tooltip, drawn after the box: Nuklear opens no combo box
+// while a tooltip of the same window is already up that frame.
+fn combo_tip(ctx: ui::Context, hovered: bool, tip: const u8[:]) {
+    if hovered { ui::tooltip(ctx, tip); }
+}
+
+// The views' movement speed as a combo box in the next place of the row:
+// "Speed 1x" closed, the presets when open. One setting for every view.
+fn speed_combo(ctx: ui::Context) {
+    let hovered = ui::widget_is_hovered(ctx);
+    let row_h = line_height(theme::fonts.text) + 6.0;
+    let size = float2 { max(ui::widget_width(ctx), 90.0), SPEEDS.len * (row_h + 4.0) + 8.0 };
+    if ui::combo_begin_label(ctx, str("Speed ", SPEED_LABELS[current_speed()]), size) {
+        let outer = gate::enter_popup(ctx);
+        ui::layout_row_dynamic(ctx, row_h, 1);
+        for label, i in SPEED_LABELS {
+            if ui::combo_item_label(ctx, label, ui::TEXT_LEFT) { set_speed(i); }
+        }
+        gate::leave(outer);
+        ui::combo_end(ctx);
+    }
+    combo_tip(ctx, hovered, "Movement speed for WASD; Shift goes 4 times faster, Ctrl 4 times slower");
+}
+
 // The height of a details list's row, for list_view_begin.
 fn list_row_height() -> i64 { (line_height(theme::fonts.text) + 8.0) as i64 }
 
@@ -132,12 +158,7 @@ fn list_row(ctx: ui::Context, w: f32, kind_w: f32, icon: const u8[:], name: cons
     let bounds = ui::widget_bounds(ctx);
     let label = str(icon, "  ", name);
     let picked = ui::selectable_label(ctx, fit_text(theme::fonts.text, label, name_w - 8.0), ui::TEXT_LEFT, value);
-    var twice = false;
-    if ui::input_is_mouse_hovering_rect(ctx, bounds) {
-        for e in gfx::events() {
-            if e.kind == gfx::EVENT_MOUSE_BUTTON && e.down && e.clicks == 2 { twice = true; }
-        }
-    }
+    let twice = gate::click_in(ctx, ui::BUTTON_DOUBLE, bounds);
     ui::layout_row_push(ctx, kind_w);
     ui::label_colored(ctx, kind, ui::TEXT_RIGHT, theme::pal.subtle);
     ui::layout_row_end(ctx);

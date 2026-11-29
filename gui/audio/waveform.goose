@@ -5,6 +5,7 @@
 import std;
 import math;
 import ui;
+import gui.gate;
 namespace audioplay;
 
 let BIN_COUNT = 512;
@@ -110,11 +111,11 @@ fn scrub(ctx: ui::Context, id: i64, state: i64, r: ui::Rect, enabled: bool, tip:
     let ratio = clamp(((m.pos.x - r.x) / r.w) as f64, 0.0, 1.0);
     if scrubbing != id {
         if scrubbing == SCRUB_NONE && enabled && state == ui::WIDGET_VALID &&
-           ui::input_is_mouse_click_down_in_rect(ctx, ui::BUTTON_LEFT, r, true) {
+           gate::click_down_in(ctx, ui::BUTTON_LEFT, r) {
             scrubbing = id;
             return ratio, false;
         }
-        if state == ui::WIDGET_VALID && ui::input_is_mouse_hovering_rect(ctx, r) { ui::tooltip(ctx, tip); }
+        if state == ui::WIDGET_VALID && gate::hovering(ctx, r) { ui::tooltip(ctx, tip); }
         return -1.0, false;
     }
     if ui::input_is_mouse_down(ctx, ui::BUTTON_LEFT) { return ratio, false; }

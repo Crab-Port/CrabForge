@@ -82,7 +82,7 @@ fn draw_index_prompt(ctx: ui::Context, w: f32, h: f32) {
     let body_h = text_lines(body, dw - 40.0) * 17.0;
     let dh = 176.0 + body_h + (if bink { 124.0 } else { 0.0 }) + (if ip_rad_checked && !bink { 24.0 } else { 0.0 });
     let title = if ip_first_launch { "Welcome to CrabForge" } else { "Build Asset Index?" };
-    if !begin(ctx, title, w, h, dw, dh) { active = NONE; return; }
+    if !begin(ctx, title, w, h, dw, dh) { end_closed(ctx); return; }
     // The Lucide glyph is in the text font only, so it sits in a column of its own.
     ui::layout_row_begin(ctx, ui::STATIC, 26.0, 2);
     ui::layout_row_push(ctx, 22.0);

@@ -83,7 +83,7 @@ fn answer(ctx: ui::Context, action: i64) {
 
 fn draw_favorite(ctx: ui::Context, w: f32, h: f32) {
     let dw: f32 = 440.0;
-    if !begin(ctx, fav_title, w, h, dw, 176.0) { active = NONE; return; }
+    if !begin(ctx, fav_title, w, h, dw, 176.0) { end_closed(ctx); return; }
     ui::layout_row_dynamic(ctx, 22.0, 1);
     bold(ctx, "Favorite name:");
     ui::layout_row_dynamic(ctx, 28.0, 1);

@@ -7,6 +7,7 @@ import std;
 import math;
 import gfx;
 import ui;
+import gui.gate;
 import gui.theme;
 import gui.viewer.logic;
 namespace viewer;
@@ -131,7 +132,7 @@ fn image_host(ctx: ui::Context, host: ui::Rect, live: bool, hint: const u8[:]) {
     defer ui::push_scissor(ctx, ui::window_get_bounds(ctx));
     ui::push_scissor(ctx, host);
     ui::fill_rect(ctx, host, 0.0, theme::pal.viewport);
-    let over = live && ui::input_is_mouse_hovering_rect(ctx, host);
+    let over = live && gate::hovering(ctx, host);
     if pic.tex.id != 0 && pic.w > 0 {
         let m = ui::input_mouse(ctx);
         if over && m.scroll_delta.y != 0.0 {
@@ -139,8 +140,8 @@ fn image_host(ctx: ui::Context, host: ui::Rect, live: bool, hint: const u8[:]) {
             zoom = wheel_zoom(zoomed, zoom, fit, m.scroll_delta.y > 0.0);
             zoomed = true;
         }
-        if over && ui::input_is_mouse_click_down_in_rect(ctx, ui::BUTTON_DOUBLE, host, true) { reset_zoom(); }
-        if zoomed && over && ui::input_is_mouse_click_down_in_rect(ctx, ui::BUTTON_LEFT, host, true) {
+        if over && gate::click_down_in(ctx, ui::BUTTON_DOUBLE, host) { reset_zoom(); }
+        if zoomed && over && gate::click_down_in(ctx, ui::BUTTON_LEFT, host) {
             panning = true;
             pan_from = m.pos;
         }

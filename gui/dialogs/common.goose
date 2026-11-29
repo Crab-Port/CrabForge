@@ -1,13 +1,16 @@
-// The dialogs are Nuklear popups over the main window, one open at a time;
-// while one is, the window under it takes no input, as a modal dialog.
-// Each dialog file draws its own; a dialog that answers its opener leaves
-// the answer in its namespace for the opener to take.
+// The dialogs are modal windows over everything else, one open at a time,
+// as the C# dialogs were: drawn last each frame, they cover their place at
+// the gate's DIALOG layer and make it modal, and the main window and the
+// viewer are begun taking no input while one is open (app.goose). Each
+// dialog file draws its own; a dialog that answers its opener leaves the
+// answer in its namespace for the opener to take.
 
 import std;
 import vec;
 import gfx;
 import ui;
 import gui.theme;
+import gui.gate;
 namespace dialogs;
 
 let NONE = 0;
@@ -23,31 +26,57 @@ let CUSTOM_TAGS = 8;
 var active: i64 = 0;
 // The first frame a dialog draws, so it can focus its text field.
 var fresh = false;
+// The dialog was just opened: its window goes to its starting place.
+var placing = false;
 
 fn open(which: i64) {
     active = which;
     fresh = true;
+    placing = true;
 }
 
-fn close(ctx: ui::Context) {
-    active = NONE;
-    ui::popup_close(ctx);
-}
+// The dialog stops being drawn; its window goes with the next frame.
+fn close(ctx: ui::Context) { active = NONE; }
 
 fn is_open() -> bool { active != NONE }
 
-// Begins the active dialog's popup, `dw` by `dh`, centered in the window
-// (`w` by `h`) a little above the middle.
+// The layer to go back to when the dialog ends.
+var outer_layer: i64 = 0;
+// A window name per dialog: one dialog closing as another opens in the
+// next frame must not hand its window, and so its size, to the other.
+var window_name: u8[..40];
+
+// Begins the active dialog's window, `dw` by `dh`, centered on the screen
+// (`w` by `h`, ui units) a little above the middle; it can be moved by its
+// title, as a window. end() follows whether it opened or not.
 fn begin(ctx: ui::Context, title: const u8[:], w: f32, h: f32, dw: f32, dh: f32) -> bool {
     let x = max(0.0, (w - dw) / 2.0);
     let y = max(0.0, (h - dh) / 3.0);
-    let flags = ui::WINDOW_TITLE | ui::WINDOW_BORDER | ui::WINDOW_NO_SCROLLBAR;
-    return ui::popup_begin(ctx, ui::POPUP_STATIC, title, flags, ui::rect(x, y, dw, dh));
+    outer_layer = gate::enter(gate::DIALOG);
+    gate::modal();
+    window_name.clear();
+    format(window_name, "crabforge-dialog-", active);
+    let place = ui::rect(x, y, dw, dh);
+    if placing { ui::window_set_bounds(ctx, window_name, place); placing = false; }
+    let flags = ui::WINDOW_TITLE | ui::WINDOW_BORDER | ui::WINDOW_MOVABLE | ui::WINDOW_NO_SCROLLBAR;
+    let open = ui::begin_titled(ctx, window_name, title, place, flags);
+    if open {
+        ui::window_set_focus(ctx, window_name);
+        gate::cover(ui::window_get_bounds(ctx));
+    }
+    return open;
 }
 
 fn end(ctx: ui::Context) {
     fresh = false;
-    ui::popup_end(ctx);
+    ui::end(ctx);
+    gate::leave(outer_layer);
+}
+
+// A dialog whose window did not open: ended, and no longer active.
+fn end_closed(ctx: ui::Context) {
+    active = NONE;
+    end(ctx);
 }
 
 fn escape() -> bool { gfx::key_pressed("Escape") }

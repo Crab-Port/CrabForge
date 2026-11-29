@@ -9,6 +9,7 @@ import os;
 import audio;
 import gfx;
 import ui;
+import gui.gate;
 import core.platform;
 import core.fsutil;
 import core.video.bk2;
@@ -493,7 +494,7 @@ fn video_view(ctx: ui::Context, w: f32, h: f32) {
     let hit = ui::rect(track.x, bar.y, track.w, bar.h);
     let m = ui::input_mouse(ctx);
     let at = clamp(((m.pos.x - track.x) / track.w) as f64, 0.0, 1.0);
-    if !scrubbing_video && bs == ui::WIDGET_VALID && ui::input_is_mouse_click_down_in_rect(ctx, ui::BUTTON_LEFT, hit, true) {
+    if !scrubbing_video && bs == ui::WIDGET_VALID && gate::click_down_in(ctx, ui::BUTTON_LEFT, hit) {
         scrubbing_video = true;
         pause_video();
     }
@@ -504,7 +505,7 @@ fn video_view(ctx: ui::Context, w: f32, h: f32) {
             scrubbing_video = false;
             seek_video(at * video_duration);
         }
-    } else if bs == ui::WIDGET_VALID && ui::input_is_mouse_hovering_rect(ctx, hit) {
+    } else if bs == ui::WIDGET_VALID && gate::hovering(ctx, hit) {
         ui::tooltip(ctx, "Click or drag to seek");
     }
 }

@@ -27,6 +27,7 @@ import gui.render.mesh_data;
 import gui.render.jobs;
 import gui.render.streaming;
 import gui.render.overlay;
+import gui.gate;
 namespace worldview;
 
 let MAX_LISTED = 5000;
@@ -49,7 +50,7 @@ let RADII = [700, 1500, 3000, 6000, 16000];
 let RADIUS_LABELS = ["700", "1500", "3000", "6000", "16000"];
 let SIDE_W: f32 = 300.0;
 let ROW_H: f32 = 26.0;
-let HELP = "Left drag: look · Right drag: pan · Wheel: zoom · WASD/ZQSD: move · E/Space: up · C: down · Shift: faster · Ctrl: slower";
+let HELP = "Left drag: look · Right drag: pan · Wheel: zoom · WASD/ZQSD: move · E/Space: up · C: down · Shift/Ctrl: faster/slower · Speed: move speed";
 
 let V = render::VIEW_WORLD;
 
@@ -768,15 +769,22 @@ fn side(ctx: ui::Context, h: f32) {
     ui::layout_row_dynamic(ctx, ROW_H, 1);
     if render::search_field(ctx, search, "Search places (house, gas, interior...)") { search_changed_at = gfx::time(); }
 
-    ui::layout_row_dynamic(ctx, ROW_H, 2);
-    if ui::widget_is_hovered(ctx) { ui::tooltip(ctx, "Show interiors, map blocks or both"); }
-    filter = ui::combo(ctx, FILTERS, filter, 22, float2 { 140.0, 100.0 });
-    if ui::widget_is_hovered(ctx) { ui::tooltip(ctx, "Map: view distance in metres (game LOD models beyond 300 m)"); }
-    let r = ui::combo(ctx, RADIUS_LABELS, radius_index, 22, float2 { 140.0, 140.0 });
+    ui::layout_row_begin(ctx, ui::DYNAMIC, ROW_H, 3);
+    ui::layout_row_push(ctx, 0.3);
+    let over_filter = ui::widget_is_hovered(ctx);
+    filter = gate::combo(ctx, FILTERS, filter, 22, float2 { 140.0, 100.0 });
+    render::combo_tip(ctx, over_filter, "Show interiors, map blocks or both");
+    ui::layout_row_push(ctx, 0.3);
+    let over_radius = ui::widget_is_hovered(ctx);
+    let r = gate::combo(ctx, RADIUS_LABELS, radius_index, 22, float2 { 140.0, 140.0 });
+    render::combo_tip(ctx, over_radius, "Map: view distance in metres (game LOD models beyond 300 m)");
     if r != radius_index {
         radius_index = r;
         if streaming { evict(); pump(); }
     }
+    ui::layout_row_push(ctx, 0.4);
+    render::speed_combo(ctx);
+    ui::layout_row_end(ctx);
 
     ui::layout_row_begin(ctx, ui::DYNAMIC, ROW_H, 2);
     ui::layout_row_push(ctx, 0.75);

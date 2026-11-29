@@ -7,6 +7,7 @@ import os;
 import vec;
 import gfx;
 import ui;
+import gui.gate;
 import core.platform;
 import gui.theme;
 import gui.dialog;
@@ -117,6 +118,11 @@ fn draw_rad_setup(ctx: ui::Context) {
     let x = max(0.0, (px.x - dw) * 0.5);
     let y = max(0.0, (px.y - dh) / 3.0);
     let flags = ui::WINDOW_TITLE | ui::WINDOW_BORDER | ui::WINDOW_MOVABLE | ui::WINDOW_CLOSABLE | ui::WINDOW_NO_SCROLLBAR;
+    // A modal dialog, as RadVideoSetupDialog.ShowDialog was: it covers its
+    // place at the gate's DIALOG layer and holds every other window still.
+    let outer = gate::enter(gate::DIALOG);
+    defer gate::leave(outer);
+    gate::modal();
     ui::window_show(ctx, RAD_WIN, ui::SHOWN);
     if !ui::begin_titled(ctx, RAD_WIN, "RAD Video Tools (Bink 2)", ui::rect(x, y, dw, dh), flags) {
         ui::end(ctx);
@@ -124,6 +130,7 @@ fn draw_rad_setup(ctx: ui::Context) {
         return;
     }
     ui::window_set_focus(ctx, RAD_WIN);
+    gate::cover(ui::window_get_bounds(ctx));
     ui::layout_row_dynamic(ctx, 26.0, 1);
     ui::style_push_font(ctx, theme::fonts.title);
     ui::label(ctx, "RAD Video Tools (Bink 2)", ui::TEXT_LEFT);

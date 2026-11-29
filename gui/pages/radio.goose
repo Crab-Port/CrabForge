@@ -6,6 +6,7 @@
 import std;
 import gfx;
 import ui;
+import gui.gate;
 import gui.theme;
 import gui.icons;
 import gui.game;
@@ -112,7 +113,7 @@ fn left(ctx: ui::Context, w: f32, h: f32) {
         for k in view.begin..view.end { station_row(ctx, radio::station_view[k]); }
         ui::list_view_end(ctx);
     }
-    if ui::input_is_mouse_hovering_rect(ctx, b) && radio::station_view.len > 0 {
+    if gate::hovering(ctx, b) && radio::station_view.len > 0 {
         ui::tooltip(ctx, "Click a station to show its labeled-bank songs or filter banks. Double-click to rename the selected bank.");
     }
 
@@ -154,9 +155,9 @@ fn station_row(ctx: ui::Context, i: i64) {
         let pill = ui::rect(r.x + r.w - bw - 4.0, r.y + 3.0, bw, r.h - 6.0);
         ui::fill_rect(ctx, pill, 8.0, theme::pal.border);
         audioplay::cell_in(ctx, audioplay::mono(ctx), r, pill.x, bw, badge, theme::pal.subtle, false);
-        if ui::input_is_mouse_hovering_rect(ctx, pill) { ui::tooltip(ctx, tip); }
-        else if state == ui::WIDGET_VALID && ui::input_is_mouse_hovering_rect(ctx, r) { ui::tooltip(ctx, radio::txt(s.key)); }
-    } else if state == ui::WIDGET_VALID && ui::input_is_mouse_hovering_rect(ctx, r) {
+        if gate::hovering(ctx, pill) { ui::tooltip(ctx, tip); }
+        else if state == ui::WIDGET_VALID && gate::hovering(ctx, r) { ui::tooltip(ctx, radio::txt(s.key)); }
+    } else if state == ui::WIDGET_VALID && gate::hovering(ctx, r) {
         ui::tooltip(ctx, radio::txt(s.key));
     }
     audioplay::cell(ctx, r, r.x, r.w - bw - 6.0, radio::txt(s.name), theme::pal.text, false);
@@ -179,7 +180,7 @@ fn banks(ctx: ui::Context, w: f32, h: f32) {
     ui::layout_row_push(ctx, 145.0);
     if ui::widget_is_hovered(ctx) { ui::tooltip(ctx, "Sort radio banks"); }
     var sort = radio::sort_by;
-    if ui::combobox(ctx, radio::SORT_OPTIONS, sort, 22, float2 { 145.0, 120.0 }) { radio::set_sort(sort); }
+    if gate::combobox(ctx, radio::SORT_OPTIONS, sort, 22, float2 { 145.0, 120.0 }) { radio::set_sort(sort); }
     ui::layout_row_push(ctx, 120.0);
     if ui::widget_is_hovered(ctx) { ui::tooltip(ctx, "Hide banks that already have a label, color, or favorite"); }
     if ui::checkbox_label(ctx, "Untagged only", radio::only_untagged) { radio::apply_filter(); }
@@ -224,14 +225,14 @@ fn empty_station_hint(ctx: ui::Context, b: ui::Rect) {
     audioplay::cell(ctx, ui::rect(r.x, mid - 34.0, r.w, 22.0), r.x + 24.0, r.w - 48.0, radio::station_filter_hint, theme::pal.subtle, false);
     let bw: f32 = 130.0;
     let br = ui::rect(r.x + (r.w - bw) * 0.5, mid - 4.0, bw, 26.0);
-    let over = state == ui::WIDGET_VALID && ui::input_is_mouse_hovering_rect(ctx, br);
+    let over = state == ui::WIDGET_VALID && gate::hovering(ctx, br);
     ui::fill_rect(ctx, br, 4.0, if over { theme::pal.hover } else { theme::pal.card });
     ui::stroke_rect(ctx, br, 4.0, 1.0, theme::pal.border);
     let font = ui::font(ctx);
     let label = "Show All Banks";
     let tw = ui::text_width(font, label);
     ui::draw_text(ctx, ui::rect(br.x + (bw - tw) * 0.5, br.y, tw + 1.0, br.h), label, font, ui::rgba(0, 0, 0, 0), theme::pal.text);
-    if over && ui::input_is_mouse_click_in_rect(ctx, ui::BUTTON_LEFT, br) { radio::set_station(-1); }
+    if over && gate::click_in(ctx, ui::BUTTON_LEFT, br) { radio::set_station(-1); }
 }
 
 fn bank_row(ctx: ui::Context, i: i64) {
@@ -286,7 +287,7 @@ fn select_bank(i: i64, right: bool) {
 }
 
 fn bank_keys(ctx: ui::Context) {
-    guard !ui::wants_keyboard(ctx) && radio::bank_view.len > 0 else { return; }
+    guard !ui::wants_keyboard(ctx) && !gate::keys_blocked() && radio::bank_view.len > 0 else { return; }
     var pos = -1;
     for f, k in radio::bank_view { if f == radio::selected_bank { pos = k; } }
     var next = pos;
@@ -326,7 +327,8 @@ fn export_station() {
 }
 
 fn bank_menu(ctx: ui::Context, bounds: ui::Rect) {
-    guard ui::contextual_begin(ctx, 0, float2 { 230.0, 420.0 }, bounds) else { return; }
+    guard ui::contextual_begin(ctx, 0, float2 { 230.0, 420.0 }, gate::trigger(ctx, bounds)) else { return; }
+    let outer = gate::enter_popup(ctx);
     ui::layout_row_dynamic(ctx, 22.0, 1);
     let cur = radio::selected_bank;
     if ui::contextual_item_label(ctx, "Open", ui::TEXT_LEFT) && cur >= 0 { audioplay::open_row(radio::banks[cur].row); }
@@ -352,6 +354,7 @@ fn bank_menu(ctx: ui::Context, bounds: ui::Rect) {
         }
         if names.len > 0 { gfx::set_clipboard(names); }
     }
+    gate::leave(outer);
     ui::contextual_end(ctx);
 }
 
@@ -411,7 +414,7 @@ fn song_row(ctx: ui::Context, i: i64) {
     audioplay::cell(ctx, r, x - audioplay::CELL_PAD, 28.0, icons::FILE_AUDIO, theme::pal.file_glyph, false);
     x += 20.0;
     audioplay::cell(ctx, r, x - audioplay::CELL_PAD, xs[4] - x + audioplay::CELL_PAD, radio::txt(s.display), theme::pal.text, false);
-    if state == ui::WIDGET_VALID && ui::input_is_mouse_hovering_rect(ctx, r) {
+    if state == ui::WIDGET_VALID && gate::hovering(ctx, r) {
         var st: u8[>..] = [];
         radio::stream_text(st, s.stream_id);
         ui::tooltip(ctx, st);
@@ -422,7 +425,7 @@ fn song_row(ctx: ui::Context, i: i64) {
 }
 
 fn song_keys(ctx: ui::Context) {
-    guard !ui::wants_keyboard(ctx) && radio::song_view.len > 0 else { return; }
+    guard !ui::wants_keyboard(ctx) && !gate::keys_blocked() && radio::song_view.len > 0 else { return; }
     var pos = -1;
     for f, k in radio::song_view { if f == radio::selected_song { pos = k; } }
     var next = pos;
@@ -433,7 +436,8 @@ fn song_keys(ctx: ui::Context) {
 }
 
 fn song_menu(ctx: ui::Context, bounds: ui::Rect) {
-    guard ui::contextual_begin(ctx, 0, float2 { 200.0, 120.0 }, bounds) else { return; }
+    guard ui::contextual_begin(ctx, 0, float2 { 200.0, 120.0 }, gate::trigger(ctx, bounds)) else { return; }
+    let outer = gate::enter_popup(ctx);
     ui::layout_row_dynamic(ctx, 22.0, 1);
     if ui::contextual_item_label(ctx, "Play", ui::TEXT_LEFT) { audioplay::play(); }
     if ui::contextual_item_label(ctx, "Export WAV...", ui::TEXT_LEFT) { audioplay::ask_export_wav(); }
@@ -441,6 +445,7 @@ fn song_menu(ctx: ui::Context, bounds: ui::Rect) {
     if ui::contextual_item_label(ctx, "Copy Name", ui::TEXT_LEFT) && radio::selected_song >= 0 {
         gfx::set_clipboard(radio::txt(radio::songs[radio::selected_song].display));
     }
+    gate::leave(outer);
     ui::contextual_end(ctx);
 }
 
@@ -457,7 +462,7 @@ fn playlist(ctx: ui::Context, w: f32, h: f32) {
     ui::layout_space_push(ctx, ui::rect(b.w - 156.0, 9.0, 150.0, 26.0));
     if ui::widget_is_hovered(ctx) { ui::tooltip(ctx, "Filter station playlist entries"); }
     var kind = radio::station_kind;
-    if ui::combobox(ctx, radio::KIND_OPTIONS, kind, 22, float2 { 150.0, 124.0 }) { radio::set_station_kind(kind); }
+    if gate::combobox(ctx, radio::KIND_OPTIONS, kind, 22, float2 { 150.0, 124.0 }) { radio::set_station_kind(kind); }
     ui::layout_space_end(ctx);
 
     let hr = audioplay::header_row(ctx);
@@ -469,7 +474,7 @@ fn playlist(ctx: ui::Context, w: f32, h: f32) {
     let chevron_w = ui::text_width(ui::font(ctx), chevron) + 4.0;
     for i in 7 {
         let cell = ui::rect(xs[i], hr.y, xs[i + 1] - xs[i], hr.h);
-        if ui::input_is_mouse_hovering_rect(ctx, cell) { ui::fill_rect(ctx, cell, 0.0, theme::pal.hover); }
+        if gate::hovering(ctx, cell) { ui::fill_rect(ctx, cell, 0.0, theme::pal.hover); }
         let x = xs[i] + (if i == 0 { 4.0 } else { 0.0 });
         let sorted = radio::station_sort == i;
         // The bold font has no Lucide glyphs: the sort mark is drawn in the text font beside the label.
@@ -480,7 +485,7 @@ fn playlist(ctx: ui::Context, w: f32, h: f32) {
             let cx = if right[i] { x + label_w - audioplay::CELL_PAD + 4.0 } else { x + audioplay::CELL_PAD + tw + 4.0 };
             ui::draw_text(ctx, ui::rect(cx, hr.y, chevron_w, hr.h), chevron, ui::font(ctx), ui::rgba(0, 0, 0, 0), theme::pal.text);
         }
-        if ui::input_is_mouse_click_in_rect(ctx, ui::BUTTON_LEFT, cell) { radio::sort_station_by(i); }
+        if gate::click_in(ctx, ui::BUTTON_LEFT, cell) { radio::sort_station_by(i); }
     }
 
     ui::layout_row_dynamic(ctx, max(40.0, h - 44.0 - hr.h - 12.0), 1);
@@ -528,7 +533,7 @@ fn track_row(ctx: ui::Context, i: i64) {
 }
 
 fn track_keys(ctx: ui::Context) {
-    guard !ui::wants_keyboard(ctx) && radio::playlist_view.len > 0 else { return; }
+    guard !ui::wants_keyboard(ctx) && !gate::keys_blocked() && radio::playlist_view.len > 0 else { return; }
     var pos = -1;
     for f, k in radio::playlist_view { if f == radio::selected_track { pos = k; } }
     var next = pos;

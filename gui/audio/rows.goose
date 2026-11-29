@@ -6,6 +6,7 @@
 import std;
 import gfx;
 import ui;
+import gui.gate;
 import gui.theme;
 namespace audioplay;
 
@@ -70,7 +71,7 @@ fn row(ctx: ui::Context) -> i64, ui::Rect {
 fn paint_row(ctx: ui::Context, state: i64, r: ui::Rect, selected: bool, tag: u32, has_tag: bool) {
     if selected {
         ui::fill_rect(ctx, r, 0.0, theme::with_alpha(theme::pal.accent, 90));
-    } else if state == ui::WIDGET_VALID && ui::input_is_mouse_hovering_rect(ctx, r) {
+    } else if state == ui::WIDGET_VALID && gate::hovering(ctx, r) {
         ui::fill_rect(ctx, r, 0.0, theme::pal.hover);
     }
     if has_tag {
@@ -82,9 +83,9 @@ fn paint_row(ctx: ui::Context, state: i64, r: ui::Rect, selected: bool, tag: u32
 fn hit(ctx: ui::Context, state: i64, r: ui::Rect) -> RowHit {
     guard state == ui::WIDGET_VALID else { return RowHit { clicked: false, double: false, right: false }; }
     return RowHit {
-        clicked: ui::input_is_mouse_click_in_rect(ctx, ui::BUTTON_LEFT, r),
-        double: ui::input_is_mouse_click_in_rect(ctx, ui::BUTTON_DOUBLE, r),
-        right: ui::input_is_mouse_click_in_rect(ctx, ui::BUTTON_RIGHT, r),
+        clicked: gate::click_in(ctx, ui::BUTTON_LEFT, r),
+        double: gate::click_in(ctx, ui::BUTTON_DOUBLE, r),
+        right: gate::click_in(ctx, ui::BUTTON_RIGHT, r),
     };
 }
 
@@ -133,7 +134,7 @@ fn icon_button(ctx: ui::Context, glyph: const u8[:], color: ui::Color, tip: cons
     let state, r = ui::widget(ctx);
     guard state != ui::WIDGET_INVALID else { return false; }
     let live = state == ui::WIDGET_VALID;
-    let over = live && ui::input_is_mouse_hovering_rect(ctx, r);
+    let over = live && gate::hovering(ctx, r);
     if over {
         ui::fill_rect(ctx, r, 3.0, theme::pal.hover);
         if tip.len > 0 { ui::tooltip(ctx, tip); }
@@ -141,7 +142,7 @@ fn icon_button(ctx: ui::Context, glyph: const u8[:], color: ui::Color, tip: cons
     let font = ui::font(ctx);
     let tw = ui::text_width(font, glyph);
     ui::draw_text(ctx, ui::rect(r.x + (r.w - tw) * 0.5, r.y, tw + 1.0, r.h), glyph, font, ui::rgba(0, 0, 0, 0), color);
-    return live && ui::input_is_mouse_click_in_rect(ctx, ui::BUTTON_LEFT, r);
+    return live && gate::click_in(ctx, ui::BUTTON_LEFT, r);
 }
 
 // A text label in the next widget slot, cut to fit with an ellipsis.

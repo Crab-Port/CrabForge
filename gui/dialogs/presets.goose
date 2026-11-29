@@ -99,7 +99,7 @@ fn color_label(i: i64) -> const u8[:] {
 fn draw_presets(ctx: ui::Context, w: f32, h: f32) {
     let dw: f32 = 660.0;
     let dh: f32 = 430.0;
-    if !begin(ctx, "Rename & Color Presets", w, h, dw, dh + 20.0) { active = NONE; pd_capturing = false; return; }
+    if !begin(ctx, "Rename & Color Presets", w, h, dw, dh + 20.0) { pd_capturing = false; end_closed(ctx); return; }
     var esc_used = false;
     if pd_capturing {
         if escape() { pd_capturing = false; esc_used = true; }
@@ -157,7 +157,6 @@ fn draw_presets(ctx: ui::Context, w: f32, h: f32) {
         ui::edit_string(ctx, ui::EDIT_FIELD, pd_rename, ui::FILTER_DEFAULT);
         ui::layout_row_dynamic(ctx, 18.0, 1);
         subtle(ctx, "Color Tag");
-        // A combo box cannot open inside a popup: the choices are laid out instead.
         ui::layout_row_static(ctx, 22.0, 110, 2);
         if ui::option_label(ctx, "Keep Current", pd_color == 0) { pd_color = 0; }
         if ui::option_label(ctx, "Clear Color", pd_color == 1) { pd_color = 1; }

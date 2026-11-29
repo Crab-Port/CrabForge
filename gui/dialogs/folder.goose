@@ -84,7 +84,7 @@ fn draw_open_folder(ctx: ui::Context, w: f32, h: f32) {
         if r != 0 { of_browsing = false; }
         if r > 0 { of_path.clear(); of_path.append(picked[..min(picked.len, 512)]); }
     }
-    if !begin(ctx, "Game folder (contains the .rpf archives)", w, h, dw, dh) { active = NONE; return; }
+    if !begin(ctx, "Game folder (contains the .rpf archives)", w, h, dw, dh) { end_closed(ctx); return; }
     ui::layout_row_dynamic(ctx, 20.0, 1);
     bold(ctx, "Folder");
     ui::layout_row_begin(ctx, ui::STATIC, 28.0, 2);

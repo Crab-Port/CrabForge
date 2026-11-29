@@ -8,6 +8,7 @@ import std;
 import vec;
 import gfx;
 import ui;
+import gui.gate;
 import gui.theme;
 import gui.icons;
 import gui.game;
@@ -128,7 +129,7 @@ fn tree_row(ctx: ui::Context, i: i64, k: i64) {
     let state, r = ui::widget(ctx);
     if state == ui::WIDGET_INVALID { return; }
     let n = nodes[i];
-    let hovered = state == ui::WIDGET_VALID && ui::input_is_mouse_hovering_rect(ctx, r);
+    let hovered = state == ui::WIDGET_VALID && gate::hovering(ctx, r);
     if i == tree_selected { ui::fill_rect(ctx, r, 2.0, theme::with_alpha(theme::pal.accent, 90)); }
     else if hovered { ui::fill_rect(ctx, r, 2.0, theme::pal.hover); }
     var x = r.x + 4.0 + n.depth * 16.0;
@@ -149,10 +150,10 @@ fn tree_row(ctx: ui::Context, i: i64, k: i64) {
     var label: u8[>..] = [];
     node_label(label, i);
     text_in(ctx, ui::rect(x, r.y, r.x + r.w - x - size_w - 8.0, r.h), label, theme::fonts.text, theme::pal.text, false);
-    if state != ui::WIDGET_VALID || dialogs::is_open() { return; }
-    if ui::input_is_mouse_pressed(ctx, ui::BUTTON_LEFT) && hovered {
+    if state != ui::WIDGET_VALID { return; }
+    if gate::pressed(ctx, ui::BUTTON_LEFT) && hovered {
         focus_pane = PANE_TREE;
-        if n.first_child >= 0 && ui::input_is_mouse_hovering_rect(ctx, chevron) {
+        if n.first_child >= 0 && gate::hovering(ctx, chevron) {
             nodes[i].expanded = !n.expanded;
             tree_dirty = true;
         } else if i != tree_selected {
@@ -160,22 +161,23 @@ fn tree_row(ctx: ui::Context, i: i64, k: i64) {
             if i != current { navigate(i, true); }
         }
     }
-    if ui::input_is_mouse_click_in_rect(ctx, ui::BUTTON_DOUBLE, r) && n.first_child >= 0 && !ui::input_is_mouse_hovering_rect(ctx, chevron) {
+    if gate::click_in(ctx, ui::BUTTON_DOUBLE, r) && n.first_child >= 0 && !gate::hovering(ctx, chevron) {
         nodes[i].expanded = !nodes[i].expanded;
         tree_dirty = true;
     }
-    if ui::input_is_mouse_pressed(ctx, ui::BUTTON_RIGHT) && hovered {
+    if gate::pressed(ctx, ui::BUTTON_RIGHT) && hovered {
         focus_pane = PANE_TREE;
         tree_selected = i;
     }
 }
 
 fn tree_context_menu(ctx: ui::Context, area: ui::Rect) {
-    if dialogs::is_open() { return; }
-    if ui::contextual_begin(ctx, 0, float2 { 190.0, 70.0 }, area) {
+    if ui::contextual_begin(ctx, 0, float2 { 190.0, 70.0 }, gate::trigger(ctx, area)) {
+        let outer = gate::enter_popup(ctx);
         ui::layout_row_dynamic(ctx, 22.0, 1);
         if ui::contextual_item_label(ctx, "Add / Edit Note...", ui::TEXT_LEFT) { edit_note(tree_selected); }
         if ui::contextual_item_label(ctx, "Clear Note", ui::TEXT_LEFT) && tree_selected >= 0 { set_node_note(tree_selected, ""); }
+        gate::leave(outer);
         ui::contextual_end(ctx);
     }
 }
@@ -183,7 +185,7 @@ fn tree_context_menu(ctx: ui::Context, area: ui::Rect) {
 // --- the list ---
 
 fn header_button(ctx: ui::Context, r: ui::Rect, label: const u8[:], column: i64, right: bool) {
-    let hovered = ui::input_is_mouse_hovering_rect(ctx, r);
+    let hovered = gate::hovering(ctx, r);
     if hovered { ui::fill_rect(ctx, r, 0.0, theme::pal.hover); }
     // The arrow is a Lucide glyph, which only the text font carries.
     let sorted = sort_column == column;
@@ -194,16 +196,15 @@ fn header_button(ctx: ui::Context, r: ui::Rect, label: const u8[:], column: i64,
     if sorted {
         glyph_in(ctx, ui::rect(lx + lw + 6.0, r.y, 18.0, r.h), if sort_desc { icons::CHEVRON_DOWN } else { icons::CHEVRON_UP }, theme::pal.text);
     }
-    if hovered && ui::input_is_mouse_click_in_rect(ctx, ui::BUTTON_LEFT, r) && !dialogs::is_open() && drag_column == 0 { sort_by(column); }
+    if hovered && gate::click_in(ctx, ui::BUTTON_LEFT, r) && drag_column == 0 { sort_by(column); }
 }
 
 fn resize_handle(ctx: ui::Context, x: f32, r: ui::Rect, column: i64, width: f64) {
     let handle = ui::rect(x - 3.0, r.y, 6.0, r.h);
     ui::stroke_line(ctx, x, r.y + 4.0, x, r.y + r.h - 4.0, 1.0, theme::pal.border);
-    if dialogs::is_open() { return; }
-    if ui::input_is_mouse_hovering_rect(ctx, handle) {
+    if gate::hovering(ctx, handle) {
         gfx::set_cursor(gfx::CURSOR_EW_RESIZE);
-        if ui::input_is_mouse_pressed(ctx, ui::BUTTON_LEFT) {
+        if gate::pressed(ctx, ui::BUTTON_LEFT) {
             drag_column = column;
             drag_x = ui::input_mouse(ctx).pos.x;
             drag_w = width;
@@ -304,15 +305,15 @@ fn draw_row(ctx: ui::Context, r: ui::Rect, row: Row, is_selected: bool, hovered:
 fn list_row(ctx: ui::Context, k: i64) {
     let state, r = ui::widget(ctx);
     if state == ui::WIDGET_INVALID { return; }
-    let hovered = state == ui::WIDGET_VALID && ui::input_is_mouse_hovering_rect(ctx, r);
+    let hovered = state == ui::WIDGET_VALID && gate::hovering(ctx, r);
     draw_row(ctx, r, rows[k], k < selected.len && selected[k], hovered);
-    if state != ui::WIDGET_VALID || dialogs::is_open() || drag_column != 0 { return; }
-    if hovered && ui::input_is_mouse_pressed(ctx, ui::BUTTON_LEFT) {
+    if state != ui::WIDGET_VALID || drag_column != 0 { return; }
+    if hovered && gate::pressed(ctx, ui::BUTTON_LEFT) {
         focus_pane = PANE_LIST;
         click_row(k, ctrl_down(), shift_down());
     }
-    if ui::input_is_mouse_click_in_rect(ctx, ui::BUTTON_DOUBLE, r) { open_row(rows[k]); }
-    if hovered && ui::input_is_mouse_pressed(ctx, ui::BUTTON_RIGHT) {
+    if gate::click_in(ctx, ui::BUTTON_DOUBLE, r) { open_row(rows[k]); }
+    if hovered && gate::pressed(ctx, ui::BUTTON_RIGHT) {
         focus_pane = PANE_LIST;
         if !(k < selected.len && selected[k]) { select_only(k); }
     }
@@ -335,7 +336,7 @@ fn scroll_list_to(ctx: ui::Context, area: ui::Rect) {
 fn pill(ctx: ui::Context, text: const u8[:], on: bool, radius: f32, f: ui::Font, dim: bool) -> bool {
     let state, r = ui::widget(ctx);
     if state == ui::WIDGET_INVALID { return false; }
-    let hovered = state == ui::WIDGET_VALID && ui::input_is_mouse_hovering_rect(ctx, r);
+    let hovered = state == ui::WIDGET_VALID && gate::hovering(ctx, r);
     if on {
         ui::fill_rect(ctx, r, radius, theme::pal.accent);
     } else {
@@ -345,7 +346,7 @@ fn pill(ctx: ui::Context, text: const u8[:], on: bool, radius: f32, f: ui::Font,
     let color = if on { ui::rgb(255, 255, 255) } else if dim { theme::with_alpha(theme::pal.text, 115) } else { theme::pal.text };
     let tw = ui::text_width(f, text);
     text_in(ctx, ui::rect(r.x + (r.w - tw) / 2.0, r.y, tw + 2.0, r.h), text, f, color, false);
-    return state == ui::WIDGET_VALID && !dialogs::is_open() && ui::input_is_mouse_click_in_rect(ctx, ui::BUTTON_LEFT, r);
+    return state == ui::WIDGET_VALID && gate::click_in(ctx, ui::BUTTON_LEFT, r);
 }
 
 fn draw_chips(ctx: ui::Context) {
@@ -471,9 +472,10 @@ fn preset_items(ctx: ui::Context, sel: const Row[:]) {
 }
 
 fn list_context_menu(ctx: ui::Context, area: ui::Rect) {
-    if dialogs::is_open() || viewer::is_open() { return; }
+
     let menu_h = 22.0 * 16.0 + 30.0 + 22.0 * (stores::presets.len + 1) + 40.0;
-    if !ui::contextual_begin(ctx, 0, float2 { 240.0, menu_h }, area) { return; }
+    if !ui::contextual_begin(ctx, 0, float2 { 240.0, menu_h }, gate::trigger(ctx, area)) { return; }
+    let outer = gate::enter_popup(ctx);
     let sel = selected_rows();
     var one = Row { kind: -1, ref: -1 };
     let has_one = current_row(one);
@@ -500,6 +502,7 @@ fn list_context_menu(ctx: ui::Context, area: ui::Rect) {
     if ui::contextual_item_label(ctx, "Copy Path", ui::TEXT_LEFT) { copy_rows(true); }
     if ui::contextual_item_label(ctx, "Properties", ui::TEXT_LEFT) { properties(); }
     if ui::contextual_item_label(ctx, "Open in World", ui::TEXT_LEFT) { open_in_world(); }
+    gate::leave(outer);
     ui::contextual_end(ctx);
 }
 

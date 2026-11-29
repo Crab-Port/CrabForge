@@ -26,6 +26,7 @@ import gui.theme;
 import gui.icons;
 import gui.game;
 import gui.dialog;
+import gui.gate;
 import gui.dialogs.common;
 import gui.dialogs.favorite;
 import gui.stores.favorites;
@@ -36,6 +37,7 @@ import gui.audio.rows;
 import gui.render.gpu;
 import gui.render.view;
 import gui.render.camera;
+import gui.render.overlay;
 import gui.explorer.rows;
 import gui.viewer.logic;
 import gui.viewer.loader;
@@ -609,7 +611,7 @@ fn single_image() -> bool { mode == MODE_IMAGE && dict.len == 0 }
 
 // OnWindowKeyDown, with the keybindings store's keys.
 fn keys(ctx: ui::Context) {
-    if dialogs::is_open() || rad_open { return; }
+    if dialogs::is_open() || rad_open || gate::keys_blocked() { return; }
     if gfx::key_pressed("Escape") { close_viewer(ctx); return; }
     if ctrl_down() && gfx::key_pressed("S") { begin_export(); return; }
     if ctrl_down() && gfx::key_pressed("D") && can_favorite() { edit_favorite(); return; }
@@ -784,11 +786,11 @@ fn toolbar(ctx: ui::Context, w: f32) {
         let glyph_color = audioplay::color_of(audioplay::AMBER, if fav { 255 } else { 160 });
         let state, r = ui::widget(ctx);
         if state != ui::WIDGET_INVALID {
-            let over = state == ui::WIDGET_VALID && ui::input_is_mouse_hovering_rect(ctx, r);
+            let over = state == ui::WIDGET_VALID && gate::hovering(ctx, r);
             if over { ui::fill_rect(ctx, r, 3.0, theme::pal.hover); }
             text_at(ctx, r, r.x + 8.0, icons::STAR, font, glyph_color);
             if fav { text_at(ctx, r, r.x + 28.0, s, font, theme::pal.text); }
-            if over && ui::input_is_mouse_click_in_rect(ctx, ui::BUTTON_LEFT, r) { edit_favorite(); }
+            if over && gate::click_in(ctx, ui::BUTTON_LEFT, r) { edit_favorite(); }
         }
     }
     if items.len > 1 {
@@ -811,6 +813,8 @@ fn toolbar(ctx: ui::Context, w: f32) {
             }
             check(ctx, 104.0, "Lock Camera", v.cam.lock_camera, "Keep current camera rotation & zoom when switching 3D assets");
             check(ctx, 92.0, "Wireframe", v.wireframe, "Toggle wireframe mesh view");
+            ui::layout_row_push(ctx, 104.0);
+            render::speed_combo(ctx);
             var meshes: u8[>..] = [];
             if layers.len > 0 { format(meshes, "Meshes (", layers.len, ")"); } else { meshes.append("Meshes"); }
             toggle(ctx, 100.0, meshes, mesh_panel, "Filter sub-meshes");
@@ -936,7 +940,9 @@ fn model_view(ctx: ui::Context, w: f32, h: f32) {
     ui::layout_row_push(ctx, w - panel_w - (if mesh_panel { 4.0 } else { 0.0 }));
     let r = render::view_widget(ctx, render::VIEW_MODEL);
     ui::layout_row_end(ctx);
-    if r.w > 0.0 { hint_text(ctx, r, "Left drag: rotate \xc2\xb7 Right drag: pan \xc2\xb7 Wheel: zoom \xc2\xb7 Double-click: reset"); }
+    if r.w > 0.0 {
+        hint_text(ctx, r, "Left drag: rotate \xc2\xb7 Right drag: pan \xc2\xb7 Wheel: zoom \xc2\xb7 WASD: move \xc2\xb7 Shift/Ctrl: faster/slower \xc2\xb7 Speed: move speed \xc2\xb7 Double-click: reset");
+    }
 }
 
 fn dict_list(ctx: ui::Context, h: f32) {
@@ -1027,16 +1033,27 @@ fn window_rect(sw: f32, sh: f32) -> ui::Rect {
     return ui::rect(m, m, max(480.0, sw - 2.0 * m), max(320.0, sh - 2.0 * m));
 }
 
-// Once a frame, after the main window: the viewer when it is open, and
-// the work that goes on while it is not (thumbnails, exports).
+// Once a frame, after the main window: the viewer when it is open, the
+// RAD Video Tools setup over it, and the work that goes on while neither
+// is (thumbnails, exports).
 fn draw(ctx: ui::Context) {
     poll_loads();
     poll_exports();
     tick_viewer_audio();
     tick_video();
     poll_thumbs();
+    if shown {
+        let outer = gate::enter(gate::FLOATING);
+        draw_window(ctx);
+        gate::leave(outer);
+    }
     draw_rad_setup(ctx);
-    guard shown else { return; }
+}
+
+// The viewer window: a floating window over the main one, covering its
+// place at the gate's FLOATING layer. While a modal dialog is open it takes
+// no input, as the C# viewer could not while one of its dialogs was up.
+fn draw_window(ctx: ui::Context) {
     take_dialog_answers();
     let px = gfx::screen_size();
     let scale = ui::scale(ctx);
@@ -1049,8 +1066,9 @@ fn draw(ctx: ui::Context) {
     }
     var wt: u8[>..] = [];
     format(wt, title, " - CrabForge");
+    let modal = dialogs::is_open() || rad_open;
     let flags = ui::WINDOW_BORDER | ui::WINDOW_MOVABLE | ui::WINDOW_SCALABLE | ui::WINDOW_CLOSABLE | ui::WINDOW_TITLE |
-                ui::WINDOW_NO_SCROLLBAR;
+                ui::WINDOW_NO_SCROLLBAR | (if modal { ui::WINDOW_NO_INPUT } else { 0 });
     if !ui::begin_titled(ctx, WIN, wt, window_rect(sw, sh), flags) {
         ui::end(ctx);
         shown = false;
@@ -1060,6 +1078,7 @@ fn draw(ctx: ui::Context) {
         was_closed = true;
         return;
     }
+    gate::cover(ui::window_get_bounds(ctx));
     let region = ui::window_get_content_region(ctx);
     let w = region.w;
     let body_h = max(40.0, region.h - TOOLBAR_H - BOTTOM_H - 12.0);
@@ -1067,11 +1086,6 @@ fn draw(ctx: ui::Context) {
     toolbar(ctx, w);
     body_view(ctx, w, body_h);
     bottom_bar(ctx, w);
-    if dialogs::active == dialogs::FAVORITE &&
-       (dialogs::fav_purpose == FAV_PURPOSE || dialogs::fav_purpose == RENAME_PURPOSE) {
-        let b = ui::window_get_bounds(ctx);
-        dialogs::draw_favorite(ctx, b.w, b.h);
-    }
     ui::end(ctx);
 }
 
@@ -1082,9 +1096,3 @@ fn shutdown() {
     cleanup_video();
 }
 
-// True while the viewer draws the favorite dialog it opened, so the main
-// window leaves it alone.
-fn owns_dialog() -> bool {
-    shown && dialogs::active == dialogs::FAVORITE &&
-    (dialogs::fav_purpose == FAV_PURPOSE || dialogs::fav_purpose == RENAME_PURPOSE)
-}

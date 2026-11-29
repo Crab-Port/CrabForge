@@ -13,6 +13,7 @@ import gui.icons;
 import gui.game;
 import gui.update_ui;
 import gui.app_hooks;
+import gui.gate;
 import gui.viewer.viewer;
 import gui.stores.textmap;
 import gui.stores.favorites;
@@ -145,8 +146,11 @@ fn edit_row(s: State&, out: explorer::Row&) -> bool {
 }
 
 // Window keys (OnWindowKeyDown), when no dialog is open.
+// A modal window is open: a dialog, or the RAD Video Tools setup.
+fn modal_open() -> bool { dialogs::is_open() || viewer::rad_open }
+
 fn shortcuts(s: State&, ctx: ui::Context) {
-    if dialogs::is_open() || viewer::is_open() { return; }
+    if modal_open() || viewer::is_open() || gate::keys_blocked() { return; }
     let typing = ui::wants_keyboard(ctx);
     let tag_mode = s.mode == MODE_EXPLORER || s.mode == MODE_AUDIO || s.mode == MODE_RADIO || s.mode == MODE_FAVORITES;
     if !typing && tag_mode {
@@ -172,6 +176,21 @@ fn shortcuts(s: State&, ctx: ui::Context) {
 }
 
 // --- the menus ---
+
+// A menu of the menu bar. Open, its drop-down covers what is under it
+// (gate::enter_popup), so the page's own widgets leave its clicks alone.
+var menu_layer: i64 = 0;
+
+fn open_menu(ctx: ui::Context, label: const u8[:], size: float2) -> bool {
+    if !ui::menu_begin_label(ctx, label, ui::TEXT_LEFT, size) { return false; }
+    menu_layer = gate::enter_popup(ctx);
+    return true;
+}
+
+fn close_menu(ctx: ui::Context) {
+    gate::leave(menu_layer);
+    ui::menu_end(ctx);
+}
 
 // Menu rows: each widget lays out its own row, so a height is the sum of
 // these plus the menu's padding.
@@ -203,18 +222,18 @@ fn item(ctx: ui::Context, text: const u8[:], shortcut: const u8[:]) -> bool {
 }
 
 fn file_menu(s: State&, ctx: ui::Context) {
-    if !ui::menu_begin_label(ctx, "File", ui::TEXT_LEFT, float2 { 260.0, ITEM_H * 3.0 + SEPARATOR_H + MENU_PAD }) { return; }
+    if !open_menu(ctx, "File", float2 { 260.0, ITEM_H * 3.0 + SEPARATOR_H + MENU_PAD }) { return; }
     if item(ctx, "Open Game Folder...", "Ctrl+O") { dialogs::pick_game_folder(false); }
     // The system picker cannot be typed into, so a path can be given here, with the recent folders.
     if item(ctx, "Type a Folder Path...", "") { dialogs::open_folder_dialog(false); }
     separator(ctx);
     if item(ctx, "Exit", "") { s.quit = true; }
-    ui::menu_end(ctx);
+    close_menu(ctx);
 }
 
 fn edit_menu(s: State&, ctx: ui::Context) {
     let h = ITEM_H * (13 + max(stores::presets.len, 1)) + SEPARATOR_H * 3.0 + LABEL_H * 2.0 + 24.0 + MENU_PAD;
-    if !ui::menu_begin_label(ctx, "Edit", ui::TEXT_LEFT, float2 { 280.0, h }) { return; }
+    if !open_menu(ctx, "Edit", float2 { 280.0, h }) { return; }
     let rows = edit_rows(s);
     var one = explorer::Row { kind: -1, ref: -1 };
     let has_one = edit_row(s, one);
@@ -245,11 +264,11 @@ fn edit_menu(s: State&, ctx: ui::Context) {
     if item(ctx, "Copy Path", "") { explorer::copy_rows(true); }
     separator(ctx);
     if item(ctx, "Properties", "") { explorer::properties(); }
-    ui::menu_end(ctx);
+    close_menu(ctx);
 }
 
 fn view_menu(s: State&, ctx: ui::Context) {
-    if !ui::menu_begin_label(ctx, "View", ui::TEXT_LEFT, float2 { 240.0, ITEM_H * 12.0 + LABEL_H * 3.0 + SEPARATOR_H + MENU_PAD }) { return; }
+    if !open_menu(ctx, "View", float2 { 240.0, ITEM_H * 12.0 + LABEL_H * 3.0 + SEPARATOR_H + MENU_PAD }) { return; }
     row22(ctx);
     var dark = s.dark;
     if ui::checkbox_label(ctx, "Dark Theme", dark) { set_dark(s, dark); }
@@ -277,19 +296,19 @@ fn view_menu(s: State&, ctx: ui::Context) {
     if ui::checkbox_label(ctx, "Show Water", water) { hooks::toggle_water(); }
     separator(ctx);
     if item(ctx, "Refresh", "F5") { explorer::refresh(); }
-    ui::menu_end(ctx);
+    close_menu(ctx);
 }
 
 fn index_menu(ctx: ui::Context) {
-    if !ui::menu_begin_label(ctx, "Index", ui::TEXT_LEFT, float2 { 220.0, ITEM_H * 3.0 + MENU_PAD }) { return; }
+    if !open_menu(ctx, "Index", float2 { 220.0, ITEM_H * 3.0 + MENU_PAD }) { return; }
     if item(ctx, "Load Index", "") { explorer::load_index(); }
     if item(ctx, "Build / Update Index", "") { explorer::build_index(); }
     if item(ctx, "Cancel Indexing", "") { hooks::cancel_indexing(); }
-    ui::menu_end(ctx);
+    close_menu(ctx);
 }
 
 fn tools_menu(ctx: ui::Context) {
-    if !ui::menu_begin_label(ctx, "Tools", ui::TEXT_LEFT, float2 { 270.0, ITEM_H * 6.0 + SEPARATOR_H * 2.0 + MENU_PAD }) { return; }
+    if !open_menu(ctx, "Tools", float2 { 270.0, ITEM_H * 6.0 + SEPARATOR_H * 2.0 + MENU_PAD }) { return; }
     if item(ctx, "Export All Textures...", "") { explorer::export_all_textures(); }
     if item(ctx, "Load Hash Names...", "") { explorer::load_hash_names(); }
     if item(ctx, "Setup RAD Video Tools (Bink)...", "") { hooks::setup_rad_video(); }
@@ -298,11 +317,11 @@ fn tools_menu(ctx: ui::Context) {
     if item(ctx, "Import Labels & Colors...", "") { explorer::start_tag_import(); }
     separator(ctx);
     if item(ctx, "Clear Thumbnail Cache", "") { hooks::clear_thumbnail_cache(); }
-    ui::menu_end(ctx);
+    close_menu(ctx);
 }
 
 fn settings_menu(ctx: ui::Context) {
-    if !ui::menu_begin_label(ctx, "Settings", ui::TEXT_LEFT, float2 { 260.0, ITEM_H * 5.0 + SEPARATOR_H + MENU_PAD }) { return; }
+    if !open_menu(ctx, "Settings", float2 { 260.0, ITEM_H * 5.0 + SEPARATOR_H + MENU_PAD }) { return; }
     if item(ctx, "Keybindings...", "") { dialogs::open(dialogs::KEYBINDINGS); }
     if item(ctx, "Rename & Color Presets...", "") { dialogs::open_presets(); }
     if item(ctx, "Changelog...", "") { dialogs::open(dialogs::CHANGELOG); }
@@ -315,7 +334,7 @@ fn settings_menu(ctx: ui::Context) {
         row22(ctx);
         ui::label_colored(ctx, str("  ", hooks::install_menu_text()), ui::TEXT_LEFT, theme::pal.subtle);
     }
-    ui::menu_end(ctx);
+    close_menu(ctx);
 }
 
 fn menubar(s: State&, ctx: ui::Context) {
@@ -383,8 +402,10 @@ fn status_bar(s: State&, ctx: ui::Context, width: f32) {
     ui::layout_row_end(ctx);
 }
 
-// Draws one frame of the main window over the whole screen.
+// Draws one frame: the main window over the whole screen, then the viewer
+// and the dialog over it.
 fn frame(s: State&, ctx: ui::Context) {
+    gate::begin_frame();
     game::poll();
     if !s.started { start(s); }
     shortcuts(s, ctx);
@@ -395,7 +416,9 @@ fn frame(s: State&, ctx: ui::Context) {
     let scale = ui::scale(ctx);
     let w = px.x / scale;
     let h = px.y / scale;
-    let flags = ui::WINDOW_NO_SCROLLBAR | ui::WINDOW_BACKGROUND;
+    // While a modal window is open the main window takes no input at all,
+    // so Nuklear's own widgets in it stay still too.
+    let flags = ui::WINDOW_NO_SCROLLBAR | ui::WINDOW_BACKGROUND | (if modal_open() { ui::WINDOW_NO_INPUT } else { 0 });
     if ui::begin(ctx, "CrabForge", ui::rect(0.0, 0.0, w, h), flags) {
         menubar(s, ctx);
         mode_strip(s, ctx, w);
@@ -416,8 +439,6 @@ fn frame(s: State&, ctx: ui::Context) {
         }
         status_bar(s, ctx, w);
         prompts();
-        // The viewer draws the favorite dialog it opened in its own window.
-        if !viewer::owns_dialog() { dialogs::draw(ctx, w, h); }
         explorer::flush_status();
     }
     ui::end(ctx);
@@ -425,4 +446,6 @@ fn frame(s: State&, ctx: ui::Context) {
     // The viewer overlay, over the main window; it also runs its thumbnail,
     // export and video polling, so it is called on every frame.
     viewer::draw(ctx);
+    // The dialog last, over the viewer too: it may be the viewer's.
+    dialogs::draw(ctx, w, h);
 }

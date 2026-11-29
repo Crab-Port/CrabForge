@@ -5,6 +5,7 @@
 import std;
 import gfx;
 import ui;
+import gui.gate;
 import gui.theme;
 import gui.icons;
 import gui.game;
@@ -118,7 +119,7 @@ fn toolbar(ctx: ui::Context, w: f32) {
     ui::layout_row_push(ctx, 155.0);
     if ui::widget_is_hovered(ctx) { ui::tooltip(ctx, "Sort audio entries"); }
     var sort = audiolib::sort_by;
-    if ui::combobox(ctx, audiolib::SORT_OPTIONS, sort, 22, float2 { 155.0, 140.0 }) { audiolib::set_sort(sort); }
+    if gate::combobox(ctx, audiolib::SORT_OPTIONS, sort, 22, float2 { 155.0, 140.0 }) { audiolib::set_sort(sort); }
     ui::layout_row_push(ctx, 112.0);
     if ui::widget_is_hovered(ctx) { ui::tooltip(ctx, "Show multichannel streaming AWCs only"); }
     if ui::checkbox_label(ctx, "Streams only", audiolib::only_streams) { audiolib::apply_filter(); }
@@ -191,7 +192,7 @@ fn set_current(i: i64) {
 // Up/Down move the selection, Enter opens, F2 renames, while the list
 // was the last thing clicked and no text field is being typed in.
 fn keys(ctx: ui::Context) {
-    guard list_focus && !ui::wants_keyboard(ctx) && audiolib::filtered.len > 0 else { return; }
+    guard list_focus && !ui::wants_keyboard(ctx) && !gate::keys_blocked() && audiolib::filtered.len > 0 else { return; }
     var pos = -1;
     for f, k in audiolib::filtered { if f == audiolib::selected { pos = k; } }
     var next = pos;
@@ -222,7 +223,8 @@ fn rename_selected() {
 }
 
 fn context_menu(ctx: ui::Context, bounds: ui::Rect) {
-    guard ui::contextual_begin(ctx, 0, float2 { 230.0, 420.0 }, bounds) else { return; }
+    guard ui::contextual_begin(ctx, 0, float2 { 230.0, 420.0 }, gate::trigger(ctx, bounds)) else { return; }
+    let outer = gate::enter_popup(ctx);
     ui::layout_row_dynamic(ctx, 22.0, 1);
     let cur = audiolib::selected;
     if ui::contextual_item_label(ctx, "Open", ui::TEXT_LEFT) && cur >= 0 { open_item(cur); }
@@ -253,5 +255,6 @@ fn context_menu(ctx: ui::Context, bounds: ui::Rect) {
         }
         if names.len > 0 { gfx::set_clipboard(names); }
     }
+    gate::leave(outer);
     ui::contextual_end(ctx);
 }

@@ -5,6 +5,7 @@
 import std;
 import vec;
 import ui;
+import gui.gate;
 import gui.theme;
 import core.world.ordinal;
 import core.index.asset_category;
@@ -86,7 +87,7 @@ fn draw_card(ctx: ui::Context, card: ui::Rect, k: i64, valid: bool) {
     let row = rows[k];
     let t = row_tags(row);
     let is_selected = k < selected.len && selected[k];
-    let hovered = valid && ui::input_is_mouse_hovering_rect(ctx, card);
+    let hovered = valid && gate::hovering(ctx, card);
     ui::fill_rect(ctx, card, 4.0, theme::pal.card);
     let edge = if is_selected { theme::pal.accent } else if hovered { theme::pal.subtle } else { theme::pal.border };
     ui::stroke_rect(ctx, card, 4.0, if is_selected { 2.0 } else { 1.0 }, edge);
@@ -122,9 +123,9 @@ fn draw_card(ctx: ui::Context, card: ui::Rect, k: i64, valid: bool) {
     var kind: u8[>..] = [];
     row_type(kind, row);
     text_in(ctx, ui::rect(card.x + 7.0, y, card.w - 20.0 - dw, 14.0), kind, theme::fonts.small, theme::pal.subtle, false);
-    if !valid || dialogs::is_open() { return; }
-    if hovered && ui::input_is_mouse_pressed(ctx, ui::BUTTON_LEFT) { select_only(k); }
-    if ui::input_is_mouse_click_in_rect(ctx, ui::BUTTON_DOUBLE, card) { open_row(row); }
+    if !valid { return; }
+    if hovered && gate::pressed(ctx, ui::BUTTON_LEFT) { select_only(k); }
+    if gate::click_in(ctx, ui::BUTTON_DOUBLE, card) { open_row(row); }
 }
 
 fn scroll_gallery_to(ctx: ui::Context, area: ui::Rect) {

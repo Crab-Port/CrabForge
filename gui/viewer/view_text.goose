@@ -7,6 +7,7 @@
 import std;
 import gfx;
 import ui;
+import gui.gate;
 import gui.theme;
 namespace viewer;
 
@@ -72,7 +73,7 @@ fn text_box(ctx: ui::Context, v: TextView&, text: const u8[:], w: f32, h: f32, p
     let scroll = ui::group_get_scroll(ctx, v.id);
     guard ui::group_begin(ctx, v.id, 0) else { return; }
     defer ui::group_end(ctx);
-    if ui::input_is_mouse_hovering_rect(ctx, r) && (gfx::key_down("Left Ctrl") || gfx::key_down("Right Ctrl")) &&
+    if gate::hovering(ctx, r) && (gfx::key_down("Left Ctrl") || gfx::key_down("Right Ctrl")) &&
        gfx::key_pressed("C") {
         gfx::set_clipboard(text);
     }

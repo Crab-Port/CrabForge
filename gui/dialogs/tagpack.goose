@@ -81,7 +81,7 @@ fn draw_tag_pack(ctx: ui::Context, w: f32, h: f32) {
     let dw: f32 = 470.0;
     let dh: f32 = if tp_import { 400.0 } else { 470.0 };
     let title = if tp_import { "Import Labels & Colors" } else { "Export Labels & Colors" };
-    if !begin(ctx, title, w, h, dw, dh) { active = NONE; return; }
+    if !begin(ctx, title, w, h, dw, dh) { end_closed(ctx); return; }
     ui::layout_row_dynamic(ctx, 24.0, 1);
     ui::style_push_font(ctx, theme::fonts.title);
     ui::label(ctx, if tp_import { "Import Tag Pack" } else { "Export Portable Tag Pack (.json)" }, ui::TEXT_LEFT);
@@ -114,7 +114,6 @@ fn draw_tag_pack(ctx: ui::Context, w: f32, h: f32) {
     } else {
         ui::layout_row_dynamic(ctx, 18.0, 1);
         subtle(ctx, "Category Filter");
-        // A combo box cannot open inside a popup: a short scrolling list instead.
         ui::layout_row_dynamic(ctx, 110.0, 1);
         if ui::group_begin(ctx, "tag_pack_category", ui::WINDOW_BORDER) {
             ui::layout_row_dynamic(ctx, 20.0, 1);
