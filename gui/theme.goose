@@ -86,10 +86,17 @@ let INTER_SEMIBOLD = embed_file("fonts/Inter-SemiBold.ttf");
 let MONO = embed_file("fonts/JetBrainsMono-Regular.ttf");
 let LUCIDE = embed_file("fonts/lucide.ttf");
 
-struct Fonts { atlas: ui::FontAtlas, text: ui::Font, bold: ui::Font, mono: ui::Font, title: ui::Font }
+struct Fonts { atlas: ui::FontAtlas, text: ui::Font, small: ui::Font, bold: ui::Font, mono: ui::Font, title: ui::Font }
 
 // Set once by main; pages push fonts.mono / fonts.bold / fonts.title.
 var fonts = default<Fonts>();
+
+// Avalonia sizes a font by its em, Nuklear by ascent + descent, so each
+// height is the original's em times (ascent - descent) / unitsPerEm:
+// Inter 2478/2048, JetBrains Mono 1320/1000. The original used 12 px for
+// text and bold, 11 px for small and monospace text, 17 px for titles.
+let INTER_SCALE: f32 = 2478.0 / 2048.0;
+let MONO_SCALE: f32 = 1320.0 / 1000.0;
 
 // Nuklear merges only into an atlas's first font, so the text font comes
 // first and carries the Lucide glyphs: icons are written into its labels.
@@ -97,12 +104,13 @@ fn load_fonts(scale: f32) -> Fonts {
     let a = ui::create_font_atlas();
     let latin: u32[4] = [0x20, 0xff, 0x2013, 0x2026];
     let config = ui::FontConfig { oversample_h: 2 };
-    let text = ui::add_font_from_memory(a, INTER, 13.0, config, latin);
+    let text = ui::add_font_from_memory(a, INTER, 12.0 * INTER_SCALE, config, latin);
     let range: u32[2] = [icons::FIRST, icons::LAST];
-    ui::add_font_from_memory(a, LUCIDE, 13.0, ui::FontConfig { merge_mode: true, oversample_h: 2 }, range);
-    let bold = ui::add_font_from_memory(a, INTER_SEMIBOLD, 13.0, config, latin);
-    let mono = ui::add_font_from_memory(a, MONO, 12.0, config, latin);
-    let title = ui::add_font_from_memory(a, INTER_SEMIBOLD, 17.0, config, latin);
+    ui::add_font_from_memory(a, LUCIDE, 12.0 * INTER_SCALE, ui::FontConfig { merge_mode: true, oversample_h: 2 }, range);
+    let small = ui::add_font_from_memory(a, INTER, 11.0 * INTER_SCALE, config, latin);
+    let bold = ui::add_font_from_memory(a, INTER_SEMIBOLD, 12.0 * INTER_SCALE, config, latin);
+    let mono = ui::add_font_from_memory(a, MONO, 11.0 * MONO_SCALE, config, latin);
+    let title = ui::add_font_from_memory(a, INTER_SEMIBOLD, 17.0 * INTER_SCALE, config, latin);
     if !ui::bake(a, scale) { abort(str("ui: cannot bake fonts: ", ui::error())); }
-    return Fonts { atlas: a, text: text, bold: bold, mono: mono, title: title };
+    return Fonts { atlas: a, text: text, small: small, bold: bold, mono: mono, title: title };
 }
