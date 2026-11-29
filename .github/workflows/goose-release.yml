@@ -38,6 +38,9 @@ jobs:
           goose build crabforge_gui.goose -o "dist/crabforge_gui$ext"
           goose build crabforge.goose -o "dist/crabforge$ext"
           cp README.md LICENSE COPYING THIRD_PARTY_NOTICES.md dist/
+          if [ "$RUNNER_OS" = "Linux" ]; then
+            cp packaging/linux/crabforge.png packaging/linux/io.github.crabport.CrabForge.desktop dist/
+          fi
           mkdir -p dist/licenses
           for f in Goose-LICENSE.txt SDL-LICENSE.txt Nuklear-LICENSE.txt opus-COPYING.txt silicon-rans-LICENSE.txt \
                    BCnEncoder-LICENSE-MIT.txt Inter-OFL-1.1.txt JetBrainsMono-OFL-1.1.txt Lucide-LICENSE.txt; do
@@ -46,9 +49,7 @@ jobs:
       - name: Bundle libopus (Windows)
         if: runner.os == 'Windows'
         shell: pwsh
-        run: |
-          vcpkg install opus:x64-windows
-          Copy-Item "$env:VCPKG_INSTALLATION_ROOT/installed/x64-windows/bin/opus.dll" dist/
+        run: Copy-Item opus.dll dist/
       - name: Package (Linux)
         if: runner.os == 'Linux'
         run: tar -czf ${{ matrix.asset }} -C dist .

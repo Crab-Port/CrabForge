@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=CrabForge
+Comment=Browse, view and extract RAGE engine RPF9 archives and TTPF texture stores
+Exec=crabforge_gui %f
+Icon=crabforge
+Terminal=false
+Categories=Graphics;Viewer;Development;
+StartupWMClass=io.github.crabport.CrabForge

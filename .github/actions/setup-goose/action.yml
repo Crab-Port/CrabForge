@@ -16,6 +16,13 @@ runs:
           libx11-dev libxext-dev libxrandr-dev libxcursor-dev libxi-dev libxss-dev libxtst-dev \
           libxkbcommon-dev libwayland-dev wayland-protocols libegl1-mesa-dev libgl1-mesa-dev \
           libdrm-dev libgbm-dev libasound2-dev libpulse-dev libpipewire-0.3-dev libudev-dev libdbus-1-dev
+    - name: libopus (Windows)
+      if: runner.os == 'Windows'
+      shell: pwsh
+      run: |
+        vcpkg install opus:x64-windows
+        # Beside the test and program binaries, where the loader looks first.
+        Copy-Item "$env:VCPKG_INSTALLATION_ROOT/installed/x64-windows/bin/opus.dll" "$env:GITHUB_WORKSPACE/"
     - name: Cache the compiler
       id: cache
       uses: actions/cache@v4

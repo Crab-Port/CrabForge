@@ -10,6 +10,7 @@ import gui.theme;
 import gui.app;
 import gui.game;
 import gui.update_ui;
+import gui.window_icon;
 
 fn main() {
     var shot: u8[>..] = [];
@@ -22,11 +23,13 @@ fn main() {
         i += 2;
     }
 
+    window_icon::set_app_metadata();
     guard gfx::open("CrabForge", 1400, 860, gfx::WINDOW_RESIZABLE | gfx::WAIT_WHEN_IDLE) else {
         write_stderr(str("gfx: ", gfx::error(), "\n"));
         exit(1);
     }
     defer gfx::close();
+    window_icon::apply();
     let scale = max(1.0, gfx::display_scale());
     theme::fonts = theme::load_fonts(scale);
     let ctx = ui::create_context(theme::fonts.text);

@@ -1,1 +1,1 @@
-c_sources = ["native/platform.c", "native/dialog.c"];
+c_sources = ["native/platform.c", "native/dialog.c", "native/window.c"];
