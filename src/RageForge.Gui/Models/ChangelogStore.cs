@@ -14,8 +14,16 @@ public static class ChangelogStore
     public static IReadOnlyList<ChangelogRelease> Releases { get; } =
     [
         new(
-            "v0.8.3.2",
+            "v0.8.3.3",
             "Current Release",
+            "Silent Updater & Update Check Cooldown",
+            [
+                "Check for Updates now immediately scans fresh release info and enforces a 15-second cooldown while scanning/waiting.",
+                "Applying a staged update now runs completely silently without opening a visible Command Prompt window before restarting RageForge.",
+            ]),
+        new(
+            "v0.8.3.2",
+            "Previous Release",
             "Audio Waveform, Batch Rename & Color Tags",
             [
                 "Added interactive audio waveform display (peak + RMS envelope with live playhead and click/drag scrubbing) in both the Explorer preview pane and standalone Audio Viewer.",

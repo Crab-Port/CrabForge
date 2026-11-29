@@ -60,7 +60,9 @@ public static class Updater
 
         try
         {
-            using var resp = await Http.GetAsync($"https://api.github.com/repos/{Repository}/releases/latest", ct);
+            using var req = new HttpRequestMessage(HttpMethod.Get, $"https://api.github.com/repos/{Repository}/releases/latest");
+            req.Headers.CacheControl = new System.Net.Http.Headers.CacheControlHeaderValue { NoCache = true };
+            using var resp = await Http.SendAsync(req, ct);
             if (resp.IsSuccessStatusCode)
             {
                 await using var stream = await resp.Content.ReadAsStreamAsync(ct);
@@ -115,39 +117,26 @@ public static class Updater
     public static async Task<StagedUpdate?> PrepareAsync(UpdateInfo info, IProgress<string> progress, CancellationToken ct = default)
     {
         var exe = Environment.ProcessPath ?? throw new InvalidOperationException("Unknown executable path.");
+        var work = Path.Combine(Path.GetTempPath(), "RageForge-update");
+        Directory.CreateDirectory(work);
+        var log = Path.Combine(work, "update.log");
 
         if (info.GitRepoRoot is { } repoRoot)
         {
             progress.Report("Fetching latest changes from Git...");
             await RunHiddenAsync("git", $"-C \"{repoRoot}\" fetch origin --quiet", ct);
 
-            var work = Path.Combine(Path.GetTempPath(), "RageForge-update");
-            Directory.CreateDirectory(work);
             var script = Path.Combine(work, "update-git.cmd");
             await File.WriteAllTextAsync(script,
                 "@echo off\r\n" +
-                "title RageForge Updater\r\n" +
-                "echo RageForge Updater\r\n" +
-                "echo -----------------\r\n" +
-                "echo [1/3] Waiting for RageForge to close...\r\n" +
-                $":wait\r\ntasklist /FI \"PID eq {Environment.ProcessId}\" | find \"{Environment.ProcessId}\" >nul && (timeout /t 1 /nobreak >nul & goto wait)\r\n" +
-                "echo [2/3] Pulling latest changes from Git...\r\n" +
-                $"git -C \"{repoRoot}\" pull --ff-only\r\n" +
-                "if errorlevel 1 (\r\n" +
-                "  echo.\r\n" +
-                "  echo [!] Git pull failed.\r\n" +
-                "  pause\r\n" +
-                "  goto cleanup\r\n" +
-                ")\r\n" +
-                "echo [3/3] Building Release...\r\n" +
-                $"dotnet build \"{repoRoot}\\RageForge.slnx\" -c Release\r\n" +
-                "if errorlevel 1 (\r\n" +
-                "  echo.\r\n" +
-                "  echo [!] Build failed.\r\n" +
-                "  pause\r\n" +
-                "  goto cleanup\r\n" +
-                ")\r\n" +
-                "echo Done. Restarting RageForge...\r\n" +
+                $"echo [%date% %time%] Starting git update >\"{log}\"\r\n" +
+                ":wait\r\n" +
+                $"tasklist /FI \"PID eq {Environment.ProcessId}\" | find \"{Environment.ProcessId}\" >nul && (ping -n 2 127.0.0.1 >nul & goto wait)\r\n" +
+                $"git -C \"{repoRoot}\" pull --ff-only >>\"{log}\" 2>&1\r\n" +
+                $"if errorlevel 1 (echo [!] Git pull failed. >>\"{log}\" & goto cleanup)\r\n" +
+                $"dotnet build \"{repoRoot}\\RageForge.slnx\" -c Release >>\"{log}\" 2>&1\r\n" +
+                $"if errorlevel 1 (echo [!] Build failed. >>\"{log}\" & goto cleanup)\r\n" +
+                $"echo [%date% %time%] Restarting RageForge... >>\"{log}\"\r\n" +
                 $"start \"\" \"{exe}\"\r\n" +
                 ":cleanup\r\n" +
                 "del \"%~f0\" >nul 2>&1\r\n", ct);
@@ -162,7 +151,7 @@ public static class Updater
         }
 
         var appDir = AppContext.BaseDirectory.TrimEnd(Path.DirectorySeparatorChar);
-        var zipWork = Path.Combine(Path.GetTempPath(), "RageForge-update", info.Tag);
+        var zipWork = Path.Combine(work, info.Tag);
         var zip = Path.Combine(zipWork, AssetName);
         var unpacked = Path.Combine(zipWork, "files");
         if (Directory.Exists(zipWork))
@@ -197,20 +186,12 @@ public static class Updater
         var apply = Path.Combine(zipWork, "apply.cmd");
         await File.WriteAllTextAsync(apply,
             "@echo off\r\n" +
-            "title RageForge Updater\r\n" +
-            $"echo RageForge Updater ({info.Tag})\r\n" +
-            "echo -----------------\r\n" +
-            "echo [1/2] Waiting for RageForge to close...\r\n" +
-            $":wait\r\ntasklist /FI \"PID eq {Environment.ProcessId}\" | find \"{Environment.ProcessId}\" >nul && (timeout /t 1 /nobreak >nul & goto wait)\r\n" +
-            "echo [2/2] Installing files...\r\n" +
-            $"robocopy \"{unpacked}\" \"{appDir}\" /E /R:5 /W:1 /NFL /NDL /NJH /NJS >nul\r\n" +
-            "if errorlevel 8 (\r\n" +
-            "  echo.\r\n" +
-            "  echo [!] File copy failed.\r\n" +
-            "  pause\r\n" +
-            "  goto cleanup\r\n" +
-            ")\r\n" +
-            "echo Done. Restarting RageForge...\r\n" +
+            $"echo [%date% %time%] Applying update {info.Tag} >\"{log}\"\r\n" +
+            ":wait\r\n" +
+            $"tasklist /FI \"PID eq {Environment.ProcessId}\" | find \"{Environment.ProcessId}\" >nul && (ping -n 2 127.0.0.1 >nul & goto wait)\r\n" +
+            $"robocopy \"{unpacked}\" \"{appDir}\" /E /R:5 /W:1 /NFL /NDL /NJH /NJS >>\"{log}\" 2>&1\r\n" +
+            $"if errorlevel 8 (echo [!] File copy failed. >>\"{log}\" & goto cleanup)\r\n" +
+            $"echo [%date% %time%] Restarting RageForge... >>\"{log}\"\r\n" +
             $"start \"\" \"{exe}\"\r\n" +
             ":cleanup\r\n" +
             $"rmdir /S /Q \"{unpacked}\" >nul 2>&1\r\n" +
@@ -223,9 +204,10 @@ public static class Updater
     {
         Process.Start(new ProcessStartInfo("cmd.exe", $"/c \"{staged.ScriptPath}\"")
         {
-            UseShellExecute = true,
-            WindowStyle = ProcessWindowStyle.Normal,
-        });
+            UseShellExecute = false,
+            CreateNoWindow = true,
+            WindowStyle = ProcessWindowStyle.Hidden,
+        })?.Dispose();
     }
 
     public static bool IsReleasePage(string? url) =>

@@ -80,7 +80,7 @@
                 <MenuItem Header="_Keybindings..." Name="MenuKeybindings" />
                 <MenuItem Header="_Changelog..." Name="MenuChangelog" />
                 <Separator />
-                <MenuItem Header="Check for _Updates" Command="{Binding CheckForUpdateManualCommand}" />
+                <MenuItem Header="{Binding CheckForUpdateMenuText}" Command="{Binding CheckForUpdateManualCommand}" />
                 <MenuItem Header="{Binding UpdateMenuText}" Command="{Binding InstallUpdateCommand}" />
             </MenuItem>
         </Menu>

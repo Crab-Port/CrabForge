@@ -568,9 +568,34 @@ public sealed partial class MainViewModel : ViewModelBase, IDisposable
         }
     }
 
-    [RelayCommand]
+    private const int UpdateCheckCooldownTotalSeconds = 15;
+    private CancellationTokenSource? _updateCooldownCts;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(CheckForUpdateMenuText))]
+    [NotifyCanExecuteChangedFor(nameof(CheckForUpdateManualCommand))]
+    private bool _isCheckingForUpdates;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(CheckForUpdateMenuText))]
+    [NotifyCanExecuteChangedFor(nameof(CheckForUpdateManualCommand))]
+    private int _updateCheckCooldownSeconds;
+
+    public string CheckForUpdateMenuText => IsCheckingForUpdates
+        ? "Checking for Updates..."
+        : UpdateCheckCooldownSeconds > 0
+            ? $"Check for _Updates ({UpdateCheckCooldownSeconds}s)"
+            : "Check for _Updates";
+
+    private bool CanCheckForUpdateManual() => !IsCheckingForUpdates && UpdateCheckCooldownSeconds <= 0;
+
+    [RelayCommand(CanExecute = nameof(CanCheckForUpdateManual))]
     private async Task CheckForUpdateManualAsync()
     {
+        if (!CanCheckForUpdateManual()) return;
+
+        IsCheckingForUpdates = true;
+        StartUpdateCheckCooldown();
         Status = "Checking for updates...";
         try
         {
@@ -584,6 +609,35 @@ public sealed partial class MainViewModel : ViewModelBase, IDisposable
         catch (Exception ex)
         {
             Status = $"Update check failed: {ex.Message}";
+        }
+        finally
+        {
+            IsCheckingForUpdates = false;
+        }
+    }
+
+    private void StartUpdateCheckCooldown()
+    {
+        _updateCooldownCts?.Cancel();
+        _updateCooldownCts?.Dispose();
+        var cts = new CancellationTokenSource();
+        _updateCooldownCts = cts;
+        UpdateCheckCooldownSeconds = UpdateCheckCooldownTotalSeconds;
+        _ = RunUpdateCheckCooldownAsync(cts.Token);
+    }
+
+    private async Task RunUpdateCheckCooldownAsync(CancellationToken ct)
+    {
+        try
+        {
+            while (UpdateCheckCooldownSeconds > 0 && !ct.IsCancellationRequested)
+            {
+                await Task.Delay(1000, ct);
+                UpdateCheckCooldownSeconds = Math.Max(0, UpdateCheckCooldownSeconds - 1);
+            }
+        }
+        catch (OperationCanceledException)
+        {
         }
     }
 
