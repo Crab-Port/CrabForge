@@ -24,7 +24,12 @@ jobs:
         run: |
           goose build crabforge.goose -o crabforge
           goose build crabforge_gui.goose -o crabforge_gui
+          goose build crabforge_probe.goose -o crabforge_probe
       - name: CLI end to end
         if: runner.os == 'Linux' && hashFiles('cli/test_cli.sh') != ''
         shell: bash
         run: bash cli/test_cli.sh
+      - name: Probe end to end
+        if: runner.os == 'Linux'
+        shell: bash
+        run: bash tools/probe/test_probe.sh

@@ -16,8 +16,6 @@ fn probe_off(p: u64, len: i64) -> i64 {
 
 fn graphic(s: const u8[:]) -> bool { for c in s { if c < 0x21 || c > 0x7e { return false; } } return true; }
 
-fn all_zero(s: const u8[:]) -> bool { for c in s { if c != 0 { return false; } } return true; }
-
 // C# TextureDictionary.Probe: a name for the dictionary and its texture
 // count, or false when the page does not look like one.
 fn probe_texture_dictionary(sys: const u8[:]) -> u8[>..], i64, bool {

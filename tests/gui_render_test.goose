@@ -1,0 +1,141 @@
+// The 3D viewport's GPU-free logic: camera, culling, texture detail,
+// atmosphere.
+import std;
+import vec;
+import mat;
+import math;
+import tests.check;
+import gui.render.camera;
+import gui.render.atmosphere;
+import gui.render.streaming;
+import gui.render.mesh_data;
+import core.model.mesh;
+import core.world.map_grid;
+namespace gui_render_test;
+
+fn near(a: f32, b: f32, eps: f32 = 1e-3) -> bool { abs(a - b) <= eps }
+
+fn camera() {
+    var c = render::Camera { .. };
+    render::fit_bounds(c, float3 { -1.0, -1.0, -1.0 }, float3 { 1.0, 1.0, 1.0 }, false);
+    check::that(near(c.radius, sqrt(3.0 as f32)), "fit: radius is half the diagonal");
+    check::that(near(c.distance, c.radius * 2.6), "fit: model orbit at 2.6 radii");
+    check::that(c.has_model_camera, "fit: a model camera");
+
+    let f = render::frame_of(c, 800, 600);
+    check::that(near(distance(f.eye, f.target), c.distance), "eye at the orbit distance");
+    check::that(render::in_view(f.planes, f.eye, float3_0, 0.5, false), "the target is in view");
+    check::that(!render::in_view(f.planes, f.eye, f.eye - (f.target - f.eye) * 10.0, 0.5, false),
+                "behind the eye is culled");
+    check::that(render::in_view(f.planes, f.eye, f.eye - (f.target - f.eye) * 10.0, INF, false),
+                "an infinite radius is never culled");
+    let far_small = f.target + normalize(f.target - f.eye) * 500.0;
+    check::that(!render::in_view(f.planes, f.eye, far_small, 1.0, true), "small things past 120 m are culled");
+
+    let before = c.distance;
+    render::zoom(c, 1.0);
+    check::that(near(c.distance, before / 1.1), "wheel up zooms in by 1.1");
+    render::drag(c, 0.0, 10000.0, false);
+    check::that(near(c.pitch, 1.55), "pitch is clamped");
+
+    var w = render::Camera { .. };
+    render::begin_streaming(w, float3 { 100.0, 200.0, 30.0 }, 3000.0);
+    check::that(near(w.radius, 140.0) && w.streaming && w.aerial, "streaming: radius clamped to 140");
+    check::that(near(w.center.x, 100.0) && near(w.center.y, 30.0) && near(w.center.z, -200.0), "streaming: z-up target in y-up");
+    let wf = render::frame_of(w, 640, 480);
+    check::that(near(wf.far, w.distance + 7000.0), "streaming far plane");
+    let back = render::to_z_up(render::to_y_up(float3 { 1.0, 2.0, 3.0 }));
+    check::that(near(back.x, 1.0) && near(back.y, 2.0) && near(back.z, 3.0), "z-up round trip");
+
+    let keys = render::Keys { forward: true, .. };
+    let at = w.pan;
+    check::that(render::apply_movement(w, keys, 0.5), "a held key moves");
+    check::that(distance(at, w.pan) > 1.0, "the fly camera moved");
+    check::that(!render::apply_movement(w, render::Keys { .. }, 0.5), "no key, no move");
+}
+
+fn detail() {
+    let eye = float3_0;
+    check::eq(render::detail_for(eye, float3 { 500.0, 0.0, 0.0 }, 1.0), 0, "out of range: no detail");
+    check::eq(render::detail_for(eye, float3 { 65.0, 0.0, 0.0 }, 1.0), 1024, "close: the cap");
+    check::eq(render::detail_for(eye, float3 { 257.0, 0.0, 0.0 }, 1.0), 256, "256 m: 256 texels");
+    check::eq(render::detail_for(eye, float3 { 301.0, 0.0, 0.0 }, 1.0), 128, "300 m: 128 texels");
+}
+
+fn atmosphere() {
+    let noon = render::atmosphere_at(13.0);
+    check::that(noon.sun.y > 0.5 && noon.night < 0.01, "noon: sun high, no night");
+    let night = render::atmosphere_at(23.0);
+    check::that(night.sun.y < 0.0 && night.night > 0.9, "23:00: sun down, night");
+    check::that(night.light.y > 0.2, "night light is the moon");
+    let dusk = render::atmosphere_at(18.25);
+    check::that(dusk.horizon.x > dusk.horizon.z, "sunset horizon is warm");
+}
+
+fn streaming() {
+    let cells: i32[4] = [0, -1, 523, -80000];
+    var round_trip = true;
+    for x in cells {
+        for y in cells {
+            for t in 7 {
+                let c = render::Chunk { cell: world::GridCell { x: x, y: y }, tier: t };
+                let back = render::chunk_at(render::chunk_key(c));
+                if back.cell.x != x || back.cell.y != y || back.tier != t { round_trip = false; }
+            }
+        }
+    }
+    check::that(round_trip, "chunk keys round-trip, negative cells included");
+
+    let p = render::StreamPos { camera: float2 { 100.0, 100.0 }, height: 10.0, radius: 3000.0 };
+    let here = world::GridCell { x: 0, y: 0 };
+    fn key(cell: world::GridCell, tier: i64) -> i64 { render::chunk_key(render::Chunk { cell: cell, tier: tier }) }
+    check::that(render::rendered(p, key(here, render::TIER_DETAIL), 0.0), "the camera's own cell shows small models");
+    check::that(render::rendered(p, key(here, render::TIER_FAR), 0.0), "and big ones");
+    check::that(!render::rendered(p, key(world::GridCell { x: 0, y: 0 }, render::TIER_LOD), 0.0), "LOD is not drawn under the camera");
+    check::that(!render::rendered(p, key(world::GridCell { x: 3, y: 0 }, render::TIER_DETAIL), 0.0), "small models stop at 120 m");
+    check::that(render::rendered(p, key(world::GridCell { x: 1, y: 0 }, render::TIER_NEAR), 0.0), "medium models reach 220 m");
+    check::that(render::rendered(p, key(world::GridCell { x: 1, y: 0 }, render::TIER_LOD), 0.0), "LOD cells past 300 m");
+    check::that(!render::rendered(p, key(world::GridCell { x: 2, y: 0 }, render::TIER_LOD), 0.0), "LOD hands over to SLOD1 past 700 m");
+    check::that(!render::rendered(p, key(world::GridCell { x: 6, y: 0 }, render::TIER_FAR), 0.0), "HD hands over to LOD");
+    check::that(!render::rendered(p, key(world::GridCell { x: 20, y: 0 }, render::TIER_SLOD3), 0.0), "nothing past the view radius");
+    check::that(render::rendered(render::StreamPos { camera: float2_0, height: 10.0, radius: 3000.0 },
+                                 key(world::GridCell { x: 0, y: 0 }, render::TIER_FAR), render::HD_RADIUS),
+                "hysteresis keeps a chunk a little longer");
+    check::eq(render::level_of(render::TIER_SLOD2), 3, "SLOD2 is level 3");
+    check::eq(render::hd_tier_of(2.0), render::TIER_DETAIL, "a 2 m model is detail");
+    check::eq(render::hd_tier_of(30.0), render::TIER_FAR, "a 30 m model is far");
+    check::that(render::overlaps(key(world::GridCell { x: 1, y: 1 }, render::TIER_FAR), key(world::GridCell { x: 0, y: 0 }, render::TIER_LOD)),
+                "an HD cell lies in its LOD parent");
+    check::that(!render::overlaps(key(world::GridCell { x: 2, y: 0 }, render::TIER_FAR), key(world::GridCell { x: 0, y: 0 }, render::TIER_LOD)),
+                "and not in its neighbour");
+    check::eq(render::reach_of(p, 0), 900.0, "HD cells are looked for up to the LOD band plus a cell and a half");
+}
+
+fn mesh_data() {
+    var s = model::MeshSet {};
+    var m = model::Mesh { vertex_count: 3, index_count: 6 };
+    m.uv_slots.push(3);
+    m.uv_first.push(0);
+    s.positions.append([float3 { 0.0, 0.0, 0.0 }, float3 { 1.0, 0.0, 0.0 }, float3 { 0.0, 2.0, 0.0 }]);
+    s.normals.append([float3_0, float3_0, float3_0]);
+    s.uvs.append([float2_0, float2 { 1.0, 0.0 }, float2 { 0.0, 1.0 }]);
+    s.indices.append([0, 1, 2, 0, 1, 9]);
+    s.meshes.push(m);
+    let msg = render::mesh_set_message(s, 3);
+    check::eq(msg.parts.len, 1, "one part per mesh");
+    check::eq(msg.vertices.len, 3 * render::STRIDE, "nine words a vertex");
+    check::eq(msg.indices.len, 3, "a triangle naming a missing vertex is dropped");
+    check::that(msg.key == render::SINGLE_KEY && msg.view == 3, "a single model for view 3");
+    check::that(msg.hi == float3 { 1.0, 2.0, 0.0 } && msg.lo == float3_0, "bounds of the vertices");
+    check::eq(msg.vertices[3], 0x7f0000 | 0x7f000000, "the face normal (+z) packed with full alpha");
+    check::eq(render::pack_normal(float3 { -1.0, 0.0, 0.0 }, 0), 0x81, "snorm bytes as the C# packs them");
+    check::that(msg.parts.len == 1 && msg.parts[0].texture == -1 && !msg.parts[0].blend, "untextured, opaque");
+}
+
+fn ::test_gui_render() {
+    gui_render_test::camera();
+    gui_render_test::detail();
+    gui_render_test::atmosphere();
+    gui_render_test::streaming();
+    gui_render_test::mesh_data();
+}

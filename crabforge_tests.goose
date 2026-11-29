@@ -10,6 +10,7 @@ import tests.world_test;
 import tests.model_test;
 import tests.update_test;
 import tests.peds_test;
+import tests.gui_render_test;
 
 fn main() {
     test_zlib();
@@ -22,5 +23,6 @@ fn main() {
     test_model();
     test_update();
     test_peds();
+    test_gui_render();
     check::finish();
 }

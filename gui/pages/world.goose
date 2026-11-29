@@ -1,13 +1,666 @@
-// The World page.
+// The World page (WorldViewModel.cs and the World part of MainWindow.axaml):
+// a searchable list of interiors and map blocks on the left, the 3D view
+// on the right. Map blocks stream: the map is cut into grid cells per LOD
+// level (HD cells of 200 m, LOD cells doubling up to SLOD3), the cells near
+// the camera are built into scenes by workers, and cells far away or
+// replaced by finer ones are dropped. Interiors load as one scene.
 
 import std;
+import vec;
+import math;
+import dictionary;
+import gfx;
 import ui;
 import gui.theme;
+import gui.icons;
 import gui.game;
+import core.index.game_index;
+import core.world.map_grid;
+import gui.render.camera;
+import gui.render.gpu;
+import gui.render.view;
+import gui.render.mesh_data;
+import gui.render.jobs;
+import gui.render.streaming;
+import gui.render.overlay;
 namespace worldview;
 
+let MAX_LISTED = 5000;
+let MAX_BLOCK_RADIUS: f32 = 1500.0;
+let MAX_INFLIGHT = 2;
+let GEOMETRY_BUDGET: i64 = 2048 << 20;
+let HYSTERESIS: f32 = 120.0;
+let RETIRE_GRACE: f64 = 4.0;
+let WHOLE_MAP_RADIUS = 16000;
+let WORLD_START_RADIUS: f32 = 180.0;
+let SEARCH_DEBOUNCE: f64 = 0.18;
+
+let DAWN_HOUR: f64 = 6.75;
+let DAY_HOUR: f64 = 13.0;
+let SUNSET_HOUR: f64 = 18.25;
+let NIGHT_HOUR: f64 = 23.0;
+
+let FILTERS = ["All", "Interiors", "Map"];
+let RADII = [700, 1500, 3000, 6000, 16000];
+let RADIUS_LABELS = ["700", "1500", "3000", "6000", "16000"];
+let SIDE_W: f32 = 300.0;
+let ROW_H: f32 = 26.0;
+let HELP = "Left drag: look · Right drag: pan · Wheel: zoom · WASD/ZQSD: move · E/Space: up · C: down · Shift: faster · Ctrl: slower";
+
+let V = render::VIEW_WORLD;
+
+// --- the place list -------------------------------------------------------------
+
+var search: u8[..256] = "";
+var filter = 0;
+var radius_index = 2;
+var places: i64[>..] = [];            // index rows shown
+var selected: i64 = -1;               // index row
+var list_info: u8[>..] = [];
+var listed_search: u8[..256] = "";
+var listed_filter = -1;
+var listed_generation = -1;
+var search_changed_at: f64 = 0.0;
+
+fn radius() -> f32 { RADII[radius_index] }
+
+fn is_place(e: index::Entry) -> bool { e.tag == "it" || e.tag == "mp" }
+
+fn upper(c: u8) -> u8 { if c >= 'a' && c <= 'z' { c - 32 } else { c } }
+
+fn contains_ci(hay: const u8[:], needle: const u8[:]) -> bool {
+    if needle.len == 0 { return true; }
+    if needle.len > hay.len { return false; }
+    for i in hay.len - needle.len + 1 {
+        var j = 0;
+        while j < needle.len && upper(hay[i + j]) == upper(needle[j]) { j++; }
+        if j == needle.len { return true; }
+    }
+    return false;
+}
+
+fn less_ci(a: const u8[:], b: const u8[:]) -> bool {
+    for i in min(a.len, b.len) {
+        let x = upper(a[i]);
+        let y = upper(b[i]);
+        if x != y { return x < y; }
+    }
+    return a.len < b.len;
+}
+
+// WorldViewModel.RefreshAsync: interiors first, then map blocks, by name.
+fn refresh() {
+    let ix .= game::ix;
+    let q = trim(search);
+    var all: i64[>..] = [];
+    for e, i in ix.entries {
+        if !is_place(e) { continue; }
+        if filter == 1 && e.tag != "it" { continue; }
+        if filter == 2 && e.tag != "mp" { continue; }
+        if q.len > 0 && !contains_ci(index::name(ix, e), q) { continue; }
+        all.push(i);
+    }
+    stable_sort(all) { a, b =>
+        let ea = ix.entries[a];
+        let eb = ix.entries[b];
+        let ia = ea.tag == "it";
+        let ib = eb.tag == "it";
+        if ia != ib { ia } else { less_ci(index::name(ix, ea), index::name(ix, eb)) }
+    };
+    places.clear();
+    places.append(all[..min(all.len, MAX_LISTED)]);
+    list_info.clear();
+    index::format_n0(list_info, all.len);
+    list_info.append(" places");
+    if all.len > places.len {
+        list_info.append(" (");
+        index::format_n0(list_info, places.len);
+        list_info.append(" shown)");
+    }
+    listed_search.clear();
+    listed_search.append(search);
+    listed_filter = filter;
+    listed_generation = game::generation;
+}
+
+fn refresh_if_needed() {
+    let now = gfx::time();
+    if listed_search != search && listed_filter == filter && listed_generation == game::generation {
+        if now - search_changed_at < SEARCH_DEBOUNCE { return; }
+    }
+    if listed_search != search || listed_filter != filter || listed_generation != game::generation { refresh(); }
+}
+
+// --- the 3D view's scene ----------------------------------------------------------
+
+var scene_info: u8[>..] = [];
+var loading_place = false;
+var place_name: u8[..256] = "";
+var place_interior = false;
+var place_blocks = 0;
+var info_set = false;
+
+fn set_info(text: const u8[:]) {
+    scene_info.clear();
+    scene_info.append(text);
+}
+
+fn view() -> render::View& { render::views[V] }
+
+// --- streaming --------------------------------------------------------------------
+
+var grid0 = world::MapGrid<i64> {};
+var grid1 = world::MapGrid<i64> {};
+var grid2 = world::MapGrid<i64> {};
+var grid3 = world::MapGrid<i64> {};
+var grid4 = world::MapGrid<i64> {};
+var grids_generation = -1;
+
+var streaming = false;
+var generation: i64 = 0;
+var failed_cells = 0;
+var camera = float2 { 0.0, 0.0 };
+var height: f32 = 0.0;
+var loaded = dictionary<i64, i64> {};       // chunk key -> geometry bytes
+var loading = dictionary<i64, bool> {};     // chunk key -> cancelled
+var retiring = dictionary<i64, f64> {};     // chunk key -> since
+var pumped_at: f64 = 0.0;
+
+// The camera as streaming sees it.
+fn pos() -> render::StreamPos { render::StreamPos { camera: camera, height: height, radius: radius() } }
+
+fn key_of(c: render::Chunk) -> i64 { render::chunk_key(c) }
+fn chunk_of(key: i64) -> render::Chunk { render::chunk_at(key) }
+fn is_lod_tier(tier: i64) -> bool { tier >= render::TIER_LOD }
+fn is_optional(tier: i64) -> bool { tier == render::TIER_NEAR || tier == render::TIER_DETAIL }
+fn size_of(level: i64) -> f32 { render::cell_size_of(level) }
+fn near_of(cell: world::GridCell, level: i64) -> f32 { render::near_of(pos(), cell, level) }
+fn chunk_distance(key: i64) -> f32 { render::chunk_distance(pos(), key) }
+fn rendered(key: i64, slack: f32) -> bool { render::rendered(pos(), key, slack) }
+fn reach_of(level: i64) -> f32 { render::reach_of(pos(), level) }
+fn overlaps(a: i64, b: i64) -> bool { render::overlaps(a, b) }
+
+fn cells_near(level: i64, r: f32) -> world::GridCell[>..] {
+    match level {
+        0 => world::cells_within(grid0, camera, r),
+        1 => world::cells_within(grid1, camera, r),
+        2 => world::cells_within(grid2, camera, r),
+        3 => world::cells_within(grid3, camera, r),
+        _ => world::cells_within(grid4, camera, r),
+    }
+}
+
+fn rows_of(level: i64, cell: world::GridCell) -> i64[>..] {
+    var out: i64[>..] = [];
+    match level {
+        0 => out.append(world::items_of(grid0, cell)),
+        1 => out.append(world::items_of(grid1, cell)),
+        2 => out.append(world::items_of(grid2, cell)),
+        3 => out.append(world::items_of(grid3, cell)),
+        _ => out.append(world::items_of(grid4, cell)),
+    }
+    return out;
+}
+
+fn build_grids() {
+    if grids_generation == game::generation { return; }
+    let ix .= game::ix;
+    var hd: i64[>..] = [];
+    var all: i64[>..] = [];
+    for e, i in ix.entries {
+        if e.tag != "mp" || !index::has_bounds(e) { continue; }
+        all.push(i);
+        if e.bounds.w <= MAX_BLOCK_RADIUS { hd.push(i); }
+    }
+    world::build(grid0, hd, render::CELL_SIZE) { r => game::ix.entries[r].bounds };
+    world::build(grid1, all, size_of(1)) { r => game::ix.entries[r].bounds };
+    world::build(grid2, all, size_of(2)) { r => game::ix.entries[r].bounds };
+    world::build(grid3, all, size_of(3)) { r => game::ix.entries[r].bounds };
+    world::build(grid4, all, size_of(4)) { r => game::ix.entries[r].bounds };
+    grids_generation = game::generation;
+}
+
+struct Want { key: i64, priority: f32 }
+
+// WorldViewModel.Wanted: every chunk that should be shown, nearest first.
+fn wanted() -> i64[>..] {
+    var w: Want[>..] = [];
+    for level in 0..render::MAX_LEVEL + 1 {
+        for cell in cells_near(level, reach_of(level)) {
+            let d = near_of(cell, level);
+            let first = if level == 0 { render::TIER_FAR } else { render::TIER_LOD + level - 1 };
+            let last = if level == 0 { render::TIER_DETAIL } else { first };
+            for tier in first..last + 1 {
+                let key = key_of(render::Chunk { cell: cell, tier: tier });
+                if !rendered(key, 0.0) { continue; }
+                let priority: f32 = if level > 0 { 40.0 + d * 0.2 } else { d + tier * render::CELL_SIZE * 0.4 };
+                w.push(Want { key: key, priority: priority });
+            }
+        }
+    }
+    stable_sort(w) { a, b => a.priority < b.priority };
+    var out: i64[>..] = [];
+    for x in w { out.push(x.key); }
+    return out;
+}
+
+fn drop_chunk(key: i64) {
+    loaded.remove(key);
+    retiring.remove(key);
+    render::remove_chunk(V, key);
+}
+
+// WorldViewModel.Retire: chunks no longer wanted go once what replaces them
+// has loaded, or after a grace period.
+fn retire(want: const i64[:]) {
+    let now = gfx::time();
+    var keys: i64[>..] = [];
+    loaded.each() { k, b => keys.push(k); };
+    var missing: i64[>..] = [];
+    var have_missing = false;
+    for k in keys {
+        if rendered(k, HYSTERESIS) { continue; }
+        var since = now;
+        let s = retiring.get(k);
+        if s { since = s; } else { retiring.insert(k, now); }
+        let gone = now - since > RETIRE_GRACE || chunk_distance(k) > radius() + HYSTERESIS * 2.0;
+        if !gone {
+            if !have_missing {
+                for w in want { if !loaded.contains(w) { missing.push(w); } }
+                have_missing = true;
+            }
+            var covered = false;
+            for m in missing { if overlaps(m, k) { covered = true; break; } }
+            if covered { continue; }
+        }
+        drop_chunk(k);
+    }
+    var stale: i64[>..] = [];
+    retiring.each() { k, s => if !loaded.contains(k) || rendered(k, HYSTERESIS) { stale.push(k); } };
+    for k in stale { retiring.remove(k); }
+}
+
+fn evict() {
+    var gone: i64[>..] = [];
+    loading.each() { k, cancelled => if !cancelled && !rendered(k, HYSTERESIS) { gone.push(k); } };
+    for k in gone { loading.insert(k, true); }
+}
+
+fn total_bytes() -> i64 {
+    var total: i64 = 0;
+    loaded.each() { k, b => total += b; };
+    return total;
+}
+
+fn load_chunk(key: i64) {
+    let c = chunk_of(key);
+    let level = render::level_of(c.tier);
+    let rows = rows_of(level, c.cell);
+    var j = render::base_job(render::JOB_CHUNK, rows);
+    j.generation = generation;
+    j.key = key;
+    j.tier = c.tier;
+    j.cell_x = c.cell.x;
+    j.cell_y = c.cell.y;
+    j.cell_size = size_of(level);
+    render::send_job(j);
+    loading.insert(key, false);
+}
+
+fn in_flight() -> i64 { loading.count }
+
+// WorldViewModel.Pump: starts the nearest missing chunks, within the
+// in-flight limit and the geometry budget, then retires what is not wanted.
+fn pump() {
+    if !streaming || grids_generation != game::generation { return; }
+    pumped_at = gfx::time();
+    let want = wanted();
+    var total = total_bytes();
+    var evictable: i64[>..<] = [];
+    var have_evictable = false;
+    for key in want {
+        if in_flight() >= MAX_INFLIGHT { break; }
+        if loaded.contains(key) || loading.contains(key) { continue; }
+        let c = chunk_of(key);
+        if total >= GEOMETRY_BUDGET && is_optional(c.tier) {
+            let d = chunk_distance(key);
+            if !have_evictable {
+                var keys: i64[>..] = [];
+                loaded.each() { k, b => if is_optional(chunk_of(k).tier) || !rendered(k, HYSTERESIS) { keys.push(k); } };
+                stable_sort(keys) { a, b => chunk_distance(a) < chunk_distance(b) };
+                for k in keys { evictable.push(k); }
+                have_evictable = true;
+            }
+            while total >= GEOMETRY_BUDGET && evictable.len > 0 && chunk_distance(evictable[evictable.len - 1]) > d {
+                let farthest = evictable.pop();
+                let b = loaded.get(farthest);
+                if b { total -= b; }
+                drop_chunk(farthest);
+            }
+            if total >= GEOMETRY_BUDGET { continue; }
+        }
+        load_chunk(key);
+    }
+    retire(want);
+    stream_info();
+}
+
+fn stream_info() {
+    if !streaming { return; }
+    let total = total_bytes();
+    var hd = 0;
+    var lod = 0;
+    loaded.each() { k, b => if is_lod_tier(chunk_of(k).tier) { lod++; } else { hd++; } };
+    var s: u8[>..] = [];
+    s.append("Map streaming    ");
+    format_flt(s, camera.x, 0);
+    s.append(", ");
+    format_flt(s, camera.y, 0);
+    s.append("    ");
+    index::format_n0(s, hd);
+    s.append(" detail + ");
+    index::format_n0(s, lod);
+    s.append(" LOD chunks");
+    if loading.count > 0 { format(s, ", ", loading.count, " loading"); }
+    s.append("    ");
+    index::format_n0(s, total >> 20);
+    s.append(" MB geometry");
+    if total >= GEOMETRY_BUDGET { s.append(" (memory budget reached)"); }
+    if failed_cells > 0 { format(s, "    ", failed_cells, " failed"); }
+    set_info(s);
+}
+
+// Drops every chunk and every result still on its way.
+fn stop_streaming() {
+    generation = render::begin_generation(V);
+    render::clear_view(V);
+    loading.clear();
+    loaded.clear();
+    retiring.clear();
+    streaming = false;
+}
+
+fn start_streaming(center: float3, label: const u8[:], camera_radius: f32) {
+    stop_streaming();
+    loading_place = false;
+    build_grids();
+    failed_cells = 0;
+    streaming = true;
+    camera = float2 { center.x, center.y };
+    height = camera_radius * 1.5;
+    let v .= view();
+    v.world = true;
+    v.cam.scene = false;
+    v.reported = false;
+    render::begin_streaming(v.cam, center, radius(), camera_radius);
+    pump();
+    game::set_status(str("World: streaming ", label));
+}
+
+fn update_camera(eye: float3, h: f32) {
+    if !streaming { return; }
+    camera = float2 { eye.x, eye.y };
+    height = h;
+    evict();
+    pump();
+}
+
+// --- loading ----------------------------------------------------------------------
+
+fn median(v: f32[>..]&) -> f32 {
+    sort(v) { a, b => a < b };
+    return v[clamp((0.5 * (v.len - 1)) as i64, 0, v.len - 1)];
+}
+
+struct CellCount { x: i64, y: i64 }
+fn ::hash(c: worldview::CellCount) -> u64 { hash_combine(hash(c.x), hash(c.y)) }
+
+// WorldViewModel.LoadWorldAsync: the whole map, starting over its densest
+// square kilometre.
+fn load_world() {
+    let ix .= game::ix;
+    var counts = dictionary<CellCount, i64> {};
+    var any = false;
+    for e in ix.entries {
+        if e.tag != "mp" || !index::has_bounds(e) || e.bounds.w > MAX_BLOCK_RADIUS { continue; }
+        any = true;
+        counts.update(CellCount { floor(e.bounds.x / 1000.0) as i64, floor(e.bounds.y / 1000.0) as i64 }, 0) { it += 1; };
+    }
+    if !any {
+        stop_streaming();
+        set_info("No map blocks indexed.");
+        return;
+    }
+    var best = CellCount { 0, 0 };
+    var most: i64 = -1;
+    counts.each() { k, n => if n > most { most = n; best = k; } };
+    var xs: f32[>..] = [];
+    var ys: f32[>..] = [];
+    var zs: f32[>..] = [];
+    for e in ix.entries {
+        if e.tag != "mp" || !index::has_bounds(e) || e.bounds.w > MAX_BLOCK_RADIUS { continue; }
+        if floor(e.bounds.x / 1000.0) as i64 != best.x || floor(e.bounds.y / 1000.0) as i64 != best.y { continue; }
+        xs.push(e.bounds.x);
+        ys.push(e.bounds.y);
+        zs.push(e.bounds.z);
+    }
+    radius_index = RADII.len - 1;
+    start_streaming(float3 { median(xs), median(ys), median(zs) }, "the whole map", WORLD_START_RADIUS);
+}
+
+// WorldViewModel.LoadAsync: a map block streams around itself; an interior
+// (or a block without bounds) loads as one scene. False for other rows.
+fn load_place(row: i64) -> bool {
+    let ix .= game::ix;
+    if row < 0 || row >= ix.entries.len || !is_place(ix.entries[row]) { return false; }
+    let e = ix.entries[row];
+    let name = index::name(ix, e);
+    if e.tag == "mp" && index::has_bounds(e) {
+        start_streaming(float3 { e.bounds.x, e.bounds.y, e.bounds.z }, name, 0.0);
+        return true;
+    }
+    stop_streaming();
+    loading_place = true;
+    place_name.clear();
+    place_name.append(name[..min(name.len, place_name.cap)]);
+    place_interior = e.tag == "it";
+    place_blocks = 1;
+    let v .= view();
+    v.world = true;
+    v.cam.streaming = false;
+    set_info(str("Loading ", name, "..."));
+    let rows: i64[1] = [row];
+    var j = render::base_job(render::JOB_PLACE, rows);
+    j.generation = generation;
+    j.key = render::SINGLE_KEY;
+    j.interior = place_interior;
+    render::send_job(j);
+    return true;
+}
+
+// Loads the indexed place of that name ("*" for the whole map).
+fn load_by_name(name: const u8[:]) -> bool {
+    if name == "*" { load_world(); return true; }
+    for e, i in game::ix.entries {
+        if is_place(e) && index::name(game::ix, e).len == name.len && contains_ci(index::name(game::ix, e), name) { return load_place(i); }
+    }
+    game::set_status(str("'", name, "' is not an indexed place."));
+    return false;
+}
+
+fn cancel_load() {
+    if !loading_place { return; }
+    generation = render::begin_generation(V);
+    loading_place = false;
+    set_info("Loading cancelled.");
+}
+
+// Takes the workers' answers. Called only once the meshes they sent before
+// them are uploaded, so a cancelled chunk can be dropped for good.
+fn poll_results() {
+    if render::backlog { return; }
+    loop {
+        let p, got = qpoll<render::WorldProgress>();
+        if !got { break; }
+        if p.generation != generation || !loading_place { continue; }
+        var s: u8[>..] = [];
+        format(s, "Loading ", place_name, ": models ");
+        index::format_n0(s, p.done);
+        s.push('/');
+        index::format_n0(s, p.total);
+        s.append("...");
+        set_info(s);
+    }
+    var changed = false;
+    loop {
+        let d, got = qpoll<render::WorldDone>();
+        if !got { break; }
+        if d.generation != generation {
+            if !d.place { render::remove_chunk(V, d.key); }
+            continue;
+        }
+        if d.place {
+            loading_place = false;
+            place_done(d);
+            continue;
+        }
+        var was_cancelled = true;
+        let c = loading.get(d.key);
+        if c { was_cancelled = c; }
+        loading.remove(d.key);
+        changed = true;
+        if was_cancelled { render::remove_chunk(V, d.key); continue; }
+        if !d.ok { failed_cells++; }
+        loaded.insert(d.key, d.bytes);
+    }
+    if changed { pump(); }
+}
+
+fn place_done(d: render::WorldDone) {
+    var s: u8[>..] = [];
+    format(s, place_name, "    ");
+    if place_interior { s.append("interior"); } else { format(s, place_blocks, " map blocks within ", RADII[radius_index], " m"); }
+    s.append("    ");
+    index::format_n0(s, d.instances);
+    s.append(" objects    ");
+    index::format_n0(s, d.models);
+    s.append(" models");
+    if d.missing > 0 { s.append(" ("); index::format_n0(s, d.missing); s.append(" missing)"); }
+    if d.skipped > 0 { s.append(", "); index::format_n0(s, d.skipped); s.append(" unreadable blocks skipped"); }
+    set_info(s);
+    game::set_status(str("World: ", s));
+}
+
+// --- View menu hooks --------------------------------------------------------------
+
+fn time_of_day() -> f64 { render::views[V].time_of_day }
+fn set_time_of_day(hours: f64) { render::views[V].time_of_day = hours; }
+fn show_water() -> bool { render::views[V].show_water }
+fn toggle_water() { render::views[V].show_water = !render::views[V].show_water; }
+fn is_time(hours: f64) -> bool { abs(time_of_day() - hours) < 0.01 }
+
+// The menu's names for the presets (WorldViewModel.SetTime / IsDawn...):
+// "dawn", "day", "sunset", "night", or "" when the hour is none of them.
+fn time_preset() -> const u8[:] {
+    if is_time(DAWN_HOUR) { return "dawn"; }
+    if is_time(DAY_HOUR) { return "day"; }
+    if is_time(SUNSET_HOUR) { return "sunset"; }
+    if is_time(NIGHT_HOUR) { return "night"; }
+    return "";
+}
+
+fn set_time_preset(name: const u8[:]) {
+    set_time_of_day(if name == "dawn" { DAWN_HOUR } else if name == "sunset" { SUNSET_HOUR } else if name == "night" { NIGHT_HOUR } else { DAY_HOUR });
+}
+
+// MainViewModel.OpenInWorld, after the caller switched to World mode.
+fn open_in_world(entry: i64) -> bool {
+    if load_place(entry) { return true; }
+    game::set_status("Open in World works on interiors and map placements.");
+    return false;
+}
+
+// --- drawing ----------------------------------------------------------------------
+
+fn is_loading() -> bool { loading_place || (streaming && loading.count > 0) }
+
+fn side(ctx: ui::Context, h: f32) {
+    ui::layout_row_dynamic(ctx, ROW_H + 2.0, 1);
+    if ui::widget_is_hovered(ctx) { ui::tooltip(ctx, "Fly over the whole map; detail loads as you get closer"); }
+    if render::accent_button(ctx, "Load world") { load_world(); }
+
+    ui::layout_row_dynamic(ctx, ROW_H, 1);
+    if render::search_field(ctx, search, "Search places (house, gas, interior...)") { search_changed_at = gfx::time(); }
+
+    ui::layout_row_dynamic(ctx, ROW_H, 2);
+    if ui::widget_is_hovered(ctx) { ui::tooltip(ctx, "Show interiors, map blocks or both"); }
+    filter = ui::combo(ctx, FILTERS, filter, 22, float2 { 140.0, 100.0 });
+    if ui::widget_is_hovered(ctx) { ui::tooltip(ctx, "Map: view distance in metres (game LOD models beyond 300 m)"); }
+    let r = ui::combo(ctx, RADIUS_LABELS, radius_index, 22, float2 { 140.0, 140.0 });
+    if r != radius_index {
+        radius_index = r;
+        if streaming { evict(); pump(); }
+    }
+
+    ui::layout_row_begin(ctx, ui::DYNAMIC, ROW_H, 2);
+    ui::layout_row_push(ctx, 0.75);
+    if ui::button_label(ctx, "Load selected") { load_place(selected); }
+    ui::layout_row_push(ctx, 0.25);
+    let busy = loading_place;
+    if !busy { ui::widget_disable_begin(ctx); }
+    if ui::button_label(ctx, "Cancel") { cancel_load(); }
+    if !busy { ui::widget_disable_end(ctx); }
+    ui::layout_row_end(ctx);
+
+    let list_h = max(40.0, h - (ROW_H + 2.0) - 3.0 * ROW_H - 20.0 - 5.0 * 4.0 - 12.0);
+    ui::layout_row_dynamic(ctx, list_h, 1);
+    let ix .= game::ix;
+    let lv, open = ui::list_view_begin(ctx, "world_places", 0, 22, places.len);
+    if open {
+        for i in lv.begin..lv.end {
+            let row = places[i];
+            let e = ix.entries[row];
+            let interior = e.tag == "it";
+            let picked, twice = render::list_row(ctx, SIDE_W - 12.0, if interior { icons::HOUSE } else { icons::MAP },
+                                                 index::name(ix, e), if interior { "Interior" } else { "Map" }, row == selected);
+            if picked { selected = row; }
+            if twice { load_place(row); }
+        }
+        ui::list_view_end(ctx);
+    }
+    ui::layout_row_dynamic(ctx, 20.0, 1);
+    ui::label_colored(ctx, list_info, ui::TEXT_LEFT, theme::pal.subtle);
+}
+
+fn overlays(ctx: ui::Context, r: ui::Rect) {
+    let v = render::views[V];
+    if streaming || v.chunks > 0 || v.has_single { render::stats_box(ctx, r, v.stats); }
+    if is_loading() { render::busy_bar(ctx, r); }
+    render::info_bar(ctx, r, scene_info, HELP);
+}
+
 fn draw(ctx: ui::Context, w: f32, h: f32) {
-    ui::layout_row_dynamic(ctx, 22.0, 1);
-    let text = if game::ix.entries.len == 0 { "Open a game folder to index it (File > Open Game Folder)." } else { "World is not ported yet." };
-    ui::label_colored(ctx, text, ui::TEXT_CENTERED, theme::pal.subtle);
+    if !info_set { set_info("Pick an interior or a map block, then Load."); info_set = true; }
+    if listed_generation != game::generation && streaming { stop_streaming(); }
+    refresh_if_needed();
+    poll_results();
+    let v .= view();
+    v.world = streaming || v.has_single;
+    if v.moved {
+        v.moved = false;
+        update_camera(v.eye, v.height);
+    }
+    if streaming && in_flight() < MAX_INFLIGHT && gfx::time() - pumped_at > 0.25 { pump(); }
+
+    let row_h = max(1.0, h - 10.0);
+    ui::layout_row_begin(ctx, ui::STATIC, row_h, 2);
+    ui::layout_row_push(ctx, SIDE_W);
+    if ui::group_begin(ctx, "world_side", ui::WINDOW_NO_SCROLLBAR) {
+        side(ctx, row_h);
+        ui::group_end(ctx);
+    }
+    ui::layout_row_push(ctx, max(1.0, w - SIDE_W - 16.0));
+    let r = render::view_widget(ctx, V);
+    ui::layout_row_end(ctx);
+    overlays(ctx, r);
 }

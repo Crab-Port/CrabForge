@@ -59,6 +59,9 @@ fn decode_embedded(r: carve::Res, e: const EmbeddedTexture&, max_dim: u32, out: 
     return w, h, mip as u32, true;
 }
 
+// Also used by texture_dictionary.goose, which imports this file.
+fn all_zero(s: const u8[:]) -> bool { for c in s { if c != 0 { return false; } } return true; }
+
 fn printable(s: const u8[:]) -> bool { for c in s { if c < 0x20 || c > 0x7e { return false; } } return true; }
 
 // The texture's name, or empty when it has none that reads as text.
