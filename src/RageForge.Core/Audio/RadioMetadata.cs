@@ -21,6 +21,7 @@ public enum RadioBankKind
 {
     Music,
     Mix,
+    Host,
 }
 
 public static partial class RadioMetadata
@@ -114,6 +115,80 @@ public static partial class RadioMetadata
             return null;
 
         return streamCount == 2 ? RadioBankKind.Mix : RadioBankKind.Music;
+    }
+
+    /// <summary>
+    /// User labels such as "Example FM Host Voice Lines" identify voice-line banks that are
+    /// deliberately outside the music/song catalog.
+    /// </summary>
+    public static bool LooksLikeHostVoiceLabel(string? label)
+    {
+        if (string.IsNullOrWhiteSpace(label))
+            return false;
+
+        return HasWord(label, "host")
+            || label.Contains("voice line", StringComparison.OrdinalIgnoreCase)
+            || label.Contains("voice-line", StringComparison.OrdinalIgnoreCase)
+            || label.Contains("voiceline", StringComparison.OrdinalIgnoreCase)
+            || label.Contains("dj voice", StringComparison.OrdinalIgnoreCase);
+    }
+
+    /// <summary>
+    /// Loose shape filter for unlabeled dialogue/voice banks that may be station host pools.
+    /// Label matching remains the authoritative assignment.
+    /// </summary>
+    public static bool LooksLikeHostCandidate(int streamCount, AudioGroup group) =>
+        streamCount is >= 50 and <= 500
+        && group is AudioGroup.DialogueAndVoice or AudioGroup.LargeSfxBanks;
+
+    /// <summary>
+    /// Narrower anchor shape for the unassigned-host shortlist: large-SFX bank,
+    /// 5-30 MiB, 50-500 streams, and short clips (at most 10 s).
+    /// </summary>
+    public static bool LooksLikeHostAnchorShape(ulong size, int streamCount, AudioGroup group, float maxTrackSeconds) =>
+        streamCount is >= 50 and <= 500
+        && group == AudioGroup.LargeSfxBanks
+        && size is >= 5UL * 1024 * 1024 and <= 30UL * 1024 * 1024
+        && maxTrackSeconds <= 10f;
+
+    private static bool HasWord(string text, string word)
+    {
+        int at = 0;
+        while ((at = text.IndexOf(word, at, StringComparison.OrdinalIgnoreCase)) >= 0)
+        {
+            bool startsWord = at == 0 || !char.IsLetterOrDigit(text[at - 1]);
+            int end = at + word.Length;
+            bool endsWord = end == text.Length || !char.IsLetterOrDigit(text[end]);
+            if (startsWord && endsWord)
+                return true;
+            at = end;
+        }
+        return false;
+    }
+
+    /// <summary>
+    /// Matches a host-line label to a station by normalized prefix, so
+    /// "Example FM Host Voice Lines" belongs to "Example FM".
+    /// </summary>
+    public static bool LabelTargetsStation(string? label, string? stationName)
+    {
+        string station = NormalizeLabelToken(stationName);
+        if (station.Length == 0)
+            return false;
+
+        return NormalizeLabelToken(label).StartsWith(station, StringComparison.Ordinal);
+    }
+
+    private static string NormalizeLabelToken(string? value)
+    {
+        if (string.IsNullOrWhiteSpace(value))
+            return string.Empty;
+
+        var sb = new StringBuilder(value.Length);
+        foreach (char c in value)
+            if (char.IsLetterOrDigit(c))
+                sb.Append(char.ToLowerInvariant(c));
+        return sb.ToString();
     }
 
     public const uint ConfigMagic = 0x045A88EA;
@@ -294,6 +369,7 @@ public static partial class RadioMetadata
     public static string Label(RadioBankKind kind) => kind switch
     {
         RadioBankKind.Mix => "Two-Stream Mix",
+        RadioBankKind.Host => "Host / Voice",
         _ => "Music Bank",
     };
 
@@ -301,6 +377,7 @@ public static partial class RadioMetadata
     {
         RadioBankKind.Music => "Multi-track radio music banks (3-250 streams)",
         RadioBankKind.Mix => "Two-stream radio remix / DJ banks",
-        _ => "Every playable radio music bank and two-stream mix",
+        RadioBankKind.Host => "Unlabeled host-shaped voice banks: 5-30 MiB, 50-500 streams, short clips",
+        _ => "Every radio music bank, mix, and host candidate",
     };
 }

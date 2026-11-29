@@ -104,6 +104,60 @@ public class RadioMetadataTests
         Assert.Null(RadioMetadata.Classify(1UL << 20, 300, AudioGroup.MusicAndStreams));
     }
 
+    [Theory]
+    [InlineData("Test FM Host Voice Lines", true)]
+    [InlineData("TestFM Host Voice Lines", true)]
+    [InlineData("Test FM Voice Lines", true)]
+    [InlineData("Test FM DJ Voice", true)]
+    [InlineData("Test FM", false)]
+    [InlineData("Test FM Music Bank", false)]
+    [InlineData("Ghost Town", false)]
+    [InlineData(null, false)]
+    public void Detects_host_voice_labels(string? label, bool expected)
+    {
+        Assert.Equal(expected, RadioMetadata.LooksLikeHostVoiceLabel(label));
+    }
+
+    [Theory]
+    [InlineData("Test FM Host Voice Lines", "Test FM", true)]
+    [InlineData("TestFM Host Voice Lines", "Test FM", true)]
+    [InlineData("Test FM - Host Voice Lines", "Test FM", true)]
+    [InlineData("Alpha Rock Host Voice Lines", "Alpha Rock", true)]
+    [InlineData("Test FM Host Voice Lines", "Alpha Rock", false)]
+    [InlineData("Test FM Extra Host Voice Lines", "Test FM", true)]
+    [InlineData("", "Test FM", false)]
+    public void Matches_host_labels_to_station_prefixes(string label, string station, bool expected)
+    {
+        Assert.Equal(expected, RadioMetadata.LabelTargetsStation(label, station));
+    }
+
+    [Theory]
+    [InlineData(50, AudioGroup.DialogueAndVoice, true)]
+    [InlineData(287, AudioGroup.LargeSfxBanks, true)]
+    [InlineData(500, AudioGroup.DialogueAndVoice, true)]
+    [InlineData(49, AudioGroup.DialogueAndVoice, false)]
+    [InlineData(501, AudioGroup.DialogueAndVoice, false)]
+    [InlineData(287, AudioGroup.MusicAndStreams, false)]
+    [InlineData(287, AudioGroup.Unknown, false)]
+    public void Detects_host_candidate_bank_shapes(int streamCount, AudioGroup group, bool expected)
+    {
+        Assert.Equal(expected, RadioMetadata.LooksLikeHostCandidate(streamCount, group));
+    }
+
+    [Theory]
+    [InlineData(13UL << 20, 287, AudioGroup.LargeSfxBanks, 4.5f, true)]
+    [InlineData(5UL << 20, 50, AudioGroup.LargeSfxBanks, 0f, true)]
+    [InlineData(30UL << 20, 500, AudioGroup.LargeSfxBanks, 10f, true)]
+    [InlineData(5UL << 20, 287, AudioGroup.DialogueAndVoice, 4.5f, false)]
+    [InlineData(4UL << 20, 287, AudioGroup.LargeSfxBanks, 4.5f, false)]
+    [InlineData(31UL << 20, 287, AudioGroup.LargeSfxBanks, 4.5f, false)]
+    [InlineData(13UL << 20, 287, AudioGroup.LargeSfxBanks, 10.1f, false)]
+    public void Detects_anchor_shaped_host_banks(
+        ulong size, int streamCount, AudioGroup group, float maxTrackSeconds, bool expected)
+    {
+        Assert.Equal(expected, RadioMetadata.LooksLikeHostAnchorShape(size, streamCount, group, maxTrackSeconds));
+    }
+
     [Fact]
     public void Parses_indexed_song_config_names()
     {

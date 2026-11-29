@@ -509,10 +509,16 @@
                                 </DataTemplate>
                             </ListBox.ItemTemplate>
                         </ListBox>
-                        <Button Grid.Row="3" Classes="compact" Content="Rename Selected Bank" Margin="0,6,0,0"
-                                HorizontalAlignment="Stretch" Command="{Binding RenameSelectedBankToStationCommand}"
-                                IsEnabled="{Binding CanRenameSelectedBank}"
-                                ToolTip.Tip="Rename the selected bank to the selected station name" />
+                        <StackPanel Grid.Row="3" Spacing="4" Margin="0,6,0,0">
+                            <Button Classes="compact" Content="Rename Selected Bank"
+                                    HorizontalAlignment="Stretch" Command="{Binding RenameSelectedBankToStationCommand}"
+                                    IsEnabled="{Binding CanRenameSelectedBank}"
+                                    ToolTip.Tip="Rename the selected bank to the selected station name" />
+                            <Button Classes="compact" Content="Label as Host Lines"
+                                    HorizontalAlignment="Stretch" Command="{Binding LabelSelectedBankAsHostCommand}"
+                                    IsEnabled="{Binding CanLabelSelectedBankAsHost}"
+                                    ToolTip.Tip="Label the selected bank as host lines for the selected station and add it to that station's Host Lines" />
+                        </StackPanel>
                     </Grid>
                 </Grid>
 
@@ -562,6 +568,7 @@
                                     <MenuItem Header="Export Station WAVs..." Name="RadioCtxExportStation" />
                                     <Separator />
                                     <MenuItem Header="Rename..." Name="RadioCtxRename" />
+                                    <MenuItem Header="Label as Host Lines" Name="RadioCtxLabelHost" />
                                     <MenuItem Header="Set Color" Name="RadioCtxColor" />
                                     <MenuItem Header="Apply Preset" Name="RadioCtxPresets" />
                                     <MenuItem Header="Add / Rename Favorite..." Name="RadioCtxFavorite" />
