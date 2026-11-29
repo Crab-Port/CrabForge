@@ -9,6 +9,7 @@ import ui;
 import gui.theme;
 import gui.app;
 import gui.game;
+import gui.update_ui;
 
 fn main() {
     var shot: u8[>..] = [];
@@ -35,12 +36,14 @@ fn main() {
 
     var s = app::State { .. };
     game::set_status("Ready");
+    update_ui::startup();
     if argv.len == 2 { game::open_folder(argv[1]); }
     var dark = !s.dark;
     var drawn = 0;
     while gfx::frame() {
         if dark != s.dark { theme::apply(ctx, s.dark); dark = s.dark; }
         ui::input_from_gfx(ctx);
+        if update_ui::poll() { break; }
         app::frame(s, ctx);
         let bg = theme::pal.surface;
         gfx::begin_screen(float4 { bg.r / 255.0, bg.g / 255.0, bg.b / 255.0, 1.0 });
