@@ -2,7 +2,7 @@
 
 Independent open-source research, visualization, and extraction toolkit for next-generation RAGE engine archives (`RPF9` archives and `TTPF` texture stores). GUI + CLI, Windows x64.
 
-> **Two editions.** This is the main CrabForge, the C# edition (.NET 10 and Avalonia, Windows). A port to Goose that runs natively on Linux and Windows is in development on the [`goose-port`](https://github.com/Crab-Port/CrabForge/tree/goose-port) branch, with its own `goose-v` releases. Both editions read and write the same index caches and settings. This edition's updater installs only its own `v` releases, and a git checkout updates from the branch it is on (`update.cmd` or Settings > Install Update).
+> **Two editions.** This is the main CrabForge, the C# edition (.NET 10 and Avalonia, Windows). A port to Goose that runs natively on Linux and Windows is in development on the [`goose-port`](https://github.com/Crab-Port/CrabForge/tree/goose-port) branch, with its own `goose-v` releases. Both editions read and write the same index caches and settings. This edition's updater installs only its own `v` releases, and a git checkout updates from the branch it is on (`update.cmd`, or the update item in the Settings menu).
 
 > **Disclaimer:** This repository contains **source code only**. It contains **no copyrighted game files, game assets, encryption keys, or proprietary third-party binaries**. All tests use synthetic data. Users are solely responsible for ensuring they only inspect lawfully accessible local files.
 
@@ -22,7 +22,7 @@ This edition combines the latest upstream viewer/assembler improvements with res
 - **Image Scroll-Wheel Zoom:** Smooth zoom (`10%–1600%`), left-drag panning, and double-click / `Fit` reset for textures and images.
 - **Peds `.glb` Export:** Export assembled 3D characters and animals directly from the **Peds** tab.
 - **Favorites & Archive Notes:**
-  - Dedicated **Favorites** tab (`Ctrl+4`) and **Favorites** root node in the Explorer tree.
+  - Dedicated **Favorites** tab (`Ctrl+6`) and **Favorites** root node in the Explorer tree.
   - Star (`Ctrl+D` / `F2`) and assign custom names to any resource or texture from the Explorer or Viewer.
   - Add custom notes to archives and folders in the Explorer tree (double-click, `F2`, or right-click).
 
@@ -31,7 +31,9 @@ This edition combines the latest upstream viewer/assembler improvements with res
 - **Explorer (`Ctrl+1`):** Browse indexed resources by category, archive, texture store, or favorites, with search and sortable columns.
 - **World (`Ctrl+2`):** Fly over the map in 3D with native LOD hierarchy streaming (HD, LOD, SLOD1-3) up to 6 km, sky, time of day, fog, and water.
 - **Peds (`Ctrl+3`):** Assemble modular characters and animals in 3D with face textures and export as `.glb`.
-- **Favorites (`Ctrl+4`):** Search, filter by type, rename, open, and organize starred assets.
+- **Audio (`Ctrl+4`):** Every AWC archive, grouped automatically (music and long streams, stems, engines, dialogue, SFX banks), with a shared preview pane.
+- **Radio (`Ctrl+5`):** Radio stations, music banks, mixes, and songs with their titles and durations.
+- **Favorites (`Ctrl+6`):** Search, filter by type, rename, open, and organize starred assets.
 - **3D Viewer (GPU):** Textured models, orbit / pan / zoom, export to `.glb`.
 - **Textures (`.ttpf`):** AMD Gfx10/RDNA2 detiling + BC1–BC7 + Xbox BCPack BC1, export to `.png`.
 - **Audio (`AWC` / Opus):** Play audio with live volume control and export to `.wav`.
