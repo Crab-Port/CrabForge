@@ -1,5 +1,5 @@
 // Where the GUI keeps its files (favorites.json, keybindings.json, thumbs/,
-// crash.log, ...): %LOCALAPPDATA%\CrabForge on Windows, $XDG_DATA_HOME or
+// volume.txt, ...): %LOCALAPPDATA%\CrabForge on Windows, $XDG_DATA_HOME or
 // ~/.local/share/CrabForge elsewhere. The fork promised existing RageForge
 // data keeps working, so a file missing from CrabForge is read from the old
 // RageForge folder; writes always go to CrabForge.

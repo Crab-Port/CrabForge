@@ -1,89 +1,111 @@
-# RageForge
+<p align="center"><img src="gui/logo.png" alt="CrabForge" width="160"></p>
 
-Independent open-source research, visualization, and extraction toolkit for next-generation RAGE engine archives (`RPF9` archives and `TTPF` texture stores). GUI + CLI, Windows x64.
+# CrabForge
+
+Independent open-source research, visualization and extraction toolkit for next-generation RAGE engine archives (`RPF9` archives and `TTPF` texture stores). GUI and CLI for Linux and Windows, written in [Goose](https://github.com/aardappel/goose).
 
 > **Disclaimer:** This repository contains **source code only**. It contains **no copyrighted game files, game assets, encryption keys, or proprietary third-party binaries**. All tests use synthetic data. Users are solely responsible for ensuring they only inspect lawfully accessible local files.
 
-## Credits & Lineage
-
-This edition combines the latest upstream viewer/assembler improvements with restored export capabilities and new quality-of-life features:
-
-- **[nullbrik/RageForge](https://github.com/nullbrik/RageForge) (`v0.7.271126`)** — Upstream base: RPF9 carving & TTPF decoding core, 3D World streaming viewer, 3D Peds character/animal assembler, Xbox BCPack BC1 support, RDNA2 shader disassembler, unit test suite, and safe browser-only update check.
-- **[zsy-miao/RageForge](https://github.com/zsy-miao/RageForge) (`v0.4.1`)** — Restored export & extraction layer: `Png` writer, `GltfExport` (`.glb`), `SceneExport`, `AwcDecoder.WriteWav`, GUI raw/batch texture export, and CLI export commands (`export`, `export-all`, `export-area`, `ttpf dump`, `ttpf dump-all`).
-
-### Added in this Fork
-
-- **In-App Bink 2 Video Player:** Play `.bk2` videos directly inside the viewer window with synchronized audio, Play/Stop (`Space`), time display, and a 1:1 clickable/draggable timeline scrub bar (uses locally installed `radvideo64.exe` from RAD Video Tools).
-- **Video Export to `.mp4` / `.mov`:** Export `.bk2` videos directly to H.264/AAC `.mp4` or `.mov` (when `radvideo64.exe` and `ffmpeg.exe` are available locally), or raw `.bk2`.
-- **Live Volume Slider & Mute:** Real-time volume control (`0–100%`) and Mute (`M`) in the viewer toolbar for both audio and video playback, persisted locally.
-- **Viewer Arrow-Key Navigation:** Browse through files in the current folder/archive directly inside the viewer using `<` / `>` buttons or `Left`/`Right`/`PageUp`/`PageDown` (and `Up`/`Down` for models, videos, and single images).
-- **Image Scroll-Wheel Zoom:** Smooth zoom (`10%–1600%`), left-drag panning, and double-click / `Fit` reset for textures and images.
-- **Peds `.glb` Export:** Export assembled 3D characters and animals directly from the **Peds** tab.
-- **Favorites & Archive Notes:**
-  - Dedicated **Favorites** tab (`Ctrl+4`) and **Favorites** root node in the Explorer tree.
-  - Star (`Ctrl+D` / `F2`) and assign custom names to any resource or texture from the Explorer or Viewer.
-  - Add custom notes to archives and folders in the Explorer tree (double-click, `F2`, or right-click).
+This is the Goose edition: the whole C# application (Core, CLI, GUI and the probe tool) ported to Goose, a memory-safe systems language without a heap that compiles to C. The C# edition lives on the [`legacy`](https://github.com/Crab-Port/CrabForge/tree/legacy) branch. Both read and write the same index caches and settings, so switching between them keeps your indexes, favorites, labels, colors and presets.
 
 ## Features
 
-- **Explorer (`Ctrl+1`):** Browse indexed resources by category, archive, texture store, or favorites, with search and sortable columns.
-- **World (`Ctrl+2`):** Fly over the map in 3D with native LOD hierarchy streaming (HD, LOD, SLOD1-3) up to 6 km, sky, time of day, fog, and water.
-- **Peds (`Ctrl+3`):** Assemble modular characters and animals in 3D with face textures and export as `.glb`.
-- **Favorites (`Ctrl+4`):** Search, filter by type, rename, open, and organize starred assets.
-- **3D Viewer (GPU):** Textured models, orbit / pan / zoom, export to `.glb`.
-- **Textures (`.ttpf`):** AMD Gfx10/RDNA2 detiling + BC1–BC7 + Xbox BCPack BC1, export to `.png`.
-- **Audio (`AWC` / Opus):** Play audio with live volume control and export to `.wav`.
-- **Video (`Bink 2`):** Header inspection, in-app playback (requires `radvideo64.exe` from RAD Video Tools), and export to `.mp4`, `.mov` (requires `radvideo64.exe` + `ffmpeg.exe`), or raw `.bk2`.
+- **Explorer (`Ctrl+1`):** browse indexed resources by category, archive, texture store or favorites, with search and sortable columns.
+- **World (`Ctrl+2`):** fly over the map in 3D with native LOD hierarchy streaming (HD, LOD, SLOD1-3) up to 6 km, sky, time of day, fog and water.
+- **Peds (`Ctrl+3`):** assemble modular characters and animals in 3D with face textures and export them as `.glb`.
+- **Audio (`Ctrl+4`):** an automatically grouped audio browser.
+- **Radio (`Ctrl+5`):** radio stations, banks and tracks.
+- **Favorites (`Ctrl+6`):** search, filter by type, rename, open and organize starred assets.
+- **3D viewer:** textured models, orbit, pan and zoom, export to `.glb`.
+- **Textures (`.ttpf`):** AMD Gfx10/RDNA2 detiling, BC1 to BC7 and Xbox BCPack BC1, export to `.png`.
+- **Audio (`AWC`, Opus):** playback with live volume and mute, export to `.wav`.
+- **Video (Bink 2):** header inspection, in-app playback and export to `.mp4`, `.mov` or raw `.bk2` (see the external tools below).
 - **Shaders:** RDNA2 pipeline cache disassembly (GFX10.3 ISA and pseudo-HLSL).
+- **Updates:** CrabForge checks GitHub Releases at start-up and installs a new version in place (Settings > Install Update, or `crabforge update`). Run from a git checkout, it pulls and rebuilds instead (or run `update.sh` / `update.cmd`).
 
-## Optional External Tools (Not Bundled)
+## Install
+
+Download the archive for your system from [Releases](https://github.com/Crab-Port/CrabForge/releases) (the `goose-v*` releases) and unpack it anywhere.
+
+- **Linux:** `CrabForge-goose-linux-x64.tar.gz`. Needs the system's Opus library (`opus` on Arch, `libopus0` on Debian and Ubuntu, `opus` on Fedora). To get a menu entry, copy `crabforge.png` to `~/.local/share/icons/` and `io.github.crabport.CrabForge.desktop` to `~/.local/share/applications/`, with `crabforge_gui` on your `PATH`.
+- **Windows:** `CrabForge-goose-win-x64.zip`, with `opus.dll` included.
+
+Start `crabforge_gui`, then File > Open Game Folder.
+
+## Optional external tools (not bundled)
 
 To comply with third-party licenses, no proprietary binaries are included in this repository or its releases:
 
-- **RAD Video Tools (`radvideo64.exe`):** Required for in-app `.bk2` video playback and `.mp4`/`.mov` video conversion. Download officially from [radgametools.com](https://www.radgametools.com/bnkdown.htm) and either install RAD Video Tools or place `radvideo64.exe` in the same folder as `RageForge.Gui.exe`.
-- **FFmpeg (`ffmpeg.exe`):** Required only for `.mp4` / `.mov` video encoding (must be in `PATH` or in the same folder as `RageForge.Gui.exe`). Raw `.bk2` export works without external tools.
+- **RAD Video Tools (`radvideo64.exe`):** for in-app `.bk2` playback and `.mp4`/`.mov` conversion. Download it from [radgametools.com](https://www.radgametools.com/bnkdown.htm) and install it, or place `radvideo64.exe` beside `crabforge_gui`. On Linux it runs through Wine when Wine is installed.
+- **FFmpeg:** only for `.mp4`/`.mov` encoding, on `PATH` or beside `crabforge_gui`. Raw `.bk2` export works without external tools.
 
 ## CLI
 
 ```
-rageforge index <gameRoot>                        Index every archive (cached)
-rageforge categories <gameRoot>                   Categories with item counts
-rageforge archives <gameRoot>                     Archives with item counts
-rageforge list <gameRoot> [category] [n]          List indexed files of a category
-rageforge search <gameRoot> <text> [n]            Search every archive by name
-rageforge show <gameRoot> <name>                  Describe a model, textures, audio, video, place or text
-rageforge peds <gameRoot> [filter]                Characters and animals with their pieces
-rageforge export <gameRoot> <name> <out>          Export .glb, .png, .wav, .bk2, text, or raw
-rageforge export-all <gameRoot> <category> <out>  Export every file of a category
-rageforge export-area <gameRoot> <block> <radius> <out>  Export a map area as one .glb
-rageforge info <archive.rpf>                      Show an RPF9 header
-rageforge ttpf list <store.ttpf>                  List textures in a store
-rageforge ttpf dump <store.ttpf> <out> [format]   Decode every texture to PNG
-rageforge ttpf dump-all <gameRoot> <out>          Decode every store of the game
-rageforge shaders <shaders.rpf> [n] [--hlsl]      Shader cache summary or one shader's disassembly
-rageforge materials <gameRoot> <model>            Shader parameters and textures of a model
+crabforge index <gameRoot>                        Index every archive (cached)
+crabforge categories <gameRoot>                   Categories with item counts
+crabforge archives <gameRoot>                     Archives with item counts
+crabforge list <gameRoot> [category] [n]          List indexed files of a category
+crabforge search <gameRoot> <text> [n]            Search every archive by name
+crabforge show <gameRoot> <name>                  Describe a model, textures, audio, video, place or text
+crabforge peds <gameRoot> [filter]                Characters and animals with their pieces
+crabforge export <gameRoot> <name> <out>          Export .glb, .png, .wav, .bk2, text, or raw
+crabforge export-all <gameRoot> <category> <out>  Export every file of a category
+crabforge export-area <gameRoot> <block> <radius> <out>  Export a map area as one .glb
+crabforge info <archive.rpf>                      Show an RPF9 header
+crabforge ttpf list <store.ttpf>                  List textures in a store
+crabforge ttpf dump <store.ttpf> <out> [format]   Decode every texture to PNG
+crabforge ttpf dump-all <gameRoot> <out>          Decode every store of the game
+crabforge shaders <shaders.rpf> [n] [--hlsl]      Shader cache summary or one shader's disassembly
+crabforge materials <gameRoot> <model>            Shader parameters and textures of a model
+crabforge version                                 Show the CrabForge version
+crabforge update [--check]                        Install the latest release, or only check for one
 ```
 
-## Local Files & Privacy
+## Local files and privacy
 
-RageForge opens archives read-only and never modifies original files. It stores only local user data under `%LOCALAPPDATA%\RageForge\`:
+CrabForge opens archives read-only and never modifies original files. It keeps its own data in `~/.local/share/CrabForge/` on Linux (or `$XDG_DATA_HOME/CrabForge/`) and `%LOCALAPPDATA%\CrabForge\` on Windows. A file it has not written yet is read from the old `RageForge` folder, so existing data keeps working:
 
-- `index\` — cached scan metadata
-- `favorites.json` / `notes.json` — user-created favorites and archive/folder notes
-- `lastfolder.txt`, `theme.txt`, `volume.txt` — UI preferences
-- `crash.log` — local error log
+- `index/`: cached scan metadata, one file per archive
+- `favorites.json`, `notes.json`, `labels.json`, `colors.json`: favorites, notes, labels and colors you created
+- `keybindings.json`, presets and other UI preferences
+- `thumbs/`: the thumbnail cache
+- `crash.log`: local error log
 
-## Build from Source
+The update check asks the GitHub API for the release list; nothing else leaves your machine.
 
-Requires the .NET 10 SDK.
+## Build from source
+
+You need the Goose compiler built with its graphics packages at the commit CrabForge is developed against (`96bc6e2`), a C compiler, CMake and Python 3. On Linux, SDL also needs the X11 or Wayland development packages and the Opus library.
 
 ```
-dotnet build RageForge.slnx -c Release
-dotnet test -c Release
+git clone https://github.com/aardappel/goose
+cd goose && git checkout 96bc6e2
+cmake -B build -DCMAKE_BUILD_TYPE=Release -DGOOSE_BUILTIN_LIBS=gfx
+cmake --build build --config Release
 ```
+
+Then, with `goose` on your `PATH`, in this repository:
+
+```
+goose build crabforge_gui.goose -o crabforge_gui
+goose build crabforge.goose -o crabforge
+goose crabforge_tests.goose                    # the test suite, run in-process
+goose build crabforge_gui_tests.goose -o t && ./t   # the GUI tests (they use threads)
+bash cli/test_cli.sh                           # the CLI end to end on a synthetic game
+```
+
+`docs/PORTING.md` describes the code layout, the conventions and the Goose traps met during the port.
+
+## Credits and lineage
+
+- **[nullbrik/RageForge](https://github.com/nullbrik/RageForge) (`v0.7.271126`):** upstream base. RPF9 carving and TTPF decoding core, 3D World streaming viewer, 3D Peds assembler, Xbox BCPack BC1 support, RDNA2 shader disassembler, unit test suite and the update check.
+- **[zsy-miao/RageForge](https://github.com/zsy-miao/RageForge) (`v0.4.1`):** restored export and extraction layer. PNG writer, glTF (`.glb`) export, scene export, WAV writing, GUI raw and batch texture export, and the CLI export commands.
+- **[SKBwastaken/RageForge](https://github.com/SKBwastaken/RageForge) and [Crab-Port/CrabForge](https://github.com/Crab-Port/CrabForge):** the in-app Bink 2 player and video export, volume and mute, viewer navigation, image zoom, Peds export, favorites and archive notes, the Audio and Radio tabs, and the CrabForge rebrand.
+- **Goose edition:** the port of all of the above to Goose.
 
 ## License
 
-RageForge is licensed under the [GNU Lesser General Public License v3.0](LICENSE) (`LGPL-3.0-only`). The LGPL supplements the [GNU GPL v3.0](COPYING), included as required. Third-party notices are listed in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+CrabForge is licensed under the [GNU Lesser General Public License v3.0](LICENSE) (`LGPL-3.0-only`). The LGPL supplements the [GNU GPL v3.0](COPYING), included as required. Third-party notices are listed in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
 
 This project is independent and is not affiliated with or endorsed by Rockstar Games, Take-Two Interactive, or Epic Games.

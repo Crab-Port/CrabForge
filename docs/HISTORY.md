@@ -1,5 +1,7 @@
 # Removed features
 
+This is the project's history before the Goose port, when it was RageForge in C#. The C# edition is on the `legacy` branch; the paths below are in that tree.
+
 Features that existed in earlier versions and are still visible in the Git history and in the
 tags `v0.1.0` to `v0.6.0`. None of them is part of the current code.
 

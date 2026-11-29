@@ -1,7 +1,7 @@
 # Porting RageForge (C#) to CrabForge (Goose)
 
-The C# sources stay under `src/` and `tests/RageForge.Core.Tests/` until the
-port is complete; they are the reference. Port behaviour exactly: same
+The C# edition is on the `legacy` branch: `src/`, `tests/RageForge.Core.Tests/`
+and `tools/RageForge.Probe/` there were the reference for this port. Port behaviour exactly: same
 formats, same heuristics, same constants, same output text. Where C# relied
 on a library, the Goose side either reimplements it in Goose or binds the
 system C library through `extern "lib" { }`.
@@ -12,8 +12,8 @@ system C library through `extern "lib" { }`.
 * Language docs: `~/projects/crabforge/goose/docs/tutorial.md` (read first),
   `reference.md` (look things up), `stdlib.md` (library), `goose_spec.md`.
 * Run all tests: `goose crabforge_tests.goose` from the repo root.
-* No .NET SDK is installed; the C# cannot be run. Port its xunit tests to
-  Goose tests instead.
+* To compare with the C#, check out `legacy` into a separate worktree and run
+  it with the .NET 10 SDK; `cli/parity.sh` does that for every CLI command.
 
 ## Layout
 

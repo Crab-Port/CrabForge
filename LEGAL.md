@@ -2,15 +2,15 @@
 
 ## Project scope
 
-RageForge is an independent, open-source research and visualization toolkit for RAGE engine file formats, including RPF9 and TTPF. It is not affiliated with, endorsed by, or sponsored by Rockstar Games or Take-Two Interactive. Game content and trademarks remain subject to their respective owners' rights.
+CrabForge is an independent, open-source research and visualization toolkit for RAGE engine file formats, including RPF9 and TTPF. It is not affiliated with, endorsed by, or sponsored by Rockstar Games or Take-Two Interactive. Game content and trademarks remain subject to their respective owners' rights.
 
 The current release is intended for local inspection of lawfully accessible files. It contains no asset export or raw extraction features, does not distribute game files or encryption keys, and does not modify original archives. It identifies non-encrypted resources using file carving and standard decompression, without decrypting or reconstructing the encrypted RPF9 table of contents (TOC). Displayed names are obtained from resource metadata or generated independently.
 
-Read-only refers to the original input files, not to an absence of all writes: RageForge writes a local index cache, settings, a crash log and, only when explicitly enabled, a benchmark log, as listed in the README. These files hold metadata, not game resources. Resources are decoded in memory for display and are not written to disk. At startup the application checks GitHub for a newer release; it sends no game or user data and does not download or install updates itself.
+Read-only refers to the original input files, not to an absence of all writes: CrabForge writes a local index cache, settings and its own caches (thumbnails, audio and radio metadata), as listed in the README. These files hold metadata and previews, not game resources. Video playback through RAD Video Tools needs a temporary copy of the video and its frames, which are deleted when playback stops; exports write only the files you ask for. At startup the application asks GitHub whether a newer release exists, sending no game or user data; it downloads and installs an update only when you choose to (see [SECURITY.md](SECURITY.md)).
 
 ## French and European legal framework
 
-The following references describe relevant rights and limitations. They are not a determination that any specific operation performed with RageForge is lawful.
+The following references describe relevant rights and limitations. They are not a determination that any specific operation performed with CrabForge is lawful.
 
 ### Software study and interoperability
 
@@ -31,14 +31,14 @@ The absence of decryption does not, by itself, settle whether an alternative met
 
 The project does not support leaked or unlawfully obtained game files, piracy, unauthorized redistribution, obtaining encryption keys, porting game content into other games, or multiplayer integrations. Users must assess their lawful access to input files and applicable rights, including any mandatory statutory exceptions and enforceable contractual terms. Purchasing a game does not automatically authorize every method of obtaining or using its resources.
 
-See [Rockstar's mod guidelines](https://www.rockstargames.com/community-resources/mod-guidelines). RageForge does not claim approval or coverage under those guidelines. Contribution rules are described in [CONTRIBUTING.md](CONTRIBUTING.md).
+See [Rockstar's mod guidelines](https://www.rockstargames.com/community-resources/mod-guidelines). CrabForge does not claim approval or coverage under those guidelines. Contribution rules are described in [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## Licence and warranty
 
-RageForge is licensed under LGPL-3.0-only; see [LICENSE](LICENSE) and [COPYING](COPYING). Third-party components retain their respective licences; see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md). The software is provided without warranty as set out in its licence, subject to applicable law. The software licence does not grant rights over third-party game content.
+CrabForge is licensed under LGPL-3.0-only; see [LICENSE](LICENSE) and [COPYING](COPYING). Third-party components retain their respective licences; see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md). The software is provided without warranty as set out in its licence, subject to applicable law. The software licence does not grant rights over third-party game content.
 
 This notice is informational and does not restrict rights granted by the software licence or mandatory law. It is not legal advice or a guarantee of compliance.
 
 ## Contact
 
-Rights holders may contact the maintainer through GitHub to raise a specific concern. Please do not attach proprietary game files or encryption keys. For vulnerabilities in RageForge itself, see [SECURITY.md](SECURITY.md).
+Rights holders may contact the maintainer through GitHub to raise a specific concern. Please do not attach proprietary game files or encryption keys. For vulnerabilities in CrabForge itself, see [SECURITY.md](SECURITY.md).

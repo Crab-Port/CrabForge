@@ -11,6 +11,7 @@ import tests.ttpf_test;
 import tests.world_test;
 import tests.model_test;
 import tests.update_test;
+import tests.policy_test;
 import tests.peds_test;
 import tests.gui_render_test;
 import tests.gui_viewer_test;
@@ -30,6 +31,7 @@ fn main() {
     test_world();
     test_model();
     test_update();
+    test_policy();
     test_peds();
     test_gui_render();
     test_gui_viewer();

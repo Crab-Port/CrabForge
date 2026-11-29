@@ -1,11 +1,11 @@
 # RPF9 format notes
 
 Format notes for RPF9 archives, derived from format structure inspection alone. The table of contents
-(TOC) is encrypted and RageForge does not decrypt it; resources are located by scanning the data
+(TOC) is encrypted and CrabForge does not decrypt it; resources are located by scanning the data
 area that follows the TOC (see [Carving](#carving)).
 
 Each statement below is marked as **observed** (seen across examined archives) or **hypothesis** (consistent with the observations, not proven). Parsing of
-the header is covered by synthetic tests in `tests/RageForge.Core.Tests/Rpf9HeaderTests.cs`; no
+the header is covered by synthetic tests in `tests/rpf9_test.goose`; no
 test uses bytes taken from copyrighted game files.
 
 ## Archive magic
@@ -32,7 +32,7 @@ Lineage: successor to the RPF7 and RPF8 archive formats.
 | 0x30   | 4    | const        | observed: always 16 |
 | 0x34   | 12   | reserved     | observed: zero |
 
-RageForge uses only `magic` (to recognise the format) and `toc_end` (to find where the data area
+CrabForge uses only `magic` (to recognise the format) and `toc_end` (to find where the data area
 starts). The other fields are displayed for information.
 
 ## TOC
@@ -59,12 +59,12 @@ Hypotheses, not proven:
   key handling.
 - `key_id` selects a key or a key group.
 
-RageForge contains no key, no cipher and no code that reads the TOC for anything other than its
+CrabForge contains no key, no cipher and no code that reads the TOC for anything other than its
 size. `Rpf9Archive` can load the raw TOC bytes for display; it does not transform them.
 
 ## Carving
 
-`src/RageForge.Core/Carve/Rpf9Carver.cs`:
+`core/carve/carver.goose`:
 
 1. `DataStart` reads the header and returns `align16(64 + toc_end)`, or nothing when the magic
    is wrong, the file is shorter than the header or the TOC runs past the end of the file. In
@@ -86,5 +86,5 @@ of file, a stream cut by the end of file, and a data area made entirely of rando
 ## TTPF
 
 `data/ttdb/*.ttpf` texture stores use a separate container, magic `RDS5` (`52 44 53 35`). They
-are parsed by `src/RageForge.Core/Ttpf` (store layout, AMD Gfx10/RDNA2 detiling, BC1–BC7 and
+are parsed by `core/ttpf` (store layout, AMD Gfx10/RDNA2 detiling, BC1–BC7 and
 Xbox BCPack decoding) and decoded in memory for display.

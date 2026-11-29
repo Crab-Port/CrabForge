@@ -2,6 +2,17 @@
 reference/
 
 # Build output
+/crabforge
+/crabforge_gui
+/crabforge_probe
+/crabforge_bench
+/crabforge_tests
+/crabforge_gui_tests
+*.exe
+*.pdb
+*.ilk
+opus.dll
+.update/
 bin/
 obj/
 publish/

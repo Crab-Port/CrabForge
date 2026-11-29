@@ -1,13 +1,13 @@
 @echo off
 setlocal
-title RageForge Updater
+title CrabForge Updater
 cd /d "%~dp0"
 
-echo RageForge Updater
+echo CrabForge Updater
 echo -----------------
 
-echo [1/3] Closing running RageForge instances...
-taskkill /IM RageForge.Gui.exe /F >nul 2>&1
+echo [1/3] Closing running CrabForge instances...
+taskkill /IM crabforge_gui.exe /F >nul 2>&1
 timeout /t 1 /nobreak >nul
 
 echo [2/3] Pulling latest changes from Git...
@@ -19,8 +19,8 @@ if errorlevel 1 (
     exit /b 1
 )
 
-echo [3/3] Building Release...
-dotnet build RageForge.slnx -c Release
+echo [3/3] Building with goose...
+goose build crabforge_gui.goose -o crabforge_gui.exe && goose build crabforge.goose -o crabforge.exe
 if errorlevel 1 (
     echo.
     echo [!] Build failed.
@@ -28,6 +28,6 @@ if errorlevel 1 (
     exit /b 1
 )
 
-echo Done. Starting RageForge...
-start "" "%~dp0src\RageForge.Gui\bin\Release\net10.0\RageForge.Gui.exe"
+echo Done. Starting CrabForge...
+start "" "%~dp0crabforge_gui.exe"
 endlocal
