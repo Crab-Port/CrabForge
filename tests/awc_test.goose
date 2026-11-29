@@ -269,8 +269,46 @@ fn test_radio_classify() {
     check_no_kind(small, 300, awc::AudioGroup.MusicAndStreams, "radio small 300");
 
     check::that(awc::label(awc::RadioBankKind.Mix) == "Two-Stream Mix", "radio label mix");
-    check::that(awc::description(awc::RadioBankKind.Music, false) == "Every playable radio music bank and two-stream mix",
+    check::that(awc::description(awc::RadioBankKind.Music, false) == "Every radio music bank, mix, and host candidate",
                 "radio description of no kind");
+    check::that(awc::label(awc::RadioBankKind.Host) == "Host / Voice", "radio label host");
+    check::that(awc::description(awc::RadioBankKind.Host, true) ==
+                "Unlabeled host-shaped voice banks: 5-30 MiB, 50-500 streams, short clips", "radio description host");
+}
+
+// RadioMetadataTests: host voice labels, their stations, host bank shapes.
+fn test_radio_host() {
+    let labels: const u8[:][7] = ["Test FM Host Voice Lines", "TestFM Host Voice Lines", "Test FM Voice Lines", "Test FM DJ Voice",
+                                  "Test FM", "Test FM Music Bank", "Ghost Town"];
+    let is_host: bool[7] = [true, true, true, true, false, false, false];
+    for l, i in labels { check::eq(awc::looks_like_host_voice_label(l), is_host[i], str("host voice label: ", l)); }
+    check::that(!awc::looks_like_host_voice_label(""), "host voice label: empty");
+
+    let targets: const u8[:][7] = ["Test FM Host Voice Lines", "TestFM Host Voice Lines", "Test FM - Host Voice Lines",
+                                   "Alpha Rock Host Voice Lines", "Test FM Host Voice Lines", "Test FM Extra Host Voice Lines", ""];
+    let stations: const u8[:][7] = ["Test FM", "Test FM", "Test FM", "Alpha Rock", "Alpha Rock", "Test FM", "Test FM"];
+    let matches: bool[7] = [true, true, true, true, false, true, false];
+    for t, i in targets {
+        check::eq(awc::label_targets_station(t, stations[i]), matches[i], str("host label station: ", t, " / ", stations[i]));
+    }
+
+    let counts: i64[7] = [50, 287, 500, 49, 501, 287, 287];
+    let groups: awc::AudioGroup[7] = [awc::AudioGroup.DialogueAndVoice, awc::AudioGroup.LargeSfxBanks, awc::AudioGroup.DialogueAndVoice,
+                                      awc::AudioGroup.DialogueAndVoice, awc::AudioGroup.DialogueAndVoice, awc::AudioGroup.MusicAndStreams,
+                                      awc::AudioGroup.Unknown];
+    let candidates: bool[7] = [true, true, true, false, false, false, false];
+    for n, i in counts { check::eq(awc::looks_like_host_candidate(n, groups[i]), candidates[i], str("host candidate shape ", i)); }
+
+    let sizes: u64[7] = [13 << 20, 5 << 20, 30 << 20, 5 << 20, 4 << 20, 31 << 20, 13 << 20];
+    let streams: i64[7] = [287, 50, 500, 287, 287, 287, 287];
+    let anchor_groups: awc::AudioGroup[7] = [awc::AudioGroup.LargeSfxBanks, awc::AudioGroup.LargeSfxBanks, awc::AudioGroup.LargeSfxBanks,
+                                             awc::AudioGroup.DialogueAndVoice, awc::AudioGroup.LargeSfxBanks, awc::AudioGroup.LargeSfxBanks,
+                                             awc::AudioGroup.LargeSfxBanks];
+    let longest: f32[7] = [4.5, 0.0, 10.0, 4.5, 4.5, 4.5, 10.1];
+    let anchors: bool[7] = [true, true, true, false, false, false, false];
+    for z, i in sizes {
+        check::eq(awc::looks_like_host_anchor_shape(z, streams[i], anchor_groups[i], longest[i]), anchors[i], str("host anchor shape ", i));
+    }
 }
 
 // RadioMetadataTests.BuildSongConfig: a kind-12 song record and a kind-2 one after it.
@@ -581,6 +619,7 @@ fn test_awc() {
     test_stream_header();
     test_station_registry();
     test_radio_classify();
+    test_radio_host();
     test_radio_config();
     test_radio_catalog();
     test_wav();

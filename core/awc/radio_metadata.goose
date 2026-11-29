@@ -21,7 +21,7 @@ struct RadioArtist { hash: u32, sound_record_index: i32, name: u8[] }
 struct RadioMusicRecord { hash_a: u32, hash_b: u32, stream_id: u32, duration_ms: i32, config_id: u16 }
 struct IndexedConfigRecord { key: u32, data_offset: i64, length: i64, kind: u8 }
 
-enum RadioBankKind { Music, Mix }
+enum RadioBankKind { Music, Mix, Host }
 
 fn parse_station_registry(text: const u8[:]) -> RadioStation[>..] {
     var stations: RadioStation[>..] = [];
@@ -91,6 +91,81 @@ fn classify(size: u64, stream_count: i64, group: AudioGroup) -> RadioBankKind, b
     if size >= MIN_BANK_SIZE { return kind, true; }
     let music_group = group == AudioGroup.MusicAndStreams || group == AudioGroup.MultichannelStems;
     return kind, music_group;
+}
+
+// --- host voice banks ---------------------------------------------------------
+
+// char.IsLetterOrDigit for ASCII. Every byte of a non-ASCII character counts
+// as a letter and is kept as it is, without case folding: the game's station
+// names are ASCII, so only hand-typed labels can hold such characters.
+fn is_label_char(c: u8) -> bool {
+    (c >= '0' && c <= '9') || (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c >= 0x80
+}
+
+fn lower_ascii(c: u8) -> u8 { if c >= 'A' && c <= 'Z' { c + 32 } else { c } }
+
+// IndexOf(needle, from, OrdinalIgnoreCase) for an ASCII needle, or -1.
+fn find_ascii_ci(text: const u8[:], needle: const u8[:], from: i64) -> i64 {
+    var at = from;
+    while at + needle.len <= text.len {
+        var k = 0;
+        while k < needle.len && lower_ascii(text[at + k]) == lower_ascii(needle[k]) { k++; }
+        if k == needle.len { return at; }
+        at++;
+    }
+    return -1;
+}
+
+fn contains_ascii_ci(text: const u8[:], needle: const u8[:]) -> bool { find_ascii_ci(text, needle, 0) >= 0 }
+
+// HasWord: `word` with no letter or digit right before or after it.
+fn has_word(text: const u8[:], word: const u8[:]) -> bool {
+    var at = find_ascii_ci(text, word, 0);
+    while at >= 0 {
+        let end = at + word.len;
+        let starts = at == 0 || !is_label_char(text[at - 1]);
+        let ends = end == text.len || !is_label_char(text[end]);
+        if starts && ends { return true; }
+        at = find_ascii_ci(text, word, end);
+    }
+    return false;
+}
+
+// LooksLikeHostVoiceLabel: user labels such as "Example FM Host Voice Lines"
+// name voice-line banks that are deliberately outside the song catalog.
+fn looks_like_host_voice_label(label: const u8[:]) -> bool {
+    return has_word(label, "host") || contains_ascii_ci(label, "voice line") || contains_ascii_ci(label, "voice-line") ||
+           contains_ascii_ci(label, "voiceline") || contains_ascii_ci(label, "dj voice");
+}
+
+// LooksLikeHostCandidate: the loose shape of an unlabeled dialogue or voice
+// bank that may be a station's host pool; a label still decides.
+fn looks_like_host_candidate(stream_count: i64, group: AudioGroup) -> bool {
+    return stream_count >= 50 && stream_count <= 500 &&
+           (group == AudioGroup.DialogueAndVoice || group == AudioGroup.LargeSfxBanks);
+}
+
+// LooksLikeHostAnchorShape: the unassigned-host shortlist, large-SFX banks
+// of 5-30 MiB with 50-500 streams of at most 10 s.
+fn looks_like_host_anchor_shape(size: u64, stream_count: i64, group: AudioGroup, max_track_seconds: f32) -> bool {
+    return stream_count >= 50 && stream_count <= 500 && group == AudioGroup.LargeSfxBanks &&
+           size >= (5 << 20) && size <= (30 << 20) && max_track_seconds <= 10.0;
+}
+
+// NormalizeLabelToken: letters and digits only, lower case.
+fn normalize_label_token(out: u8[>..]&, value: const u8[:]) {
+    out.clear();
+    for c in value { if is_label_char(c) { out.push(lower_ascii(c)); } }
+}
+
+// LabelTargetsStation: "Example FM Host Voice Lines" belongs to "Example FM".
+fn label_targets_station(label: const u8[:], station: const u8[:]) -> bool {
+    var s: u8[>..] = [];
+    normalize_label_token(s, station);
+    if s.len == 0 { return false; }
+    var l: u8[>..] = [];
+    normalize_label_token(l, label);
+    return starts_with(l, s);
 }
 
 fn try_parse_indexed_config(data: const u8[:]) -> IndexedConfigRecord[>..], bool {
@@ -225,15 +300,17 @@ fn parse_music_records(data: const u8[:]) -> RadioMusicRecord[>..] {
 fn label(kind: RadioBankKind) -> const u8[:] {
     match kind {
         Mix => "Two-Stream Mix",
+        Host => "Host / Voice",
         Music => "Music Bank",
     }
 }
 
 // `known` false stands for the C#'s null kind: every radio bank.
 fn description(kind: RadioBankKind, known: bool) -> const u8[:] {
-    if !known { return "Every playable radio music bank and two-stream mix"; }
+    if !known { return "Every radio music bank, mix, and host candidate"; }
     match kind {
         Music => "Multi-track radio music banks (3-250 streams)",
         Mix => "Two-stream radio remix / DJ banks",
+        Host => "Unlabeled host-shaped voice banks: 5-30 MiB, 50-500 streams, short clips",
     }
 }

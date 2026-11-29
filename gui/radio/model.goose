@@ -36,8 +36,9 @@ namespace radio;
 let GROUP_ALL = 0;
 let GROUP_MUSIC = 1;
 let GROUP_MIX = 2;
-let GROUP_SONGS = 3;
-let GROUP_NAMES = ["All Banks", "Music Banks", "Mixes", "All Songs"];
+let GROUP_HOSTS = 3;
+let GROUP_SONGS = 4;
+let GROUP_NAMES = ["All Banks", "Music Banks", "Mixes", "Unassigned Host Banks", "All Songs"];
 
 let SORT_OPTIONS = ["Size (Largest)", "Tracks (Most)", "Name", "Offset (Clusters)"];
 let SORT_SIZE = 0;
@@ -53,7 +54,10 @@ let COL_KIND = 3;
 let COL_DURATION = 4;
 let COL_SIZE = 5;
 let COL_ARCHIVE = 6;
-let KIND_OPTIONS = ["All", "Songs Only", "Chatter & Ads"];
+let KIND_OPTIONS = ["All", "Songs Only", "Host Lines", "Chatter & Ads"];
+let KIND_SONGS = 1;
+let KIND_HOSTS = 2;
+let KIND_CHATTER = 3;
 
 var banks: Bank[>..];
 var bank_view: i64[>..];
@@ -63,15 +67,26 @@ var bank_anchor: i64 = -1;
 var stations: Station[>..];
 var station_view: i64[>..];
 var selected_station: i64 = -1;
-// Per station: its catalog station (-1 none), its built playlist run of
-// `cat_tracks` (-1 not built), its linked songs run of `station_songs`.
+// Per station: its catalog station (-1 none); its catalog playlist, a run of
+// `cat_tracks` (-1 not built); its host lines, a run of `host_tracks`; the
+// two merged and numbered, a run of `merged_tracks` (-1 not built, the C#
+// _stationTracksByStation); its linked songs, a run of `station_songs`.
 var station_cat: i64[>..];
-var station_tracks_at: i64[>..];
-var station_tracks_len: i64[>..];
+var cat_at: i64[>..];
+var cat_len: i64[>..];
+var host_at: i64[>..];
+var host_len: i64[>..];
+var merged_at: i64[>..];
+var merged_len: i64[>..];
 var station_songs_at: i64[>..];
 var station_songs_len: i64[>..];
 var cat_tracks: Track[>..];
+var host_tracks: Track[>..];
+var merged_tracks: Track[>..];
 var station_songs: i64[>..];
+var host_loaded = false;
+// Audio index rows by the hash of their favorites key (the C# _audioEntryByKey).
+var audio_by_key = dictionary<u64, i64> {};
 
 var songs: Song[>..];
 var song_view: i64[>..];
@@ -87,7 +102,7 @@ var playlist_view: i64[>..];
 var selected_track: i64 = -1;
 
 var group = GROUP_ALL;
-var counts: i64[4] = [0; 4];
+var counts: i64[5] = [0; 5];
 var songs_mode = false;
 var playlist_mode = false;
 var suppress_station_clear = false;
@@ -147,8 +162,13 @@ fn station_name(i: i64) -> const u8[:] { txt(stations[i].name) }
 fn selected_station_name() -> const u8[:] { if selected_station >= 0 { station_name(selected_station) } else { "Station" } }
 
 fn kind_text(b: Bank) -> const u8[:] { awc::label(b.kind) }
-fn type_text(b: Bank) -> const u8[:] { match b.kind { Mix => "2-Stream Mix", _ => "Music" } }
-fn is_mix(k: awc::RadioBankKind) -> bool { match k { Mix => true, _ => false } }
+fn type_text(b: Bank) -> const u8[:] {
+    match b.kind {
+        Mix => "2-Stream Mix",
+        Host => if b.meta.group == awc::AudioGroup.LargeSfxBanks { "Host / Large SFX" } else { "Host / Dialogue" },
+        Music => "Music",
+    }
+}
 
 fn tracks_text(m: audioplay::Meta) -> u8[>..] {
     if m.stream_count > 0 { return audioplay::n0(m.stream_count); }
@@ -161,6 +181,7 @@ fn group_tip(node: i64) -> const u8[:] {
     match node {
         GROUP_MUSIC => awc::description(awc::RadioBankKind.Music, true),
         GROUP_MIX => awc::description(awc::RadioBankKind.Mix, true),
+        GROUP_HOSTS => awc::description(awc::RadioBankKind.Host, true),
         GROUP_SONGS => "Every native song resolved to a playable AWC stream",
         _ => awc::description(awc::RadioBankKind.Music, false),
     }
@@ -170,6 +191,7 @@ fn group_glyph(node: i64) -> const u8[:] {
     match node {
         GROUP_MUSIC => icons::MUSIC,
         GROUP_MIX => icons::LAYERS,
+        GROUP_HOSTS => icons::MIC,
         GROUP_SONGS => icons::RADIO,
         _ => icons::HEADPHONES,
     }
@@ -183,8 +205,15 @@ fn is_ui_text(e: index::Entry) -> bool {
     return text_kind && ui;
 }
 
-fn big_audio_rows(out: i64[>..]&) {
-    for e, r in game::ix.entries { if is_audio(e) && e.size >= awc::MIN_BANK_SIZE { out.push(r); } }
+// NeedsRadioMeta: the big audio banks, and every audio entry of an audio.rpf
+// (where host voice banks live).
+fn needs_radio_meta(e: index::Entry) -> bool {
+    return is_audio(e) &&
+           (e.size >= awc::MIN_BANK_SIZE || audioplay::ci_equal(audioplay::file_name(index::archive_path(game::ix, e)), "audio.rpf"));
+}
+
+fn radio_meta_rows(out: i64[>..]&) {
+    for e, r in game::ix.entries { if needs_radio_meta(e) { out.push(r); } }
 }
 
 // --- Activate ------------------------------------------------------------------
@@ -202,6 +231,7 @@ fn reset_all() {
     playlist.clear();
     playlist_view.clear();
     cat_tracks.clear();
+    reset_host_state();
     station_songs.clear();
     bank_songs.clear();
     songs_by_stream.clear();
@@ -225,17 +255,42 @@ fn reset_all() {
 
 fn clear_station_runs() {
     station_cat.clear();
-    station_tracks_at.clear();
-    station_tracks_len.clear();
+    cat_at.clear();
+    cat_len.clear();
+    host_at.clear();
+    host_len.clear();
+    merged_at.clear();
+    merged_len.clear();
     station_songs_at.clear();
     station_songs_len.clear();
     for s in stations {
         station_cat.push(-1);
-        station_tracks_at.push(-1);
-        station_tracks_len.push(0);
+        cat_at.push(-1);
+        cat_len.push(0);
+        host_at.push(0);
+        host_len.push(0);
+        merged_at.push(-1);
+        merged_len.push(0);
         station_songs_at.push(0);
         station_songs_len.push(0);
     }
+}
+
+// The merged playlists are built again on next use (the C# replacing
+// _stationTracksByStation with an empty dictionary).
+fn clear_merged() {
+    merged_tracks.clear();
+    for &m in merged_at { m = -1; }
+    for &n in merged_len { n = 0; }
+}
+
+// ResetHostState.
+fn reset_host_state() {
+    host_tracks.clear();
+    for &h in host_len { h = 0; }
+    clear_merged();
+    audio_by_key.clear();
+    host_loaded = false;
 }
 
 fn activate() {
@@ -268,7 +323,7 @@ fn activate() {
 
 fn count_uncached() -> i64 {
     var rows: i64[>..] = [];
-    big_audio_rows(rows);
+    radio_meta_rows(rows);
     return audioplay::count_uncached(rows);
 }
 
@@ -289,7 +344,8 @@ fn rescan() {
     bank_songs.clear();
     station_songs.clear();
     cat_tracks.clear();
-    for k in station_tracks_at.len { station_tracks_at[k] = -1; station_tracks_len[k] = 0; station_songs_len[k] = 0; }
+    for k in cat_at.len { cat_at[k] = -1; cat_len[k] = 0; station_songs_len[k] = 0; }
+    clear_merged();
     playlist.clear();
     playlist_view.clear();
     station_playlist_info.clear();
@@ -304,16 +360,18 @@ fn rescan() {
 fn build_all_banks() {
     let keep_row = if selected_bank >= 0 { banks[selected_bank].row } else { -1 };
     banks.clear();
+    audio_by_key.clear();
     var key: u8[>..] = [];
     for e, r in game::ix.entries {
         if !is_audio(e) { continue; }
         key.clear();
         audioplay::entry_key(key, e);
+        audio_by_key.insert(audioplay::key_hash(key), r);
         let m, cached = audioplay::meta_get(key, e.size);
         let kind, ok = awc::classify(e.size, m.stream_count, m.group);
-        if !ok { continue; }
-        banks.push(Bank { row: r, kind: kind, meta: m, tags: audioplay::Tags { .. }, display: Span { at: 0, len: 0 },
-                          label: Span { at: 0, len: 0 }, mark: false });
+        if !ok && !awc::looks_like_host_candidate(m.stream_count, m.group) { continue; }
+        banks.push(Bank { row: r, kind: if ok { kind } else { awc::RadioBankKind.Host }, meta: m, tags: audioplay::Tags { .. },
+                          display: Span { at: 0, len: 0 }, label: Span { at: 0, len: 0 }, mark: false });
     }
     selected_bank = -1;
     for b, i in banks { if b.row == keep_row { selected_bank = i; } }
@@ -339,11 +397,11 @@ fn sync_bank_tags() {
 fn scan_missing(force: bool) {
     guard game::root.len > 0 else { return; }
     var rows: i64[>..] = [];
-    big_audio_rows(rows);
+    radio_meta_rows(rows);
     guard rows.len > 0 else { return; }
     if audioplay::scan_start(rows, force, audioplay::SCAN_RADIO) {
         scan_status.clear();
-        format(scan_status, "Scanning headers for ", audioplay::n0(rows.len), " large audio banks...");
+        format(scan_status, "Scanning headers for ", audioplay::n0(rows.len), " radio candidate banks...");
         game::set_status(scan_status);
     }
 }
@@ -351,11 +409,28 @@ fn scan_missing(force: bool) {
 fn update_group_counts() {
     var music = 0;
     var mix = 0;
-    for b in banks { if is_mix(b.kind) { mix++; } else { music++; } }
+    var hosts = 0;
+    for b in banks {
+        match b.kind {
+            Mix => { mix++; },
+            Host => { if is_unassigned_host_bank(b) { hosts++; } },
+            Music => { music++; },
+        }
+    }
     counts[GROUP_ALL] = banks.len;
     counts[GROUP_MUSIC] = music;
     counts[GROUP_MIX] = mix;
+    counts[GROUP_HOSTS] = hosts;
     counts[GROUP_SONGS] = song_source_len();
+}
+
+fn has_custom_label(b: Bank) -> bool { trim(txt(b.label)).len > 0 }
+
+// IsUnassignedHostBank: a host-shaped bank nobody has labeled yet.
+fn is_unassigned_host_bank(b: Bank) -> bool {
+    let host = match b.kind { Host => true, _ => false };
+    return host && !has_custom_label(b) &&
+           awc::looks_like_host_anchor_shape(bank_entry(b).size, b.meta.stream_count, b.meta.group, b.meta.max_track_seconds);
 }
 
 // --- per frame -------------------------------------------------------------------
@@ -477,16 +552,17 @@ recursive fn set_group(node: i64) {
         return;
     }
     songs_mode = false;
-    if !suppress_station_clear && selected_station >= 0 {
+    if !suppress_station_clear && selected_station >= 0 && node != GROUP_HOSTS {
         set_station(-1);
         return;
     }
     apply_filter();
 }
 
-// A click in the group list while a station filters: the filter goes first.
+// A click in the group list while a station filters: the filter goes first,
+// except for the host candidates, which are shown for labeling to it.
 fn click_group(node: i64) {
-    if selected_station >= 0 { set_station(-1); }
+    if node != GROUP_HOSTS && selected_station >= 0 { set_station(-1); }
     set_group(node);
 }
 
@@ -507,7 +583,7 @@ recursive fn set_station(i: i64) {
             songs_mode = false;
             playlist_mode = true;
             playlist.clear();
-            playlist.append(cat_tracks[at..at + n]);
+            playlist.append(merged_tracks[at..at + n]);
             selected_track = -1;
             apply_station_track_view();
             selected_bank = -1;
@@ -539,25 +615,50 @@ recursive fn set_station(i: i64) {
 }
 
 fn can_rename_bank() -> bool { selected_bank >= 0 && selected_station >= 0 }
+fn can_label_bank_as_host() -> bool { selected_bank >= 0 && selected_station >= 0 }
 
 // RenameSelectedBankToStation.
 fn rename_bank_to_station() {
     guard can_rename_bank() else { return; }
     var key: u8[>..] = [];
     bank_key(key, banks[selected_bank]);
+    let entry_name = str(index::name(game::ix, bank_entry(banks[selected_bank])));
     let name = str(station_name(selected_station));
     stores::set_label(key, name);
     refresh_tags_in_place();
-    game::set_status(str("Renamed ", index::name(game::ix, bank_entry(banks[selected_bank])), " to ", name));
+    game::set_status(str("Renamed ", entry_name, " to ", name));
+}
+
+// LabelSelectedBankAsHost: "<Station> Host Voice Lines", which puts the
+// bank's streams into that station's playlist as host lines.
+fn label_bank_as_host() {
+    guard can_label_bank_as_host() else { return; }
+    var key: u8[>..] = [];
+    bank_key(key, banks[selected_bank]);
+    // The refresh drops the bank from the host candidates, and so the selection.
+    let entry_name = str(index::name(game::ix, bank_entry(banks[selected_bank])));
+    let station = str(station_name(selected_station));
+    stores::set_label(key, str(station, " Host Voice Lines"));
+    refresh_tags_in_place();
+    game::set_status(str("Labeled ", entry_name, " as host lines for ", station));
+}
+
+// ShowStationPlaylist: a click on the already selected station brings its
+// playlist back.
+fn show_station_playlist() {
+    guard selected_station >= 0 else { return; }
+    if group != GROUP_ALL { set_group_quiet(GROUP_ALL); }
+    refresh_selected_station_playlist();
 }
 
 fn refresh_tags_in_place() {
-    if banks.len == 0 { tags_seen = audioplay::tags_stamp(); return; }
     sync_bank_tags();
     if songs_loaded { rebuild_song_indexes(); }
+    rebuild_host_banks();
     update_station_bank_counts();
     update_group_counts();
     apply_filter();
+    if selected_station >= 0 && playlist_mode { refresh_selected_station_playlist(); }
     if songs_mode { apply_song_filter(); }
 }
 
@@ -601,24 +702,50 @@ fn apply_filter() {
         return;
     }
     let needle = trim(search_applied);
+    let host_view = group == GROUP_HOSTS;
+    let by_station = !host_view && selected_station >= 0;
     for b, i in banks {
-        if group == GROUP_MUSIC && is_mix(b.kind) { continue; }
-        if group == GROUP_MIX && !is_mix(b.kind) { continue; }
+        if !group_takes(b) { continue; }
+        if host_view && !is_unassigned_host_bank(b) { continue; }
         if only_untagged && b.tags.custom { continue; }
         if needle.len > 0 && !bank_matches(b, needle) { continue; }
-        if selected_station >= 0 && !audioplay::ci_equal(txt(b.label), station_name(selected_station)) { continue; }
+        if by_station && !audioplay::ci_equal(txt(b.label), station_name(selected_station)) { continue; }
         bank_view.push(i);
     }
-    stable_sort(bank_view) { x, y => compare_banks(banks[x], banks[y]) < 0 };
+    if host_view {
+        stable_sort(bank_view) { x, y => compare_location(banks[x], banks[y]) < 0 };
+    } else {
+        stable_sort(bank_view) { x, y => compare_banks(banks[x], banks[y]) < 0 };
+    }
     var still = false;
     for i in bank_view { if i == selected_bank { still = true; } }
     if !still {
-        if selected_station >= 0 && bank_view.len > 0 { set_bank(bank_view[0]); } else { selected_bank = -1; }
+        if by_station && bank_view.len > 0 { set_bank(bank_view[0]); } else { selected_bank = -1; }
     }
-    station_filter_empty = selected_station >= 0 && bank_view.len == 0;
+    station_filter_empty = by_station && bank_view.len == 0;
     station_filter_hint.clear();
     if station_filter_empty { format(station_filter_hint, "No bank labeled '", station_name(selected_station), "' yet"); }
-    format(list_info, audioplay::n0(bank_view.len), " banks");
+    if host_view { format(list_info, audioplay::n0(bank_view.len), " unassigned host candidate(s)"); }
+    else { format(list_info, audioplay::n0(bank_view.len), " banks"); }
+}
+
+// The group's RadioBankKind filter: All Banks and All Songs take every kind.
+fn group_takes(b: Bank) -> bool {
+    match group {
+        GROUP_MUSIC => match b.kind { Music => true, _ => false },
+        GROUP_MIX => match b.kind { Mix => true, _ => false },
+        GROUP_HOSTS => match b.kind { Host => true, _ => false },
+        _ => true,
+    }
+}
+
+// Archive, then offset: the host candidates' order.
+fn compare_location(a: Bank, b: Bank) -> i64 {
+    let ea = bank_entry(a);
+    let eb = bank_entry(b);
+    let c = audioplay::ci_compare(index::archive_path(game::ix, ea), index::archive_path(game::ix, eb));
+    if c != 0 { return c; }
+    return cmp_u64(ea.offset, eb.offset);
 }
 
 fn set_sort(s: i64) { if s != sort_by { sort_by = s; apply_filter(); } }
@@ -677,6 +804,7 @@ fn poll_stations() {
         clear_station_runs();
         stations_loaded = true;
         if songs_loaded { rebuild_song_indexes(); } else { rebuild_catalog_station_map(); }
+        rebuild_host_banks();
         update_station_bank_counts();
         refresh_selected_station_playlist();
         update_group_counts();
@@ -712,9 +840,8 @@ fn update_station_bank_counts() {
         }
         s.bank_count = bank_count;
         s.song_count = ids.count;
-        s.track_count = if station_tracks_at[si] >= 0 { station_tracks_len[si] } else if station_cat[si] >= 0 {
-            distinct_members(station_cat[si])
-        } else { 0 };
+        let catalog_count = if cat_at[si] >= 0 { cat_len[si] } else if station_cat[si] >= 0 { distinct_members(station_cat[si]) } else { 0 };
+        s.track_count = if merged_at[si] >= 0 { merged_len[si] } else { catalog_count + host_len[si] };
     }
     sort_stations_in_place();
 }
@@ -742,26 +869,121 @@ fn distinct_members(cs: i64) -> i64 {
     return seen.count;
 }
 
-// The station's playlist from the catalog, built once: its run of cat_tracks.
+// EnsureCatalogStationTracks: the station's catalog playlist, then its host
+// lines, numbered 1.. in that order; a run of merged_tracks, built once.
 fn ensure_station_tracks(si: i64) -> i64, i64 {
-    if station_tracks_at[si] >= 0 { return station_tracks_at[si], station_tracks_len[si]; }
+    if merged_at[si] >= 0 { return merged_at[si], merged_len[si]; }
+    // The C# builds the host lines after the catalog tracks; they do not
+    // depend on each other, and building them first keeps this run whole.
+    if !host_loaded { rebuild_host_banks(); }
     let cs = station_cat[si];
-    if cs >= 0 {
+    if cs >= 0 && cat_at[si] < 0 {
         let at = cat_tracks.len;
         build_station_tracks(cs);
         let n = cat_tracks.len - at;
-        if n > 0 {
-            station_tracks_at[si] = at;
-            station_tracks_len[si] = n;
-            stations[si].track_count = n;
-            return at, n;
-        }
+        // Only a playlist with entries is kept, as in the C#.
+        if n > 0 { cat_at[si] = at; cat_len[si] = n; } else { cat_tracks.resize(at); }
     }
-    return 0, 0;
+    let start = merged_tracks.len;
+    if cat_at[si] >= 0 { merged_tracks.append(cat_tracks[cat_at[si]..cat_at[si] + cat_len[si]]); }
+    merged_tracks.append(host_tracks[host_at[si]..host_at[si] + host_len[si]]);
+    let n = merged_tracks.len - start;
+    if n == 0 { return 0, 0; }
+    for k in n { merged_tracks[start + k].number = (k + 1) as i32; }
+    merged_at[si] = start;
+    merged_len[si] = n;
+    stations[si].track_count = n;
+    return start, n;
+}
+
+// RebuildHostBanks: every label that names host voice lines and the start of
+// a station's name gives that station the labeled bank's streams.
+fn rebuild_host_banks() {
+    host_tracks.clear();
+    for &h in host_len { h = 0; }
+    clear_merged();
+    host_loaded = true;
+    guard stations.len > 0 && stores::labels.count > 0 && game::root.len > 0 else { return; }
+    // The longest station name a label starts with wins.
+    var order: i64[>..] = [];
+    for i in stations.len { order.push(i); }
+    stable_sort(order) { x, y => stations[x].name.len > stations[y].name.len };
+    // (station, index row) in the labels' order, gathered first so each
+    // station's lines can be one run.
+    var pairs: i64[>..] = [];
+    var key: u8[>..] = [];
+    stores::map_each(stores::labels) { k, label =>
+        if awc::looks_like_host_voice_label(label) {
+            let row = audio_row_of_key(k, key);
+            if row >= 0 {
+                var target = -1;
+                for si in order {
+                    if target < 0 && awc::label_targets_station(label, txt(stations[si].name)) { target = si; }
+                }
+                if target >= 0 { pairs.push(target); pairs.push(row); }
+            }
+        }
+    };
+    var header: u8[>..] = [];
+    for si in stations.len {
+        host_at[si] = host_tracks.len;
+        var p = 0;
+        while p < pairs.len {
+            if pairs[p] == si { append_host_tracks(pairs[p + 1], host_tracks.len - host_at[si], header); }
+            p += 2;
+        }
+        host_len[si] = host_tracks.len - host_at[si];
+    }
+}
+
+// The audio index row whose favorites key is `k`, or -1.
+fn audio_row_of_key(k: const u8[:], scratch: u8[>..]&) -> i64 {
+    let r = audio_by_key.get(audioplay::key_hash(k));
+    guard r else { return -1; }
+    scratch.clear();
+    audioplay::entry_key(scratch, game::ix.entries[r]);
+    return if scratch == k { r } else { -1 };
+}
+
+// Math.Round: to the nearest integer, ties to the even one.
+fn round_half_even(v: f64) -> i64 {
+    let f = floor(v);
+    let d = v - f;
+    var n = f as! i64;
+    if d > 0.5 || (d == 0.5 && n % 2 != 0) { n++; }
+    return n;
+}
+
+// AppendHostTracks: one "Radio host VLs NNN" line per stream with an id,
+// numbered on from the station's `before` lines.
+fn append_host_tracks(row: i64, before: i64, header: u8[>..]&) {
+    let e = game::ix.entries[row];
+    var path: u8[>..] = [];
+    game::archive_file(e, path);
+    read_header(path, file_length(path), JobEntry { row: row, archive: 0, size: e.size, binary: false, entry: index::to_carved(e) },
+                game::ix.streams, header);
+    let infos = awc::read_stream_infos(header);
+    let ref = ref_of_row(row);
+    let archive = keep(index::archive_path(game::ix, e));
+    var title: u8[>..] = [];
+    var count = before;
+    for inf, i in infos {
+        if inf.id == 0 { continue; }
+        count++;
+        title.clear();
+        title.append("Radio host VLs ");
+        format_uint(title, (i + 1) as u64, 10, 3, '0');
+        host_tracks.push(Track { number: count as i32, title: keep(title), artist: Span { at: 0, len: 0 }, kind: keep("Host"),
+                                 duration_ms: round_half_even((inf.seconds as f64) * 1000.0) as i32,
+                                 size_bytes: if inf.payload_bytes > 0 { inf.payload_bytes as u64 } else { e.size },
+                                 archive: archive, bank: ref, playable: true, stream_id: inf.id, stream_index: i as i32,
+                                 chatter: true });
+    }
 }
 
 fn rebuild_catalog_station_map() {
     for &c in station_cat { c = -1; }
+    clear_merged();
     guard has_catalog() && stations.len > 0 else { return; }
     songs_by_hash.clear();
     for s, i in songs { if !songs_by_hash.contains(s.hash_b) { songs_by_hash.insert(s.hash_b, i); } }
@@ -830,7 +1052,7 @@ fn refresh_selected_station_playlist() {
         let at, n = ensure_station_tracks(selected_station);
         if n > 0 {
             playlist.clear();
-            playlist.append(cat_tracks[at..at + n]);
+            playlist.append(merged_tracks[at..at + n]);
             songs_mode = false;
             playlist_mode = true;
             apply_station_track_view();
@@ -869,8 +1091,9 @@ fn apply_station_track_view() {
         return;
     }
     for t, i in playlist {
-        if station_kind == 1 && t.chatter { continue; }
-        if station_kind == 2 && !t.chatter { continue; }
+        if station_kind == KIND_SONGS && t.chatter { continue; }
+        if station_kind == KIND_HOSTS && txt(t.kind) != "Host" { continue; }
+        if station_kind == KIND_CHATTER && !t.chatter { continue; }
         playlist_view.push(i);
     }
     stable_sort(playlist_view) { x, y =>

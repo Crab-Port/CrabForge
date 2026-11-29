@@ -21,6 +21,8 @@ import gui.radio.catalog;
 import gui.radio.songs;
 import gui.radio.song_cache;
 import gui.radio.model;
+import gui.stores.textmap;
+import gui.stores.favorites;
 import core.fsutil;
 import tests.check;
 import tests.awc_test;
@@ -222,11 +224,14 @@ fn radio_logic() {
     check::eq(radio::playlist_view[0], 3, "the same column again descends");
     radio::sort_station_by(radio::COL_DURATION);
     check::eq(radio::playlist_view[0], 1, "playlist duration order");
-    radio::set_station_kind(1);
+    radio::set_station_kind(radio::KIND_SONGS);
     check::eq(radio::playlist_view.len, 2, "songs only");
     check::that(radio::station_playlist_info == "Station  |  2 of 4 entries", "playlist info");
-    radio::set_station_kind(2);
+    radio::set_station_kind(radio::KIND_CHATTER);
     check::eq(radio::playlist_view.len, 2, "chatter and ads");
+    radio::set_station_kind(radio::KIND_HOSTS);
+    check::eq(radio::playlist_view.len, 0, "no host lines among songs and chatter");
+    radio::set_station_kind(0);
     radio::playlist_mode = false;
 
     radio::stations.clear();
@@ -392,6 +397,89 @@ fn song_cache() {
     radio::delete_song_cache();
 }
 
+// RadioViewModel's host banks (C# b212b64): an unlabeled host-shaped bank is
+// an unassigned host candidate; "Label as Host Lines" names it after the
+// station and its streams join that station's playlist as host lines.
+fn host_banks() {
+    let dir = check::tmp("crabforge_gui_radio_host");
+    make_dir(dir);
+    var ids: u32[>..] = [];
+    for k in 60 { ids.push(if k == 7 { 0 } else { (0x9000 + k) as u32 }); }
+    let header = build_header(ids, 2, 48000 * 4, 48000);
+    var path: u8[>..] = [];
+    fsutil::join(path, dir, "audio.rpf");
+    check::that(write_file(path, header), "host bank archive written");
+    let size: u64 = 6 << 20;
+
+    index::clear_index(game::ix);
+    let pa, pn = index::add_text(game::ix, "audio.rpf");
+    game::ix.archives.push(index::Archive { path_at: pa, path_len: pn, length: header.len, stamp: 0, first_entry: 0, entry_count: 1 });
+    add_entry("radio_host_pool", 0, size, index::Category.Audio);
+    game::root.clear();
+    game::root.append(dir);
+    stores::test_dir.clear();
+    stores::test_dir.append(dir);
+    audioplay::meta_clear();
+    audioplay::meta_loaded = true;
+    audioplay::meta_put("audio.rpf@0x0", meta(size, awc::AudioGroup.LargeSfxBanks, 60, 4.0, 0));
+
+    radio::reset_all();
+    radio::stations.push(radio::Station { key: radio::keep("Core.RadioStation.TEST_FM"), name: radio::keep("Test FM"),
+                                          bank_count: 0, song_count: 0, track_count: 0 });
+    radio::clear_station_runs();
+    radio::build_all_banks();
+    radio::update_group_counts();
+    check::eq(radio::banks.len, 1, "a host-shaped bank is a radio bank");
+    if radio::banks.len == 1 { check::that(radio::type_text(radio::banks[0]) == "Host / Large SFX", "host bank type text"); }
+    check::eq(radio::counts[radio::GROUP_HOSTS], 1, "unassigned host count");
+    check::eq(radio::counts[radio::GROUP_MUSIC], 0, "a host bank is no music bank");
+    radio::group = radio::GROUP_HOSTS;
+    radio::apply_filter();
+    check::eq(radio::bank_view.len, 1, "host candidates listed");
+    check::that(radio::list_info == "1 unassigned host candidate(s)", str("host list info: ", radio::list_info));
+
+    radio::selected_station = 0;
+    radio::selected_bank = 0;
+    check::that(radio::can_label_bank_as_host(), "a bank and a station can be labeled");
+    radio::label_bank_as_host();
+    check::that(stores::label_of("audio.rpf@0x0") == "Test FM Host Voice Lines", "host label stored as the C# stores it");
+    check::eq(radio::counts[radio::GROUP_HOSTS], 0, "a labeled bank is no longer unassigned");
+    check::eq(radio::host_len[0], 59, "each stream with an id is a host line");
+    check::eq(radio::stations[0].track_count, 59, "host lines count in the station badge");
+    let at, n = radio::ensure_station_tracks(0);
+    check::eq(n, 59, "host lines in the station playlist");
+    if n == 59 {
+        let first = radio::merged_tracks[at];
+        check::eq(first.number, 1, "host lines numbered from 1");
+        check::that(radio::txt(first.title) == "Radio host VLs 001", "host line title");
+        check::that(radio::txt(first.kind) == "Host" && first.chatter, "host line kind");
+        check::eq(first.duration_ms, 4000, "host line duration");
+        let eighth = radio::merged_tracks[at + 7];
+        check::that(radio::txt(eighth.title) == "Radio host VLs 009", "the stream without an id is skipped, its number kept");
+        check::eq(eighth.stream_index, 8, "host line stream index");
+    }
+
+    radio::playlist.clear();
+    radio::playlist.append(radio::merged_tracks[at..at + n]);
+    radio::playlist_mode = true;
+    radio::station_kind = 0;
+    radio::set_station_kind(radio::KIND_HOSTS);
+    check::eq(radio::playlist_view.len, 59, "Host Lines filter");
+    radio::set_station_kind(radio::KIND_SONGS);
+    check::eq(radio::playlist_view.len, 0, "host lines are no songs");
+    radio::set_station_kind(0);
+
+    check::eq(radio::round_half_even(2.5), 2, "Math.Round ties to even");
+    check::eq(radio::round_half_even(3.5), 4, "Math.Round ties to even up");
+    check::eq(radio::round_half_even(2.6), 3, "Math.Round above a half");
+
+    stores::set_label("audio.rpf@0x0", "");
+    stores::test_dir.clear();
+    radio::reset_all();
+    radio::group = radio::GROUP_ALL;
+    radio::playlist_mode = false;
+}
+
 fn ::test_gui_audio() {
     gui_audio_test::texts();
     gui_audio_test::meta_cache();
@@ -401,4 +489,5 @@ fn ::test_gui_audio() {
     gui_audio_test::player();
     gui_audio_test::decoding();
     gui_audio_test::song_cache();
+    gui_audio_test::host_banks();
 }

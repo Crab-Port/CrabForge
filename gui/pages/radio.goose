@@ -86,7 +86,7 @@ fn left(ctx: ui::Context, w: f32, h: f32) {
                                      audioplay::SCAN_RADIO, radio::scan_status);
     if act == 1 { radio::rescan(); }
     if act == 2 { audioplay::scan_cancel(); }
-    for node in 4 {
+    for node in radio::GROUP_NAMES.len {
         if audioplay::group_row(ctx, radio::group_glyph(node), radio::GROUP_NAMES[node], radio::counts[node],
                                 node == radio::group, radio::group_tip(node)) {
             radio::click_group(node);
@@ -104,7 +104,7 @@ fn left(ctx: ui::Context, w: f32, h: f32) {
     if audioplay::search_box(ctx, radio::station_search, "Search stations...") { radio::apply_station_filter(); }
 
     let used = (if audioplay::scanning && audioplay::scan_owner == audioplay::SCAN_RADIO { 64.0 } else { 32.0 }) +
-               4.0 * (audioplay::ROW_H + 4.0) + 9.0 + 26.0 + 30.0 + 30.0 + 24.0;
+               5.0 * (audioplay::ROW_H + 4.0) + 9.0 + 26.0 + 30.0 + 2.0 * 30.0 + 24.0;
     ui::layout_row_dynamic(ctx, max(40.0, h - used), 1);
     let b = ui::widget_bounds(ctx);
     let view, open = ui::list_view_begin(ctx, "radio-stations", 0, audioplay::ROW_H as i64, radio::station_view.len);
@@ -122,6 +122,13 @@ fn left(ctx: ui::Context, w: f32, h: f32) {
     if ui::widget_is_hovered(ctx) { ui::tooltip(ctx, "Rename the selected bank to the selected station name"); }
     if ui::button_label(ctx, "Rename Selected Bank") { radio::rename_bank_to_station(); }
     if !can { ui::widget_disable_end(ctx); }
+    let can_host = radio::can_label_bank_as_host();
+    if !can_host { ui::widget_disable_begin(ctx); }
+    if ui::widget_is_hovered(ctx) {
+        ui::tooltip(ctx, "Label the selected bank as host lines for the selected station and add it to that station's Host Lines");
+    }
+    if ui::button_label(ctx, "Label as Host Lines") { radio::label_bank_as_host(); }
+    if !can_host { ui::widget_disable_end(ctx); }
 }
 
 fn station_row(ctx: ui::Context, i: i64) {
@@ -154,7 +161,11 @@ fn station_row(ctx: ui::Context, i: i64) {
     }
     audioplay::cell(ctx, r, r.x, r.w - bw - 6.0, radio::txt(s.name), theme::pal.text, false);
     let hit = audioplay::hit(ctx, state, r);
-    if hit.clicked { radio::set_station(i); }
+    if hit.clicked {
+        radio::set_station(i);
+        // The station list's Tapped handler: a station without its playlist on show gets it.
+        if radio::selected_station >= 0 && !radio::playlist_mode { radio::show_station_playlist(); }
+    }
     if hit.double && radio::can_rename_bank() { radio::rename_bank_to_station(); }
 }
 
@@ -323,6 +334,7 @@ fn bank_menu(ctx: ui::Context, bounds: ui::Rect) {
     if ui::contextual_item_label(ctx, "Export Station WAVs...", ui::TEXT_LEFT) { export_station(); }
     audioplay::separator(ctx);
     if ui::contextual_item_label(ctx, "Rename...", ui::TEXT_LEFT) { rename_banks(); }
+    if ui::contextual_item_label(ctx, "Label as Host Lines", ui::TEXT_LEFT) { radio::label_bank_as_host(); }
     var rows: explorer::Row[>..] = [];
     bank_action_rows(rows);
     audioplay::tag_menu_items(ctx, rows);
@@ -445,7 +457,7 @@ fn playlist(ctx: ui::Context, w: f32, h: f32) {
     ui::layout_space_push(ctx, ui::rect(b.w - 156.0, 9.0, 150.0, 26.0));
     if ui::widget_is_hovered(ctx) { ui::tooltip(ctx, "Filter station playlist entries"); }
     var kind = radio::station_kind;
-    if ui::combobox(ctx, radio::KIND_OPTIONS, kind, 22, float2 { 150.0, 100.0 }) { radio::set_station_kind(kind); }
+    if ui::combobox(ctx, radio::KIND_OPTIONS, kind, 22, float2 { 150.0, 124.0 }) { radio::set_station_kind(kind); }
     ui::layout_space_end(ctx);
 
     let hr = audioplay::header_row(ctx);
