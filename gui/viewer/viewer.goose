@@ -36,6 +36,7 @@ import gui.audio.waveform;
 import gui.audio.rows;
 import gui.render.gpu;
 import gui.render.view;
+import gui.render.pointer;
 import gui.render.camera;
 import gui.render.overlay;
 import gui.explorer.rows;
@@ -577,10 +578,8 @@ fn poll_loads() {
     }
 }
 
-fn ctrl_down() -> bool { gfx::key_down("Left Ctrl") || gfx::key_down("Right Ctrl") }
-fn alt_down() -> bool { gfx::key_down("Left Alt") || gfx::key_down("Right Alt") || gfx::key_down("Left GUI") || gfx::key_down("Right GUI") }
-
-fn bound(slot: i64) -> bool { gfx::key_pressed(stores::binding_key(slot)) }
+// The key of a key-down event is the one bound to `slot` (keybindings.json).
+fn bound(slot: i64, key: const u8[:]) -> bool { key == stores::binding_key(slot) }
 
 fn has_sub_list() -> bool { (mode == MODE_IMAGE && dict.len > 0) || (mode == MODE_AUDIO && vt.tracks.len > 0) }
 
@@ -609,49 +608,56 @@ fn toggle_audio() { if vt_playing { stop_viewer_audio(); } else { play_vtrack();
 
 fn single_image() -> bool { mode == MODE_IMAGE && dict.len == 0 }
 
-// OnWindowKeyDown, with the keybindings store's keys.
+// OnWindowKeyDown, once for each key that went down this frame, in order.
+// A held key's repeats come again, as Avalonia's KeyDown did, so holding
+// a key goes on stepping through the files, textures or tracks.
 fn keys(ctx: ui::Context) {
     if dialogs::is_open() || rad_open || gate::keys_blocked() { return; }
-    if gfx::key_pressed("Escape") { close_viewer(ctx); return; }
-    if ctrl_down() && gfx::key_pressed("S") { begin_export(); return; }
-    if ctrl_down() && gfx::key_pressed("D") && can_favorite() { edit_favorite(); return; }
     let typing = ui::wants_keyboard(ctx);
-    if (gfx::key_pressed("F2") || (!typing && !ctrl_down() && !alt_down() && gfx::key_pressed("R"))) && can_favorite() {
+    for e in gfx::events() {
+        if e.kind != gfx::EVENT_KEY || !e.down { continue; }
+        key_down(ctx, gfx::key_name(e.scancode), e.mods, typing);
+        // Escape closed the viewer, or the key opened a dialog over it.
+        if !shown || dialogs::is_open() { return; }
+    }
+}
+
+fn key_down(ctx: ui::Context, key: const u8[:], mods: i32, typing: bool) {
+    let ctrl = (mods & gfx::MOD_CTRL) != 0;
+    let plain = (mods & (gfx::MOD_CTRL | gfx::MOD_ALT | gfx::MOD_GUI)) == 0;
+    if key == "Escape" { close_viewer(ctx); return; }
+    if ctrl && key == "S" { begin_export(); return; }
+    if ctrl && key == "D" && can_favorite() { edit_favorite(); return; }
+    if (key == "F2" || (key == "R" && mods == 0 && !typing)) && can_favorite() {
         rename_current();
         return;
     }
     if typing { return; }
-    if !ctrl_down() && !alt_down() {
-        if bound(stores::BIND_TOGGLE_MUTE) && (mode == MODE_AUDIO || mode == MODE_VIDEO) { audioplay::toggle_mute(); return; }
-        if bound(stores::BIND_PLAY_PAUSE) {
+    if plain {
+        if bound(stores::BIND_TOGGLE_MUTE, key) && (mode == MODE_AUDIO || mode == MODE_VIDEO) { audioplay::toggle_mute(); return; }
+        if bound(stores::BIND_PLAY_PAUSE, key) {
             if mode == MODE_VIDEO { play_video_button(); return; }
             if mode == MODE_AUDIO { toggle_audio(); return; }
         }
-        let loading = mode == MODE_NONE;
-        let up = gfx::key_pressed("Up");
-        let down = gfx::key_pressed("Down");
-        if bound(stores::BIND_PREV_FILE) || up {
+        let steps_files = mode == MODE_NONE || mode == MODE_MODEL || mode == MODE_VIDEO || mode == MODE_IMAGE;
+        let prev_file = bound(stores::BIND_PREV_FILE, key);
+        let next_file = bound(stores::BIND_NEXT_FILE, key);
+        if prev_file || key == "Up" {
             if has_sub_list() { step_sub_item(-1); return; }
-            if bound(stores::BIND_PREV_FILE) || loading || mode == MODE_MODEL || mode == MODE_VIDEO || mode == MODE_IMAGE {
-                navigate_by(-1);
-                return;
-            }
+            if prev_file || steps_files { navigate_by(-1); return; }
         }
-        if bound(stores::BIND_NEXT_FILE) || down {
+        if next_file || key == "Down" {
             if has_sub_list() { step_sub_item(1); return; }
-            if bound(stores::BIND_NEXT_FILE) || loading || mode == MODE_MODEL || mode == MODE_VIDEO || mode == MODE_IMAGE {
-                navigate_by(1);
-                return;
-            }
+            if next_file || steps_files { navigate_by(1); return; }
         }
-        if bound(stores::BIND_PREV_SUB) || gfx::key_pressed("Left") || gfx::key_pressed("PageUp") { navigate_by(-1); return; }
-        if bound(stores::BIND_NEXT_SUB) || gfx::key_pressed("Right") || gfx::key_pressed("PageDown") { navigate_by(1); return; }
+        if bound(stores::BIND_PREV_SUB, key) || key == "Left" || key == "PageUp" { navigate_by(-1); return; }
+        if bound(stores::BIND_NEXT_SUB, key) || key == "Right" || key == "PageDown" { navigate_by(1); return; }
     }
-    if gfx::key_pressed("Left") || gfx::key_pressed("PageUp") { navigate_by(-1); return; }
-    if gfx::key_pressed("Right") || gfx::key_pressed("PageDown") { navigate_by(1); return; }
+    if key == "Left" || key == "PageUp" { navigate_by(-1); return; }
+    if key == "Right" || key == "PageDown" { navigate_by(1); return; }
     let up_down = mode == MODE_NONE || mode == MODE_MODEL || mode == MODE_VIDEO || single_image();
-    if up_down && gfx::key_pressed("Up") { navigate_by(-1); }
-    if up_down && gfx::key_pressed("Down") { navigate_by(1); }
+    if up_down && key == "Up" { navigate_by(-1); }
+    if up_down && key == "Down" { navigate_by(1); }
 }
 
 fn edit_favorite() {
@@ -720,11 +726,11 @@ fn take_dialog_answers() {
 // A toolbar button with a glyph and text; `on` draws it latched.
 fn tool(ctx: ui::Context, w: f32, glyph: const u8[:], text: const u8[:], tip: const u8[:], enabled: bool) -> bool {
     ui::layout_row_push(ctx, w);
-    if !enabled { ui::widget_disable_begin(ctx); }
+    if !enabled { theme::disable_begin(ctx); }
     if tip.len > 0 && ui::widget_is_hovered(ctx) { ui::tooltip(ctx, tip); }
     let label = if text.len > 0 { str(glyph, "  ", text) } else { str(glyph) };
     let hit = ui::button_label(ctx, label);
-    if !enabled { ui::widget_disable_end(ctx); }
+    if !enabled { theme::disable_end(ctx); }
     return hit && enabled;
 }
 
@@ -930,6 +936,18 @@ fn mesh_panel_view(ctx: ui::Context, h: f32) {
     if cycled >= 0 { cycle_slot(layers[cycled]); } else if changed { apply_mesh_filter(); }
 }
 
+// The movement keys the viewer steps with in a model: its four bound
+// slots and the arrows. The C# window handled them before its viewport saw
+// them, so they step files and only the rest (Z, Q, E, C, Space) fly.
+fn model_taken_keys() -> u32 {
+    var bits: u32 = 0;
+    for slot in [stores::BIND_PREV_FILE, stores::BIND_NEXT_FILE, stores::BIND_PREV_SUB, stores::BIND_NEXT_SUB] {
+        bits |= render::taken_bit(stores::binding_key(slot));
+    }
+    for k in ["Up", "Down", "Left", "Right"] { bits |= render::taken_bit(k); }
+    return bits;
+}
+
 fn model_view(ctx: ui::Context, w: f32, h: f32) {
     let panel_w: f32 = if mesh_panel { 265.0 } else { 0.0 };
     ui::layout_row_begin(ctx, ui::STATIC, h, if mesh_panel { 2 } else { 1 });
@@ -938,6 +956,7 @@ fn model_view(ctx: ui::Context, w: f32, h: f32) {
         mesh_panel_view(ctx, h);
     }
     ui::layout_row_push(ctx, w - panel_w - (if mesh_panel { 4.0 } else { 0.0 }));
+    render::views[render::VIEW_MODEL].taken_keys = model_taken_keys();
     let r = render::view_widget(ctx, render::VIEW_MODEL);
     ui::layout_row_end(ctx);
     if r.w > 0.0 {

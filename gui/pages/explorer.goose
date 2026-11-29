@@ -27,7 +27,9 @@ import gui.explorer.actions;
 import gui.explorer.gallery;
 import gui.viewer.viewer;
 import gui.viewer.video_pane;
+import gui.audio.rows;
 import gui.audio.player;
+import gui.audio.pane;
 import gui.audio.actions;
 namespace explorer;
 
@@ -312,7 +314,7 @@ fn list_row(ctx: ui::Context, k: i64) {
         focus_pane = PANE_LIST;
         click_row(k, ctrl_down(), shift_down());
     }
-    if gate::click_in(ctx, ui::BUTTON_DOUBLE, r) { open_row(rows[k]); }
+    if gate::click_in(ctx, ui::BUTTON_DOUBLE, r) { open_later(rows[k]); }
     if hovered && gate::pressed(ctx, ui::BUTTON_RIGHT) {
         focus_pane = PANE_LIST;
         if !(k < selected.len && selected[k]) { select_only(k); }
@@ -434,11 +436,13 @@ fn draw_list(ctx: ui::Context, w: f32, h: f32) {
     let strips = 30.0 + (if chips.len > 0 { 28.0 } else { 0.0 }) + (if find_open { 30.0 } else { 0.0 }) + 8.0;
     if gallery {
         draw_gallery(ctx, max(40.0, h - strips));
+        open_pending();
         return;
     }
     draw_headers(ctx);
     ui::layout_row_dynamic(ctx, max(40.0, h - strips - 28.0), 1);
     let area = ui::widget_bounds(ctx);
+    take_keys_on_press(ctx, area);
     scroll_list_to(ctx, area);
     let view, open = ui::list_view_begin(ctx, "explorer_rows", 0, ROW_H as i64, rows.len);
     if open {
@@ -448,6 +452,7 @@ fn draw_list(ctx: ui::Context, w: f32, h: f32) {
         }
         ui::list_view_end(ctx);
     }
+    open_pending();
     list_context_menu(ctx, area);
 }
 
@@ -524,6 +529,8 @@ fn open_in_world() {
 fn key(name: const u8[:]) -> bool { gfx::key_pressed(name) }
 
 fn tree_step(delta: i64) {
+    // A key repeat in the same frame as a Left or Right sees the folder opened or closed.
+    if tree_dirty { flatten(); }
     if flat.len == 0 { return; }
     var at = -1;
     for n, k in flat { if n == tree_selected { at = k; break; } }
@@ -551,27 +558,50 @@ fn keys(ctx: ui::Context, typing: bool) {
     if key("F5") { refresh(); return; }
     if ctrl_down() && key("D") { var r = Row { kind: -1, ref: -1 }; if current_row(r) { favorite_row(r); } return; }
     if ctrl_down() && key("E") { extract(selected_rows()); return; }
-    let in_tree = focus_pane == PANE_TREE;
-    if (no_mods() && key("R")) || key("F2") {
+    // With the audio pane's track list focused (D, Right or a press in the
+    // pane), the tree and the list do not see the keys, as in the C#.
+    let pane = audioplay::pane_has_focus();
+    let in_tree = focus_pane == PANE_TREE && !pane;
+    // R was the C# window's and renames outside the tree; F2 was the tree's and the list's.
+    if (no_mods() && key("R")) || (key("F2") && !pane) {
         if in_tree { edit_note(tree_selected); } else { rename_selected(selected_rows()); }
         return;
     }
-    if !no_mods() { return; }
-    if in_tree {
-        if key("Up") { tree_step(-1); return; }
-        if key("Down") { tree_step(1); return; }
-        if key("Left") && tree_selected >= 0 {
-            if nodes[tree_selected].expanded && has_children(tree_selected) { nodes[tree_selected].expanded = false; tree_dirty = true; }
-            else if nodes[tree_selected].parent >= 0 { tree_selected = nodes[tree_selected].parent; navigate(tree_selected, true); }
-            return;
-        }
-        if key("Right") && tree_selected >= 0 && has_children(tree_selected) { nodes[tree_selected].expanded = true; tree_dirty = true; return; }
+    if pane { return; }
+    // Each key-down acts, a held key's repeats too, as the C#'s TreeView and
+    // list took them. W/S and the list's Up/Down step files in
+    // gui/main_keys.goose, with the audio pane's keys.
+    let mods = gfx::MOD_SHIFT | gfx::MOD_CTRL | gfx::MOD_ALT | gfx::MOD_GUI;
+    for e in gfx::events() {
+        if e.kind != gfx::EVENT_KEY || !e.down || (e.mods & mods) != 0 { continue; }
+        let k = gfx::key_name(e.scancode);
+        if in_tree { tree_key(k); }
+        else if k == "Return" || k == "Keypad Enter" { open_current(); }
+        if k == "Backspace" { go_back(); }
     }
-    if key("Return") || key("Keypad Enter") { if !in_tree { open_current(); } return; }
-    if key("Backspace") { go_back(); return; }
-    let up = key(stores::binding_key(stores::BIND_PREV_FILE)) || (!in_tree && key("Up"));
-    let down = key(stores::binding_key(stores::BIND_NEXT_FILE)) || (!in_tree && key("Down"));
-    if up || down { focus_pane = PANE_LIST; step_file(if up { -1 } else { 1 }); }
+}
+
+// The tree's arrows, as the TreeView took them: Up and Down move, Left
+// closes an open folder or goes to the parent, Right opens a folder or,
+// open already, goes to its first child.
+fn tree_key(k: const u8[:]) {
+    if k == "Up" { tree_step(-1); }
+    else if k == "Down" { tree_step(1); }
+    else if k == "Left" && tree_selected >= 0 {
+        if nodes[tree_selected].expanded && has_children(tree_selected) { nodes[tree_selected].expanded = false; tree_dirty = true; }
+        else if nodes[tree_selected].parent >= 0 { tree_selected = nodes[tree_selected].parent; navigate(tree_selected, true); }
+    } else if k == "Right" && tree_selected >= 0 && shown_child(tree_selected) >= 0 {
+        // An open folder's first shown child comes right after it in the flattened tree.
+        if nodes[tree_selected].expanded { tree_step(1); }
+        else { nodes[tree_selected].expanded = true; tree_dirty = true; }
+    }
+}
+
+// The first child of `i` the tree filter leaves shown, or -1.
+fn shown_child(i: i64) -> i64 {
+    var c = nodes[i].first_child;
+    while c >= 0 && !nodes[c].visible { c = nodes[c].next; }
+    return c;
 }
 
 // --- the page ---
@@ -603,7 +633,10 @@ fn draw(ctx: ui::Context, w: f32, h: f32) {
     }
     ui::layout_row_push(ctx, list_w);
     if ui::group_begin(ctx, "explorer_list_pane", ui::WINDOW_NO_SCROLLBAR) {
+        let area = ui::window_get_content_region(ctx);
         draw_list(ctx, list_w, h);
+        // ExplorerListFocusBar, over the list's top edge: the list has the keys while the pane plays audio.
+        if pane_row >= 0 && viewer::is_audio_row(pane_row) && !audioplay::pane_active { audioplay::focus_bar(ctx, area); }
         ui::group_end(ctx);
     }
     if pane_row >= 0 {

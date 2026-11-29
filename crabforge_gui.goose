@@ -71,7 +71,7 @@ fn main() {
     var drawn = 0;
     while gfx::frame() {
         if dark != s.dark { theme::apply(ctx, s.dark); dark = s.dark; }
-        ui::input_from_gfx(ctx);
+        app::input(ctx);
         if update_ui::poll() { break; }
         if (open_name.len > 0 || world_name.len > 0 || hours >= 0.0) && game::ix.entries.len > 0 && !game::busy {
             if open_name.len > 0 { explorer::open_by_name(open_name); open_name.clear(); }

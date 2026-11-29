@@ -18,6 +18,7 @@ import gui.explorer.textures;
 import gui.explorer.rows;
 import gui.explorer.state;
 import gui.explorer.actions;
+import gui.audio.pane;
 namespace explorer;
 
 let GALLERY_ID = "explorer_gallery";
@@ -125,7 +126,7 @@ fn draw_card(ctx: ui::Context, card: ui::Rect, k: i64, valid: bool) {
     text_in(ctx, ui::rect(card.x + 7.0, y, card.w - 20.0 - dw, 14.0), kind, theme::fonts.small, theme::pal.subtle, false);
     if !valid { return; }
     if hovered && gate::pressed(ctx, ui::BUTTON_LEFT) { select_only(k); }
-    if gate::click_in(ctx, ui::BUTTON_DOUBLE, card) { open_row(row); }
+    if gate::click_in(ctx, ui::BUTTON_DOUBLE, card) { open_later(row); }
 }
 
 fn scroll_gallery_to(ctx: ui::Context, area: ui::Rect) {
@@ -140,9 +141,18 @@ fn scroll_gallery_to(ctx: ui::Context, area: ui::Rect) {
     scroll_to = -1;
 }
 
+// A press in the file list or the gallery gives the keys back to it from the
+// audio pane (the C#'s PointerPressed, SetAudioPaneActive(false)).
+fn take_keys_on_press(ctx: ui::Context, area: ui::Rect) {
+    if gate::click_down_in(ctx, ui::BUTTON_LEFT, area) || gate::click_down_in(ctx, ui::BUTTON_RIGHT, area) {
+        audioplay::pane_active = false;
+    }
+}
+
 fn draw_gallery(ctx: ui::Context, h: f32) {
     ui::layout_row_dynamic(ctx, h, 1);
     let area = ui::widget_bounds(ctx);
+    take_keys_on_press(ctx, area);
     gallery_cols = columns_for(area.w);
     scroll_gallery_to(ctx, area);
     let row_h = gallery_row_h();

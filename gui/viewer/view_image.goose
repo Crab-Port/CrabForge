@@ -137,7 +137,7 @@ fn image_host(ctx: ui::Context, host: ui::Rect, live: bool, hint: const u8[:]) {
         let m = ui::input_mouse(ctx);
         if over && m.scroll_delta.y != 0.0 {
             let fit = fit_scale(host.w, host.h, pic.w, pic.h);
-            zoom = wheel_zoom(zoomed, zoom, fit, m.scroll_delta.y > 0.0);
+            zoom = wheel_zoom(zoomed, zoom, fit, m.scroll_delta.y);
             zoomed = true;
         }
         if over && gate::click_down_in(ctx, ui::BUTTON_DOUBLE, host) { reset_zoom(); }

@@ -28,14 +28,24 @@ var modal_now = false;
 var modal_last = false;
 var layer: i64 = 0;
 
-// Once per frame, before any window: this frame's covers become last frame's.
-fn begin_frame() {
+// Whether each mouse button (ui::BUTTON_*) was up when the previous
+// frame's input ended, and when this frame's did.
+var up_before: bool[6] = [true; 6];
+var up_now: bool[6] = [true; 6];
+
+// Once per frame, after the frame's input and before any window: this
+// frame's covers become last frame's, and the buttons' state is noted.
+fn begin_frame(ctx: ui::Context) {
     last_covers.clear();
     last_covers.append(covers);
     covers.clear();
     modal_last = modal_now;
     modal_now = false;
     layer = MAIN;
+    for b in up_now.len {
+        up_before[b] = up_now[b];
+        up_now[b] = !ui::input_is_mouse_down(ctx, b);
+    }
 }
 
 // Before a window or popup of `l`; returns the layer to give leave().
@@ -81,12 +91,19 @@ fn click_in(ctx: ui::Context, button: i64, r: ui::Rect) -> bool {
     ui::input_is_mouse_click_in_rect(ctx, button, r) && !blocked(mouse(ctx))
 }
 
-// The button went down in `r` this frame.
-fn click_down_in(ctx: ui::Context, button: i64, r: ui::Rect) -> bool {
-    ui::input_is_mouse_click_down_in_rect(ctx, button, r, true) && !blocked(mouse(ctx))
+// The button went down this frame, whether or not it is still down: in a
+// slow frame a click's press and release come in together, and Nuklear's
+// pressed (down and clicked) misses it.
+fn went_down(ctx: ui::Context, button: i64) -> bool {
+    ui::input_is_mouse_pressed(ctx, button) || (ui::input_is_mouse_released(ctx, button) && up_before[button])
 }
 
-fn pressed(ctx: ui::Context, button: i64) -> bool { ui::input_is_mouse_pressed(ctx, button) && !blocked(mouse(ctx)) }
+// The button went down in `r` this frame.
+fn click_down_in(ctx: ui::Context, button: i64, r: ui::Rect) -> bool {
+    went_down(ctx, button) && ui::input_has_mouse_click_in_rect(ctx, button, r) && !blocked(mouse(ctx))
+}
+
+fn pressed(ctx: ui::Context, button: i64) -> bool { went_down(ctx, button) && !blocked(mouse(ctx)) }
 
 // The trigger area for ui::contextual_begin: `r`, or nothing while the
 // mouse is blocked, so a right-click meant for a window above opens no

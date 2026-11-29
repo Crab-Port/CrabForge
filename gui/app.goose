@@ -39,6 +39,7 @@ import gui.pages.peds;
 import gui.pages.audio;
 import gui.pages.radio;
 import gui.pages.favorites;
+import gui.main_keys;
 namespace app;
 
 let MODE_EXPLORER = 0;
@@ -173,6 +174,8 @@ fn shortcuts(s: State&, ctx: ui::Context) {
     else if (s.mode == MODE_AUDIO || s.mode == MODE_RADIO) && !typing && explorer::no_mods() && gfx::key_pressed("R") {
         explorer::rename_selected(edit_rows(s));
     }
+    // The C# window's navigation keys came after the preset, Ctrl and R keys.
+    mainkeys::keys(ctx, s.mode);
 }
 
 // --- the menus ---
@@ -402,10 +405,67 @@ fn status_bar(s: State&, ctx: ui::Context, width: f32) {
     ui::layout_row_end(ctx);
 }
 
+// A button let go in the frame it went down in (a slow frame) is let go a
+// frame later, so every click spans two frames: Nuklear's buttons, menu
+// items and check boxes act on a press they see still down.
+struct HeldRelease { button: i64, x: i64, y: i64 }
+var held_releases: HeldRelease[>..];
+
+// The frame's input, as ui::input_from_gfx gives it, but with the release
+// of a click inside one frame held over to the next.
+// shortcut: a copy of ui::input_from_gfx's body, internals included; follow
+// that function when the ui package changes it, or drop this for a hook it gains.
+fn input(ctx: ui::Context) {
+    if ui::renderer.opened != gfx::open_count() { ui::make_renderer(); }
+    if !ui::renderer.text_input {
+        gfx::text_input(true);
+        ui::renderer.text_input = true;
+    }
+    // What a text edit copied last frame goes to the system clipboard.
+    let text, copied_some = ui::copied(ctx);
+    if copied_some { gfx::set_clipboard(text); }
+    ui::input_begin(ctx);
+    for h in held_releases { ui::input_button(ctx, h.button, h.x, h.y, false); }
+    held_releases.clear();
+    var went_down: bool[6] = [false; 6];
+    for e in gfx::events() {
+        let x = floor(e.x) as! i64;
+        let y = floor(e.y) as! i64;
+        if e.kind == gfx::EVENT_MOUSE_MOTION {
+            ui::input_motion(ctx, x, y);
+        } else if e.kind == gfx::EVENT_MOUSE_BUTTON {
+            let b = match e.button {
+                1 => ui::BUTTON_LEFT,
+                2 => ui::BUTTON_MIDDLE,
+                3 => ui::BUTTON_RIGHT,
+                4 => ui::BUTTON_X1,
+                5 => ui::BUTTON_X2,
+                _ => -1,
+            };
+            if b == ui::BUTTON_LEFT && e.clicks > 1 { input_button(ctx, ui::BUTTON_DOUBLE, x, y, e.down, went_down); }
+            if b >= 0 { input_button(ctx, b, x, y, e.down, went_down); }
+        } else if e.kind == gfx::EVENT_MOUSE_WHEEL {
+            ui::input_scroll(ctx, float2 { e.x, e.y });
+        } else if e.kind == gfx::EVENT_TEXT {
+            ui::input_unicode(ctx, e.codepoint);
+        } else if e.kind == gfx::EVENT_KEY {
+            ui::input_gfx_key(ctx, e);
+        }
+    }
+    ui::input_end(ctx);
+    ui::set_delta_time(ctx, gfx::delta_time() as f32);
+}
+
+fn input_button(ctx: ui::Context, b: i64, x: i64, y: i64, down: bool, went_down: bool[6]&) {
+    if down { went_down[b] = true; }
+    else if went_down[b] { held_releases.push(HeldRelease { button: b, x: x, y: y }); return; }
+    ui::input_button(ctx, b, x, y, down);
+}
+
 // Draws one frame: the main window over the whole screen, then the viewer
 // and the dialog over it.
 fn frame(s: State&, ctx: ui::Context) {
-    gate::begin_frame();
+    gate::begin_frame(ctx);
     game::poll();
     if !s.started { start(s); }
     shortcuts(s, ctx);

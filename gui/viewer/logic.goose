@@ -88,11 +88,12 @@ fn fit_scale(host_w: f64, host_h: f64, img_w: f64, img_h: f64) -> f64 {
 }
 
 // ViewerWindow.OnImageWheel: from Fit the first step starts at the fitted
-// scale (at least 5%), each notch is 1.2x, kept within 10%..1600%.
-fn wheel_zoom(zoomed: bool, current: f64, fit: f64, up: bool) -> f64 {
+// scale (at least 5%), each notch is 1.2x, kept within 10%..1600%. A
+// touchpad scrolls a fraction of a notch each frame and zooms that share:
+// 1.2 to the power of the notches.
+fn wheel_zoom(zoomed: bool, current: f64, fit: f64, notches: f64) -> f64 {
     let from = if zoomed { current } else { clamp(fit, 0.05, 1.0) };
-    let step = if up { 1.2 } else { 1.0 / 1.2 };
-    return clamp(from * step, 0.1, 16.0);
+    return clamp(from * pow(1.2, notches), 0.1, 16.0);
 }
 
 // ImageZoomText: Math.Round's ties go to even, as "F0" does.

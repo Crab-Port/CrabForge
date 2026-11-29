@@ -1,7 +1,10 @@
 // Clicks over the main window's list: one inside a dialog and one inside
 // the viewer select nothing behind them, and the same click with neither
-// open selects the row under it. Runs the whole GUI headless on a
-// synthetic index (no files behind it), so it is AOT only.
+// open selects the row under it; a click pressed and released in one frame
+// selects too (Nuklear's own widgets included), a double-click on a folder
+// row opens it, and the combo boxes with a tooltip open on a click. Runs
+// the whole GUI headless on a synthetic index (no files behind it), so it
+// is AOT only.
 
 import std;
 import vec;
@@ -11,12 +14,16 @@ import ui;
 import core.index.asset_category;
 import core.index.game_index;
 import gui.theme;
+import gui.gate;
 import gui.game;
 import gui.app;
 import gui.dialogs.common;
 import gui.explorer.tree;
 import gui.explorer.state;
+import gui.explorer.rows;
 import gui.viewer.viewer;
+import gui.radio.model;
+import gui.audio.pane;
 import tests.check;
 namespace gui_click_test;
 
@@ -26,16 +33,57 @@ let H = 860;
 let CX: f32 = 700.0;
 let CY: f32 = 400.0;
 
-fn frame(s: app::State&, ctx: ui::Context) {
-    gfx::frame();
-    ui::input_from_gfx(ctx);
+fn draw(s: app::State&, ctx: ui::Context) {
     app::frame(s, ctx);
     gfx::begin_screen(float4 { 0.1, 0.1, 0.1, 1.0 });
     gfx::end_pass();
     ui::render(ctx);
 }
 
+fn frame(s: app::State&, ctx: ui::Context) {
+    gfx::frame();
+    app::input(ctx);
+    draw(s, ctx);
+}
+
 fn frames(s: app::State&, ctx: ui::Context, n: i64) { for i in n { frame(s, ctx); } }
+
+// The second click of a double click at (x, y). gfx injects every click
+// as a first one, so Nuklear is given what app::input gives it for a real
+// one: the press and release of the double click and of the button.
+fn second_click_at(s: app::State&, ctx: ui::Context, x: f32, y: f32) {
+    let px = x as! i64;
+    let py = y as! i64;
+    for down in [true, false] {
+        gfx::inject_mouse(x, y, gfx::MOUSE_LEFT, down);
+        gfx::frame();
+        ui::input_begin(ctx);
+        ui::input_motion(ctx, px, py);
+        ui::input_button(ctx, ui::BUTTON_DOUBLE, px, py, down);
+        ui::input_button(ctx, ui::BUTTON_LEFT, px, py, down);
+        ui::input_end(ctx);
+        draw(s, ctx);
+    }
+    frames(s, ctx, 2);
+}
+
+// A key pressed in one frame and let go in the next.
+fn tap(s: app::State&, ctx: ui::Context, key: const u8[:]) {
+    gfx::inject_key(key, true);
+    frame(s, ctx);
+    gfx::inject_key(key, false);
+    frames(s, ctx, 2);
+}
+
+// A left click whose press and release come in one frame, as they do in a
+// slow frame (indexing, a big model loading).
+fn quick_click_at(s: app::State&, ctx: ui::Context, x: f32, y: f32) {
+    gfx::inject_mouse(x, y, 0, false);
+    frame(s, ctx);
+    gfx::inject_mouse(x, y, gfx::MOUSE_LEFT, true);
+    gfx::inject_mouse(x, y, gfx::MOUSE_LEFT, false);
+    frames(s, ctx, 2);
+}
 
 // A left click at (x, y): the mouse moves there, goes down, comes up.
 fn click_at(s: app::State&, ctx: ui::Context, x: f32, y: f32) {
@@ -68,31 +116,214 @@ let CLOSE_Y: f32 = 40.0;
 let FAV_X: f32 = 550.0;
 let FAV_Y: f32 = 42.0;
 
-// Forty props in one archive: enough rows to fill the list under the dialog.
+// The middle of the list's first row and of the tree's; the rows below
+// follow a row pitch apart.
+let LIST_X: f32 = 600.0;
+let LIST_Y0: f32 = 138.0;
+let TREE_X: f32 = 120.0;
+let TREE_Y0: f32 = 140.0;
+
+fn list_y(ctx: ui::Context, k: i64) -> f32 { LIST_Y0 + k * explorer::row_pitch(ctx) }
+fn tree_y(ctx: ui::Context, k: i64) -> f32 { TREE_Y0 + k * explorer::row_pitch(ctx) }
+
+// The combo boxes that have a tooltip: Audio's sort, Radio's bank sort and
+// its playlist filter.
+let AUDIO_SORT_X: f32 = 960.0;
+let AUDIO_SORT_Y: f32 = 78.0;
+let RADIO_SORT_X: f32 = 1000.0;
+let RADIO_SORT_Y: f32 = 78.0;
+let PLAYLIST_KIND_X: f32 = 1290.0;
+let PLAYLIST_KIND_Y: f32 = 87.0;
+
+// Nuklear's own widgets: the theme button at the end of the mode strip, the
+// View menu and its Custom Tags item.
+let THEME_X: f32 = 1371.0;
+let THEME_Y: f32 = 41.0;
+let VIEW_X: f32 = 156.0;
+let VIEW_Y: f32 = 13.0;
+let CUSTOM_TAGS_X: f32 = 190.0;
+let CUSTOM_TAGS_Y: f32 = 191.0;
+
+// The edge between the list's Name and Type headers.
+let TYPE_EDGE_X: f32 = 945.0;
+let HEADER_Y: f32 = 107.0;
+
+// Before Props in the Categories list, one entry each.
+let SMALL_CATEGORIES = [index::Category.Animals, index::Category.Audio, index::Category.Characters, index::Category.Clothing];
+
+fn add_entry(name: const u8[:], category: index::Category) {
+    var e = default<index::Entry>();
+    e.archive = 0;
+    e.offset = (0x400 + game::ix.entries.len * 0x1000) as u64;
+    e.size = 1024;
+    e.category = category;
+    e.tag.append("dr");
+    let n_at, n_len = index::add_text(game::ix, name);
+    e.name_at = n_at;
+    e.name_len = n_len;
+    game::ix.entries.push(e);
+}
+
+// Forty props in one archive, enough rows to fill the list under the
+// dialog, and four small categories.
 fn synthetic_index(root: const u8[:]) {
     index::clear_index(game::ix);
     let at, len = index::add_text(game::ix, "x64/props.rpf");
-    game::ix.archives.push(index::Archive { path_at: at, path_len: len, length: 0, stamp: 0, first_entry: 0, entry_count: 40 });
-    for i in 40 {
-        var e = default<index::Entry>();
-        e.archive = 0;
-        e.offset = (0x400 + i * 0x1000) as u64;
-        e.size = 1024;
-        e.category = index::Category.Props;
-        e.tag.append("dr");
-        let n_at, n_len = index::add_text(game::ix, str("prop_box_", i));
-        e.name_at = n_at;
-        e.name_len = n_len;
-        game::ix.entries.push(e);
-    }
+    let count = 40 + SMALL_CATEGORIES.len;
+    game::ix.archives.push(index::Archive { path_at: at, path_len: len, length: 0, stamp: 0, first_entry: 0, entry_count: count });
+    for i in 40 { add_entry(str("prop_box_", i), index::Category.Props); }
+    for c, i in SMALL_CATEGORIES { add_entry(str("small_", i), c); }
     game::root.clear();
     game::root.append(root);
     game::generation++;
 }
 
-fn props_node() -> i64 {
-    for n, i in explorer::nodes { if n.kind == explorer::NK_CATEGORY && explorer::node_name(n) == "Props" { return i; } }
+fn category_node(name: const u8[:]) -> i64 {
+    for n, i in explorer::nodes { if n.kind == explorer::NK_CATEGORY && explorer::node_name(n) == name { return i; } }
     return -1;
+}
+
+fn props_node() -> i64 { category_node("Props") }
+
+// A click pressed and released within one frame still selects, in the list
+// and in the tree.
+fn quick_clicks(s: app::State&, ctx: ui::Context) {
+    explorer::navigate(props_node(), true);
+    frames(s, ctx, 2);
+    quick_click_at(s, ctx, LIST_X, list_y(ctx, 3));
+    check::eq(explorer::cur_row, 3, "a click pressed and released in one frame selects its list row");
+    let audio = category_node("Audio");
+    var at = -1;
+    for n, k in explorer::flat { if n == audio { at = k; } }
+    check::that(at >= 0, "the tree shows the Audio category");
+    quick_click_at(s, ctx, TREE_X, tree_y(ctx, at));
+    check::eq(explorer::tree_selected, audio, "and its tree item");
+    check::eq(explorer::current, audio, "which opens that folder");
+}
+
+// Nuklear's buttons and menu items act on a press they see still down, so
+// app::input holds the release of a click inside one frame over to the next.
+fn quick_nuklear_clicks(s: app::State&, ctx: ui::Context) {
+    s.mode = app::MODE_EXPLORER;
+    frames(s, ctx, 2);
+    let dark = s.dark;
+    quick_click_at(s, ctx, THEME_X, THEME_Y);
+    check::eq(s.dark, !dark, "a Nuklear button takes a click pressed and released in one frame");
+    quick_click_at(s, ctx, THEME_X, THEME_Y);
+    check::eq(s.dark, dark, "and the next one");
+    quick_click_at(s, ctx, VIEW_X, VIEW_Y);
+    quick_click_at(s, ctx, CUSTOM_TAGS_X, CUSTOM_TAGS_Y);
+    check::eq(dialogs::active, dialogs::CUSTOM_TAGS, "so do a menu and its item: View > Custom Tags opens its dialog");
+    dialogs::close(ctx);
+    frames(s, ctx, 2);
+}
+
+// A held drag is untouched by the held-over releases: the Type column's
+// edge, dragged 40 left over four frames, widens the column by 40.
+fn held_drag(s: app::State&, ctx: ui::Context) {
+    explorer::reset_columns();
+    let before = explorer::columns.type_w;
+    gfx::inject_mouse(TYPE_EDGE_X, HEADER_Y, 0, false);
+    frame(s, ctx);
+    gfx::inject_mouse(TYPE_EDGE_X, HEADER_Y, gfx::MOUSE_LEFT, true);
+    frame(s, ctx);
+    for k in 1..5 {
+        gfx::inject_mouse(TYPE_EDGE_X - 10.0 * k, HEADER_Y, 0, false);
+        frame(s, ctx);
+    }
+    gfx::inject_mouse(TYPE_EDGE_X - 40.0, HEADER_Y, gfx::MOUSE_LEFT, false);
+    frames(s, ctx, 2);
+    check::eq(explorer::columns.type_w, before + 40.0, "a held drag on a column edge still resizes the column");
+    explorer::reset_columns();
+}
+
+// The tree's arrows as the C#'s TreeView took them: Left closes an open
+// folder, Right opens a closed one and, again, goes into its first child,
+// Left on a child goes to its parent, and a held arrow moves once per
+// key-down, its repeats too; a click on a list row then takes the keys
+// back from the audio pane.
+fn held_tree_arrow(s: app::State&, ctx: ui::Context) {
+    explorer::navigate(explorer::CATEGORIES, true);
+    frames(s, ctx, 2);
+    click_at(s, ctx, TREE_X, tree_y(ctx, 0));
+    check::eq(explorer::tree_selected, explorer::CATEGORIES, "a click selects the tree's first item");
+    tap(s, ctx, "Left");
+    check::that(!explorer::nodes[explorer::CATEGORIES].expanded, "Left on an open folder closes it");
+    tap(s, ctx, "Right");
+    check::that(explorer::nodes[explorer::CATEGORIES].expanded && explorer::tree_selected == explorer::CATEGORIES,
+                "Right on a closed folder opens it and stays on it");
+    check::that(explorer::flat.len > 3, "the open tree shows four items or more");
+    guard explorer::flat.len > 3 else { return; }
+    tap(s, ctx, "Right");
+    check::eq(explorer::tree_selected, explorer::flat[1], "Right again, on the open folder, goes into its first child");
+    check::eq(explorer::nodes[explorer::flat[1]].parent, explorer::CATEGORIES, "which is the folder's child");
+    check::eq(explorer::current, explorer::flat[1], "and opens it");
+    tap(s, ctx, "Left");
+    check::eq(explorer::tree_selected, explorer::CATEGORIES, "Left on a child goes to its parent");
+    // Had Left closed the folder instead, the tree would be too short for what follows.
+    guard explorer::flat.len > 3 else { check::that(false, "the folder stays open"); return; }
+    for i in 3 {
+        gfx::inject_key("Down", true);
+        frame(s, ctx);
+    }
+    gfx::inject_key("Down", false);
+    frames(s, ctx, 2);
+    check::eq(explorer::tree_selected, explorer::flat[3], "a held Down moves three items: its press and two repeats");
+    check::eq(explorer::current, explorer::flat[3], "and opens that folder");
+
+    audioplay::pane_active = true;
+    click_at(s, ctx, LIST_X, list_y(ctx, 0));
+    check::that(!audioplay::pane_active, "a click on a list row takes the keys back from the audio pane");
+}
+
+// A combo box opens on a click while the mouse is on it and its tooltip
+// shows: Nuklear opens none while a tooltip of its window is up, so the
+// tooltip is drawn after the box. Open, its drop-down covers the place
+// under the box at the gate.
+fn combo_opens(s: app::State&, ctx: ui::Context, x: f32, y: f32, what: const u8[:]) {
+    gfx::inject_mouse(x, y, 0, false);
+    frames(s, ctx, 2);
+    let below = float2 { x, y + 40.0 };
+    check::that(!gate::blocked(below), str(what, " is closed to begin with"));
+    click_at(s, ctx, x, y);
+    check::that(gate::blocked(below), str(what, " opens on a click while its tooltip shows"));
+    click_at(s, ctx, 700.0, 600.0);
+    check::that(!gate::blocked(below), str(what, " closes on a click outside it"));
+}
+
+fn combos_open(s: app::State&, ctx: ui::Context) {
+    s.mode = app::MODE_AUDIO;
+    frames(s, ctx, 3);
+    combo_opens(s, ctx, AUDIO_SORT_X, AUDIO_SORT_Y, "Audio's sort box");
+    s.mode = app::MODE_RADIO;
+    frames(s, ctx, 3);
+    combo_opens(s, ctx, RADIO_SORT_X, RADIO_SORT_Y, "Radio's bank sort box");
+    // The playlist shows for a station with one; the box is the same without.
+    radio::playlist_mode = true;
+    frames(s, ctx, 2);
+    combo_opens(s, ctx, PLAYLIST_KIND_X, PLAYLIST_KIND_Y, "Radio's playlist filter");
+    radio::playlist_mode = false;
+    s.mode = app::MODE_EXPLORER;
+    frames(s, ctx, 2);
+}
+
+// A double-click on a folder row opens it once the list is drawn: the
+// folder holds fewer rows than the list does past that row, which the loop
+// drawing the list went on to read after the open had replaced them.
+fn double_click_folder(s: app::State&, ctx: ui::Context) {
+    explorer::navigate(explorer::CATEGORIES, true);
+    frames(s, ctx, 2);
+    check::eq(explorer::rows.len, 1 + SMALL_CATEGORIES.len, "the Categories list has a folder per category");
+    let target = category_node("Characters");
+    var k = -1;
+    for r, i in explorer::rows { if r.kind == explorer::RK_FOLDER && r.ref == target { k = i; } }
+    check::that(k >= 0 && k + 1 < explorer::rows.len, "Characters is a folder row with rows after it");
+    guard k >= 0 else { return; }
+    click_at(s, ctx, LIST_X, list_y(ctx, k));
+    check::eq(explorer::cur_row, k, "a click on its row selects it");
+    second_click_at(s, ctx, LIST_X, list_y(ctx, k));
+    check::eq(explorer::current, target, "a double-click on the row opens the folder");
+    check::eq(explorer::rows.len, 1, "whose one entry the list then shows");
 }
 
 fn run() {
@@ -156,6 +387,13 @@ fn run() {
     click(s, ctx);
     check::that(explorer::cur_row >= 0, "with the viewer closed, the same click selects the row under it");
     viewer::shutdown();
+
+    quick_clicks(s, ctx);
+    double_click_folder(s, ctx);
+    combos_open(s, ctx);
+    quick_nuklear_clicks(s, ctx);
+    held_drag(s, ctx);
+    held_tree_arrow(s, ctx);
 }
 
 fn ::test_gui_click() { gui_click_test::run(); }

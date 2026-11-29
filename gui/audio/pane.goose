@@ -4,6 +4,7 @@
 
 import std;
 import ui;
+import gui.gate;
 import gui.theme;
 import gui.icons;
 import gui.audio.text;
@@ -20,11 +21,47 @@ let INFO_H: f32 = 22.0;
 var want_favorite = false;
 var want_export = false;
 
+// MainWindow._audioPaneActive: W/S and the arrows step the pane's tracks.
+// A click in the pane or Right/D sets it; a click in one of the page's
+// lists, Left/A, closing the pane or a video in it clears it
+// (gui/main_keys.goose). A click in the tree or the Audio groups leaves it
+// alone, as in the C#.
+var pane_active = false;
+// The keyboard focus is in the pane (the C# e.Source inside it): set with
+// pane_active, lost to a click anywhere else.
+var pane_focus = false;
+// The track to scroll into view on the next draw, or -1.
+var track_scroll_to: i64 = -1;
+
+fn pane_has_keys() -> bool { pane_active && open }
+fn pane_has_focus() -> bool { pane_focus && open }
+
+// SetAudioPaneActive(true, focusControl: true): the focus into the track
+// list, the first track selected when none is, the selected one in view.
+fn activate_pane() {
+    pane_active = open;
+    pane_focus = open;
+    guard pane_active else { return; }
+    if !has_track() && tracks.len > 0 { select_track(0); }
+    track_scroll_to = selected;
+}
+
 fn draw_pane(ctx: ui::Context, w: f32, h: f32) {
     want_favorite = false;
     want_export = false;
     let gap: f32 = 4.0;
+    // AudioPreviewPane's PointerPressed (tunnel): any press in the pane gives
+    // it the keys; a press anywhere else takes the focus out of it.
+    let area = ui::window_get_content_region(ctx);
+    if pressed_in(ctx, area) {
+        pane_active = true;
+        pane_focus = true;
+    } else if gate::went_down(ctx, ui::BUTTON_LEFT) || gate::went_down(ctx, ui::BUTTON_RIGHT) {
+        pane_focus = false;
+    }
     title_bar(ctx, w);
+    // AudioPreviewFocusBar, over the title strip.
+    if pane_active { focus_bar(ctx, area); }
 
     let ratio, ended = waveform(ctx, bins_of_selected(), progress_ratio(), 64.0);
     if ratio >= 0.0 && duration > 0.0 {
@@ -52,13 +89,13 @@ fn draw_pane(ctx: ui::Context, w: f32, h: f32) {
     ui::layout_row_static(ctx, 24.0, 80, 3);
     if ui::button_label(ctx, str(icons::PLAY, "  Play")) { play(); }
     let pausable = playing;
-    if !pausable { ui::widget_disable_begin(ctx); }
+    if !pausable { theme::disable_begin(ctx); }
     if ui::button_label(ctx, str(icons::PAUSE, "  Pause")) { pause(); }
-    if !pausable { ui::widget_disable_end(ctx); }
+    if !pausable { theme::disable_end(ctx); }
     let stoppable = can_stop();
-    if !stoppable { ui::widget_disable_begin(ctx); }
+    if !stoppable { theme::disable_begin(ctx); }
     if ui::button_label(ctx, str(icons::SQUARE, "  Stop")) { stop_from_user(); }
-    if !stoppable { ui::widget_disable_end(ctx); }
+    if !stoppable { theme::disable_end(ctx); }
 
     ui::layout_row_static(ctx, 22.0, 100, 2);
     if ui::widget_is_hovered(ctx) { ui::tooltip(ctx, "Automatically start playing when selecting an audio archive"); }
@@ -116,6 +153,10 @@ fn title_bar(ctx: ui::Context, w: f32) {
 
 fn track_list(ctx: ui::Context, h: f32) {
     ui::layout_row_dynamic(ctx, h, 1);
+    if track_scroll_to >= 0 {
+        scroll_into_view(ctx, "audio-track-list", h, track_scroll_to);
+        track_scroll_to = -1;
+    }
     let view, open_view = ui::list_view_begin(ctx, "audio-track-list", 0, ROW_H as i64, tracks.len);
     if open_view {
         for i in view.begin..view.end {

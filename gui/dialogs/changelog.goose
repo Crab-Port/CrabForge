@@ -7,6 +7,31 @@ import gui.stores.changelog;
 import gui.dialogs.common;
 namespace dialogs;
 
+// How many lines ui::label_wrap draws `text` on at `width`, breaking as
+// Nuklear's nk_text_clamp does: a line takes characters while it is
+// narrower than the width, then ends after its last space.
+fn wrapped_lines(f: ui::Font, text: const u8[:], width: f32) -> i64 {
+    var lines = 0;
+    var done = 0;
+    while done < text.len {
+        let rest = text[done..];
+        var len = 0;
+        var after_space = 0;
+        var w: f32 = 0.0;
+        while len < rest.len && w < width {
+            let at = len;
+            len++;
+            while len < rest.len && (rest[len] & 0xc0) == 0x80 { len++; }
+            if rest[at] == ' ' { after_space = len; }
+            // A run's width is the sum of its glyphs' advances, as Nuklear measures it.
+            w += ui::text_width(f, rest[at..len]);
+        }
+        done += if len >= rest.len || after_space == 0 { len } else { after_space };
+        lines++;
+    }
+    return max(lines, 1);
+}
+
 fn draw_changelog(ctx: ui::Context, w: f32, h: f32) {
     let dw: f32 = 540.0;
     let dh = min(520.0, h - 40.0);
@@ -15,6 +40,9 @@ fn draw_changelog(ctx: ui::Context, w: f32, h: f32) {
     subtle(ctx, "Recent highlights, performance improvements, and fixes.");
     ui::layout_row_dynamic(ctx, dh - 110.0, 1);
     if ui::group_begin(ctx, "changelog_list", ui::WINDOW_BORDER) {
+        // A highlight's row is as tall as the lines label_wrap breaks it into.
+        let wrap_w = dw - 80.0 - 2.0 * ui::style(ctx).text.padding.x;
+        let line_h = ui::info(theme::fonts.text).height;
         for r in stores::RELEASES {
             ui::layout_row_begin(ctx, ui::STATIC, 20.0, 3);
             ui::layout_row_push(ctx, 70.0);
@@ -29,9 +57,7 @@ fn draw_changelog(ctx: ui::Context, w: f32, h: f32) {
             ui::style_pop_font(ctx);
             ui::layout_row_end(ctx);
             for line in stores::HIGHLIGHTS[r.first..r.first + r.count] {
-                // Whole lines: the fraction of a line rounds down, then one is added.
-                let lines = 1 + (ui::text_width(theme::fonts.text, line) / ((dw - 90.0) * 0.92)) as! i64;
-                ui::layout_row_begin(ctx, ui::STATIC, 17.0 * lines, 2);
+                ui::layout_row_begin(ctx, ui::STATIC, wrapped_lines(theme::fonts.text, line, wrap_w) * line_h + 3.0, 2);
                 ui::layout_row_push(ctx, 14.0);
                 ui::label_colored(ctx, "-", ui::TEXT_ALIGN_LEFT | ui::TEXT_ALIGN_TOP, theme::pal.accent);
                 ui::layout_row_push(ctx, dw - 80.0);

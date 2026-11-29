@@ -791,9 +791,9 @@ fn side(ctx: ui::Context, h: f32) {
     if ui::button_label(ctx, "Load selected") { load_place(selected); }
     ui::layout_row_push(ctx, 0.25);
     let busy = loading_place;
-    if !busy { ui::widget_disable_begin(ctx); }
+    if !busy { theme::disable_begin(ctx); }
     if ui::button_label(ctx, "Cancel") { cancel_load(); }
-    if !busy { ui::widget_disable_end(ctx); }
+    if !busy { theme::disable_end(ctx); }
     ui::layout_row_end(ctx);
 
     let list_h = max(40.0, h - (ROW_H + 2.0) - 3.0 * ROW_H - 20.0 - 5.0 * 4.0 - 12.0);

@@ -133,12 +133,12 @@ fn draw_presets(ctx: ui::Context, w: f32, h: f32) {
         }
         ui::layout_row_dynamic(ctx, 28.0, 2);
         if ui::button_label(ctx, "New Preset") { new_preset(); }
-        if pd_selected < 0 { ui::widget_disable_begin(ctx); }
+        if pd_selected < 0 { theme::disable_begin(ctx); }
         if ui::button_label(ctx, "Delete") && pd_selected >= 0 {
             stores::delete_preset(stores::presets[pd_selected].id);
             if stores::presets.len > 0 { load_preset(0); } else { new_preset(); }
         }
-        if pd_selected < 0 { ui::widget_disable_end(ctx); }
+        if pd_selected < 0 { theme::disable_end(ctx); }
         ui::group_end(ctx);
     }
     ui::layout_row_push(ctx, edit_w);

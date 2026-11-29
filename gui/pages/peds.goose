@@ -21,6 +21,8 @@ import gui.render.view;
 import gui.render.jobs;
 import gui.render.overlay;
 import gui.gate;
+import gui.render.pointer;
+import gui.stores.settings_stores;
 namespace pedsview;
 
 let V = render::VIEW_PEDS;
@@ -273,6 +275,54 @@ fn poll_dialog() {
     render::send_job(j);
 }
 
+var scroll_to: i64 = -1;            // a list row to bring into view
+var list_h: f32 = 0.0;
+
+let STEP_SLOTS: i64[4] = [stores::BIND_PREV_FILE, stores::BIND_PREV_SUB, stores::BIND_NEXT_FILE, stores::BIND_NEXT_SUB];
+
+fn modifier_held() -> bool {
+    let names = ["Left Ctrl", "Right Ctrl", "Left Shift", "Right Shift", "Left Alt", "Right Alt", "Left GUI", "Right GUI"];
+    for n in names { if gfx::key_down(n) { return true; } }
+    return false;
+}
+
+// The C# window's tunnel key handler in Peds mode: with no modifier and no
+// text field taking keys, the bound previous and next keys (W, A and S, D
+// by default) step through the character list, clamped and scrolled into
+// view, and never reach the 3D view, as each repeat of a held key steps again.
+fn step_keys(ctx: ui::Context) {
+    let v .= render::views[V];
+    v.taken_keys = 0;
+    if items.len == 0 || ui::wants_keyboard(ctx) || gate::keys_blocked() || modifier_held() { return; }
+    for s in STEP_SLOTS { v.taken_keys |= render::taken_bit(stores::binding_key(s)); }
+    var codes: i64[4] = [0; 4];
+    for s, k in STEP_SLOTS { codes[k] = gfx::scancode(stores::binding_key(s)); }
+    for e in gfx::events() {
+        if e.kind != gfx::EVENT_KEY || !e.down || e.mods != 0 { continue; }
+        var delta = 0;
+        for c, k in codes { if c != 0 && e.scancode == c { delta = if k < 2 { -1 } else { 1 }; } }
+        if delta == 0 { continue; }
+        var cur = -1;
+        for i, k in items { if i == selected { cur = k; } }
+        let next = if cur < 0 { 0 } else { clamp(cur + delta, 0, items.len - 1) };
+        scroll_to = next;
+        if items[next] != selected {
+            selected = items[next];
+            show(selected);
+        }
+    }
+}
+
+// Scrolls the character list so row `k` shows, as ListBox.ScrollIntoView.
+fn bring_into_view(ctx: ui::Context, k: i64) {
+    let row = render::list_row_height() as f32;
+    let top = k * row;
+    let now = ui::group_get_scroll(ctx, "ped_list");
+    let view_h = list_h - 8.0;
+    if top < now.y { ui::group_set_scroll(ctx, "ped_list", 0, top as! i64); }
+    else if top + row > now.y + view_h { ui::group_set_scroll(ctx, "ped_list", 0, (top + row - view_h) as! i64); }
+}
+
 fn side(ctx: ui::Context, h: f32) {
     ui::layout_row_dynamic(ctx, ROW_H, 1);
     if render::search_field(ctx, search, "Search characters by name...") { search_changed_at = gfx::time(); }
@@ -283,13 +333,17 @@ fn side(ctx: ui::Context, h: f32) {
     render::speed_combo(ctx);
     ui::layout_row_dynamic(ctx, ROW_H, 1);
     let can_export = has_meshes && !exporting;
-    if !can_export { ui::widget_disable_begin(ctx); }
+    if !can_export { theme::disable_begin(ctx); }
     if ui::button_label(ctx, "Export .glb") {
         exporting = dialog::save_file(suggested_name(), "glTF binary", "glb");
     }
-    if !can_export { ui::widget_disable_end(ctx); }
+    if !can_export { theme::disable_end(ctx); }
 
-    let list_h = max(40.0, h - 3.0 * ROW_H - 20.0 - 4.0 * 4.0 - 12.0);
+    list_h = max(40.0, h - 3.0 * ROW_H - 20.0 - 4.0 * 4.0 - 12.0);
+    if scroll_to >= 0 {
+        bring_into_view(ctx, scroll_to);
+        scroll_to = -1;
+    }
     ui::layout_row_dynamic(ctx, list_h, 1);
     let lv, open = ui::list_view_begin(ctx, "ped_list", 0, render::list_row_height(), items.len);
     if open {
@@ -317,6 +371,7 @@ fn draw(ctx: ui::Context, w: f32, h: f32) {
     refresh_if_needed();
     poll_results();
     poll_dialog();
+    step_keys(ctx);
     render::views[V].world = false;
 
     let row_h = max(1.0, h - 10.0);

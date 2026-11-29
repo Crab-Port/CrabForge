@@ -72,9 +72,9 @@ fn count_label(name: const u8[:], n: i64) -> u8[>..] {
 
 fn pack_check(ctx: ui::Context, name: const u8[:], n: i64, value: bool&) {
     let enabled = !tp_import || n > 0;
-    if !enabled { ui::widget_disable_begin(ctx); }
+    if !enabled { theme::disable_begin(ctx); }
     ui::checkbox_label(ctx, count_label(name, n), value);
-    if !enabled { ui::widget_disable_end(ctx); }
+    if !enabled { theme::disable_end(ctx); }
 }
 
 fn draw_tag_pack(ctx: ui::Context, w: f32, h: f32) {

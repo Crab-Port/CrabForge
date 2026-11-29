@@ -16,6 +16,10 @@ let AMBER: u32 = 0xf59e0b;
 
 struct RowHit { clicked: bool, double: bool, right: bool }
 
+// MainWindow's ActivePaneBrush: the side of the page that has the keys
+// while the audio preview is open.
+let FOCUS_BAR_COLOR: u32 = 0x3b82f6;
+
 fn color_of(v: u32, a: i64) -> ui::Color { ui::rgba((v >> 16) & 0xff, (v >> 8) & 0xff, v & 0xff, a) }
 
 // "#RRGGBB" or "#AARRGGBB" (Avalonia's Color.Parse forms the stores keep).
@@ -87,6 +91,30 @@ fn hit(ctx: ui::Context, state: i64, r: ui::Rect) -> RowHit {
         double: gate::click_in(ctx, ui::BUTTON_DOUBLE, r),
         right: gate::click_in(ctx, ui::BUTTON_RIGHT, r),
     };
+}
+
+// A press of either button in `area`: the C#'s PointerPressed on a whole
+// list or pane, scroll bar and empty space included.
+fn pressed_in(ctx: ui::Context, area: ui::Rect) -> bool {
+    gate::click_down_in(ctx, ui::BUTTON_LEFT, area) || gate::click_down_in(ctx, ui::BUTTON_RIGHT, area)
+}
+
+// The 2 px focus bar (the C# *FocusBar borders) along the top of `r`.
+fn focus_bar(ctx: ui::Context, r: ui::Rect) {
+    ui::fill_rect(ctx, ui::rect(r.x, r.y, r.w, 2.0), 0.0, color_of(FOCUS_BAR_COLOR, 255));
+}
+
+// ListBox.ScrollIntoView: list view `id`, `area_h` high, scrolls just enough
+// to show row `index`. Called before the list view begins.
+fn scroll_into_view(ctx: ui::Context, id: const u8[:], area_h: f32, index: i64) {
+    guard index >= 0 else { return; }
+    let pitch = ROW_H + ui::style(ctx).window.spacing.y;
+    let s = ui::group_get_scroll(ctx, id);
+    let top = index * pitch;
+    let view_h = area_h - 8.0;
+    // Scroll offsets are whole units; the fraction of a pixel is dropped.
+    if top < s.y { ui::group_set_scroll(ctx, id, 0, top as! i64); }
+    else if top + pitch > s.y + view_h { ui::group_set_scroll(ctx, id, 0, max(0.0, top + pitch - view_h) as! i64); }
 }
 
 // A column header: SemiBold text on the surface.

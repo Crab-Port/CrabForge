@@ -79,6 +79,49 @@ fn apply(ctx: ui::Context, dark_mode: bool) {
     t[ui::COLOR_SCROLLBAR_CURSOR_ACTIVE] = pal.subtle;
     t[ui::COLOR_TAB_HEADER] = pal.chrome;
     ui::style_from_table(ctx, t);
+    // Check boxes and radio buttons get the outline Avalonia draws them
+    // with; Nuklear's have none, a near-white box on white.
+    var st = ui::style(ctx);
+    st.checkbox.border = 1.0;
+    st.checkbox.border_color = pal.subtle;
+    st.option.border = 1.0;
+    st.option.border_color = pal.subtle;
+    ui::set_style(ctx, st);
+}
+
+// Widgets drawn between disable_begin and disable_end take no input and
+// look disabled as Avalonia draws them: the frame kept, the label dimmed.
+// Nuklear's own look multiplies every colour, which turns a light button
+// into a grey block.
+fn disable_begin(ctx: ui::Context) {
+    let dim = with_alpha(pal.subtle, 140);
+    var st = ui::style(ctx);
+    dim_button(st.button, dim);
+    dim_button(st.contextual_button, dim);
+    st.checkbox.hover = st.checkbox.normal;
+    st.checkbox.active = st.checkbox.normal;
+    st.checkbox.cursor_normal = ui::style_item_color(dim);
+    st.checkbox.cursor_hover = st.checkbox.cursor_normal;
+    st.checkbox.text_normal = dim;
+    st.checkbox.text_hover = dim;
+    st.checkbox.text_active = dim;
+    st.checkbox.disabled_factor = 1.0;
+    ui::push_style(ctx, st);
+    ui::widget_disable_begin(ctx);
+}
+
+fn disable_end(ctx: ui::Context) {
+    ui::widget_disable_end(ctx);
+    ui::pop_style(ctx);
+}
+
+fn dim_button(b: ui::StyleButton&, dim: ui::Color) {
+    b.hover = b.normal;
+    b.active = b.normal;
+    b.text_normal = dim;
+    b.text_hover = dim;
+    b.text_active = dim;
+    b.disabled_factor = 1.0;
 }
 
 let INTER = embed_file("fonts/Inter-Regular.ttf");

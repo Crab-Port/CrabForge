@@ -11,6 +11,10 @@ import gui.audio.rows;
 import gui.audio.meta_cache;
 namespace audioplay;
 
+// Whether the search_box drawn last was being typed in, for its page's
+// Down key (the C# search boxes' KeyDown handlers).
+var search_typing = false;
+
 // A one-line text field over `text`; the placeholder shows while it is
 // empty and not being typed in. True when the text changed.
 fn search_box(ctx: ui::Context, text: u8[..256]&, placeholder: const u8[:]) -> bool {
@@ -18,6 +22,7 @@ fn search_box(ctx: ui::Context, text: u8[..256]&, placeholder: const u8[:]) -> b
     var before: u8[..256] = [];
     before.append(text);
     let st = ui::edit_string(ctx, ui::EDIT_FIELD, text, ui::FILTER_DEFAULT);
+    search_typing = (st & ui::EDIT_ACTIVE) != 0;
     if text.len == 0 && (st & ui::EDIT_ACTIVE) == 0 {
         cell(ctx, b, b.x + 2.0, b.w - 4.0, placeholder, theme::pal.subtle, false);
     }
@@ -46,10 +51,10 @@ fn scan_header(ctx: ui::Context, w: f32, title: const u8[:], rescan_tip: const u
     fitted_label_in(ctx, bold(ctx), title, theme::pal.text, false);
     ui::layout_space_push(ctx, ui::rect(b.w - 72.0, 4.0, 68.0, 24.0));
     let busy = scanning;
-    if busy { ui::widget_disable_begin(ctx); }
+    if busy { theme::disable_begin(ctx); }
     if ui::widget_is_hovered(ctx) { ui::tooltip(ctx, rescan_tip); }
     if ui::button_label(ctx, "Rescan") { action = 1; }
-    if busy { ui::widget_disable_end(ctx); }
+    if busy { theme::disable_end(ctx); }
     if mine {
         ui::layout_space_push(ctx, ui::rect(4.0, 32.0, b.w - 80.0, 20.0));
         fitted_label_in(ctx, small(ctx), status, theme::pal.subtle, false);

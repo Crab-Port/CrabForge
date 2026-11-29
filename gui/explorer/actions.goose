@@ -111,6 +111,19 @@ fn open_row_in(r: Row, list: const Row[:]) {
 
 fn open_row(r: Row) { open_row_in(r, rows); }
 
+// A double-click in the list or the gallery, opened once the loop drawing
+// the rows is done: opening a folder replaces `rows` under that loop.
+var open_after = Row { kind: -1, ref: -1 };
+
+fn open_later(r: Row) { open_after = r; }
+
+fn open_pending() {
+    if open_after.kind < 0 { return; }
+    let r = open_after;
+    open_after = Row { kind: -1, ref: -1 };
+    open_row(r);
+}
+
 fn open_current() {
     var r = Row { kind: -1, ref: -1 };
     if current_row(r) { open_row(r); }

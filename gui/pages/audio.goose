@@ -29,7 +29,13 @@ let COL_WIDTHS: f32[6] = [160.0, 82.0, 135.0, 64.0, 56.0, 155.0];
 
 var shown_generation = -1;
 var last_frame: i64 = -10;
-var list_focus = false;
+// Which list has the keys (the C# keyboard focus): FOCUS_* by the last click.
+let FOCUS_NONE = 0;
+let FOCUS_GROUPS = 1;
+let FOCUS_LIST = 2;
+var focus = FOCUS_NONE;
+// The entry list's row to scroll into view on the next draw, or -1.
+var scroll_to: i64 = -1;
 
 fn draw(ctx: ui::Context, w: f32, h: f32) {
     // Not drawn last frame: the mode was just switched to.
@@ -48,7 +54,10 @@ fn draw(ctx: ui::Context, w: f32, h: f32) {
     }
     ui::layout_row_push(ctx, list_w);
     if ui::group_begin(ctx, "audio-list", ui::WINDOW_NO_SCROLLBAR) {
+        let region = ui::window_get_content_region(ctx);
         entries(ctx, list_w - 8.0, row_h - 8.0);
+        // AudioListFocusBar, over the toolbar: the list has the keys while the preview is open.
+        if pane && !audioplay::pane_active { audioplay::focus_bar(ctx, region); }
         ui::group_end(ctx);
     }
     if pane {
@@ -80,9 +89,32 @@ fn groups(ctx: ui::Context, w: f32, h: f32) {
     for node in audiolib::GROUP_NODES {
         if audioplay::group_row(ctx, audiolib::group_glyph(node), audiolib::group_name(node), audiolib::counts[node],
                                 node == audiolib::group, audiolib::group_tip(node)) {
+            focus = FOCUS_GROUPS;
             audiolib::set_group(node);
         }
     }
+}
+
+// The group list's own Up/Down (a ListBox's): the group above or below.
+fn group_arrow(delta: i64) { audiolib::set_group(clamp(audiolib::group + delta, 0, audiolib::GROUP_NODES - 1)); }
+
+// The entry list has the keys: the last click went to it, not the pane.
+fn list_has_keys() -> bool { focus == FOCUS_LIST && !audioplay::pane_has_focus() }
+
+// StepAudioFile: the entry above or below the current one (the first or
+// last when none is), alone in the selection, scrolled into view.
+fn step_file(delta: i64) {
+    let n = audiolib::filtered.len;
+    guard n > 0 else { return; }
+    var cur = -1;
+    for f, k in audiolib::filtered { if f == audiolib::selected { cur = k; } }
+    let next = if cur < 0 { if delta > 0 { 0 } else { n - 1 } } else { clamp(cur + delta, 0, n - 1) };
+    let target = audiolib::filtered[next];
+    for f in audiolib::filtered { audiolib::items[f].mark = false; }
+    audiolib::items[target].mark = true;
+    audiolib::anchor = target;
+    set_current(target);
+    scroll_to = next;
 }
 
 fn entries(ctx: ui::Context, w: f32, h: f32) {
@@ -100,6 +132,15 @@ fn entries(ctx: ui::Context, w: f32, h: f32) {
     let list_h = max(40.0, h - 30.0 - hr.h - 12.0);
     ui::layout_row_dynamic(ctx, list_h, 1);
     let bounds = ui::widget_bounds(ctx);
+    // AudioLibraryList's PointerPressed: a press anywhere in it takes the keys from the pane.
+    if audioplay::pressed_in(ctx, bounds) {
+        focus = FOCUS_LIST;
+        audioplay::pane_active = false;
+    }
+    if scroll_to >= 0 {
+        audioplay::scroll_into_view(ctx, "audio-entries", list_h, scroll_to);
+        scroll_to = -1;
+    }
     let view, open = ui::list_view_begin(ctx, "audio-entries", 0, audioplay::ROW_H as i64, audiolib::filtered.len);
     if open {
         for k in view.begin..view.end { entry_row(ctx, k); }
@@ -116,10 +157,19 @@ fn toolbar(ctx: ui::Context, w: f32) {
     if audioplay::search_box(ctx, audiolib::search, "Filter by name, custom label, archive, or offset (0x...)...") {
         audiolib::search_edited();
     }
+    // AudioSearchBox's Down: into the list, its first entry selected when none is.
+    if audioplay::search_typing && gfx::key_pressed("Down") && audiolib::filtered.len > 0 && !gate::keys_blocked() {
+        if audiolib::selected < 0 { step_file(1); }
+        ui::edit_unfocus(ctx);
+        focus = FOCUS_LIST;
+        audioplay::pane_active = false;
+    }
     ui::layout_row_push(ctx, 155.0);
-    if ui::widget_is_hovered(ctx) { ui::tooltip(ctx, "Sort audio entries"); }
+    // The tooltip goes after the box: Nuklear opens no combo box while a tooltip is up.
+    let over_sort = ui::widget_is_hovered(ctx);
     var sort = audiolib::sort_by;
     if gate::combobox(ctx, audiolib::SORT_OPTIONS, sort, 22, float2 { 155.0, 140.0 }) { audiolib::set_sort(sort); }
+    if over_sort { ui::tooltip(ctx, "Sort audio entries"); }
     ui::layout_row_push(ctx, 112.0);
     if ui::widget_is_hovered(ctx) { ui::tooltip(ctx, "Show multichannel streaming AWCs only"); }
     if ui::checkbox_label(ctx, "Streams only", audiolib::only_streams) { audiolib::apply_filter(); }
@@ -158,10 +208,7 @@ fn entry_row(ctx: ui::Context, k: i64) {
     audioplay::cell(ctx, r, x - audioplay::CELL_PAD, xs[6] - x + audioplay::CELL_PAD, audiolib::display(it), theme::pal.text, false);
 
     let hit = audioplay::hit(ctx, state, r);
-    if hit.clicked || hit.right {
-        list_focus = true;
-        select(i, hit.right);
-    }
+    if hit.clicked || hit.right { select(i, hit.right); }
     if hit.double { open_item(i); }
 }
 
@@ -189,21 +236,10 @@ fn set_current(i: i64) {
     open_preview(i);
 }
 
-// Up/Down move the selection, Enter opens, F2 renames, while the list
-// was the last thing clicked and no text field is being typed in.
+// AudioLibraryList's KeyDown: Enter opens, F2 renames, while the list has
+// the keys. Its arrows and W/S are the window's (gui/main_keys.goose).
 fn keys(ctx: ui::Context) {
-    guard list_focus && !ui::wants_keyboard(ctx) && !gate::keys_blocked() && audiolib::filtered.len > 0 else { return; }
-    var pos = -1;
-    for f, k in audiolib::filtered { if f == audiolib::selected { pos = k; } }
-    var next = pos;
-    if ui::input_is_key_pressed(ctx, ui::KEY_DOWN) { next = min(pos + 1, audiolib::filtered.len - 1); }
-    if ui::input_is_key_pressed(ctx, ui::KEY_UP) { next = max(pos - 1, 0); }
-    if next != pos && next >= 0 {
-        for f in audiolib::filtered { audiolib::items[f].mark = false; }
-        audiolib::items[audiolib::filtered[next]].mark = true;
-        audiolib::anchor = audiolib::filtered[next];
-        set_current(audiolib::filtered[next]);
-    }
+    guard list_has_keys() && !ui::wants_keyboard(ctx) && !gate::keys_blocked() && audiolib::filtered.len > 0 else { return; }
     if ui::input_is_key_pressed(ctx, ui::KEY_ENTER) && audiolib::selected >= 0 { open_item(audiolib::selected); }
     if gfx::key_pressed("F2") { rename_selected(); }
 }

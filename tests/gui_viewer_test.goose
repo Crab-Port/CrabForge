@@ -127,9 +127,13 @@ fn test_text() {
 fn test_zoom() {
     check::eq(viewer::fit_scale(1024.0, 1024.0, 500.0, 250.0), 1.0, "fit never enlarges");
     check::eq(viewer::fit_scale(524.0, 1024.0, 1000.0, 100.0), 0.5, "fit shrinks into the margin");
-    check::eq(viewer::wheel_zoom(false, 1.0, 0.5, true), 0.6, "first notch starts from the fit");
-    check::eq(viewer::wheel_zoom(false, 1.0, 0.01, false), 0.1, "zoom floor 10%");
-    check::eq(viewer::wheel_zoom(true, 15.0, 1.0, true), 16.0, "zoom ceiling 1600%");
+    check::eq(viewer::wheel_zoom(false, 1.0, 0.5, 1.0), 0.6, "first notch starts from the fit");
+    check::eq(viewer::wheel_zoom(false, 1.0, 0.01, -1.0), 0.1, "zoom floor 10%");
+    check::eq(viewer::wheel_zoom(true, 15.0, 1.0, 1.0), 16.0, "zoom ceiling 1600%");
+    let half = viewer::wheel_zoom(true, 1.0, 1.0, 0.5);
+    check::that(half > 1.0 && half < 1.2 && abs(viewer::wheel_zoom(true, half, 1.0, 0.5) - 1.2) < 1e-9,
+                "two half notches of a touchpad zoom as one notch");
+    check::that(abs(viewer::wheel_zoom(true, 1.0, 1.0, 2.0) - 1.44) < 1e-9, "two notches in one frame zoom twice");
     var s: u8[>..] = [];
     viewer::zoom_text(s, true, 1.2);
     check::that(s == "120%", str("zoom text ", s));

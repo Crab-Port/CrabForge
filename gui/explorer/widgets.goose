@@ -72,18 +72,12 @@ fn field_with_placeholder(ctx: ui::Context, text: u8[..256]&, placeholder: const
     return state;
 }
 
-// A disabled one keeps its frame and dims its label, as Avalonia draws it,
-// rather than Nuklear's darkened whole button.
 fn tool_button(ctx: ui::Context, label: const u8[:], tip: const u8[:], enabled: bool) -> bool {
     if tip.len > 0 && ui::widget_is_hovered(ctx) { ui::tooltip(ctx, tip); }
     if enabled { return ui::button_label(ctx, label); }
-    var st = ui::style(ctx).button;
-    st.hover = st.normal;
-    st.active = st.normal;
-    st.text_normal = theme::with_alpha(theme::pal.subtle, 140);
-    st.text_hover = st.text_normal;
-    st.text_active = st.text_normal;
-    ui::button_label_styled(ctx, st, label);
+    theme::disable_begin(ctx);
+    ui::button_label(ctx, label);
+    theme::disable_end(ctx);
     return false;
 }
 

@@ -34,7 +34,87 @@ let TRACK_COLS: f32[7] = [40.0, 0.0, 170.0, 64.0, 70.0, 82.0, 155.0];
 
 var shown_generation = -1;
 var last_frame: i64 = -10;
-var focus = 0;              // which list Up/Down moves: 1 banks, 2 songs, 3 playlist
+// Which list has the keys (the C# keyboard focus): FOCUS_* by the last click.
+let FOCUS_NONE = 0;
+let FOCUS_BANKS = 1;
+let FOCUS_SONGS = 2;
+let FOCUS_TRACKS = 3;
+let FOCUS_STATIONS = 4;
+let FOCUS_GROUPS = 5;
+var focus = FOCUS_NONE;
+// Rows to scroll into view on the next draw, or -1.
+var bank_scroll_to: i64 = -1;
+var song_scroll_to: i64 = -1;
+var track_scroll_to: i64 = -1;
+var station_scroll_to: i64 = -1;
+
+// `f` has the keys: the last click went to that list, not the pane.
+fn has_keys(f: i64) -> bool { focus == f && !audioplay::pane_has_focus() }
+
+// SetAudioPaneActive(false, focusControl: true): the list on show takes the keys.
+fn focus_active_list() {
+    focus = if radio::songs_mode { FOCUS_SONGS } else if radio::playlist_mode { FOCUS_TRACKS } else { FOCUS_BANKS };
+}
+
+// The position of `row` in `view`, or -1.
+fn position(view: const i64[:], row: i64) -> i64 {
+    for f, k in view { if f == row { return k; } }
+    return -1;
+}
+
+// StepRadioBank / StepRadioSong: the next one (the first or last when none
+// is) in the list as shown.
+fn stepped(view: const i64[:], current: i64, delta: i64) -> i64 {
+    let cur = position(view, current);
+    return if cur < 0 { if delta > 0 { 0 } else { view.len - 1 } } else { clamp(cur + delta, 0, view.len - 1) };
+}
+
+// The bank at position `k` of the bank list selected alone, and shown.
+fn take_bank(k: i64) {
+    let target = radio::bank_view[k];
+    for f in radio::bank_view { radio::banks[f].mark = false; }
+    radio::banks[target].mark = true;
+    radio::bank_anchor = target;
+    radio::set_bank(target);
+    bank_scroll_to = k;
+}
+
+fn step_bank(delta: i64) {
+    guard radio::bank_view.len > 0 else { return; }
+    take_bank(stepped(radio::bank_view, radio::selected_bank, delta));
+}
+
+// In Radio mode the song's bank loads in the preview (MainViewModel's
+// SelectedSong handler); elsewhere only the selection moves.
+fn step_song(delta: i64, in_radio: bool) {
+    guard radio::song_view.len > 0 else { return; }
+    let k = stepped(radio::song_view, radio::selected_song, delta);
+    if in_radio { radio::set_song(radio::song_view[k]); } else { radio::selected_song = radio::song_view[k]; }
+    song_scroll_to = k;
+}
+
+// Avalonia's ListBox Up/Down: the neighbour of the selected row, the
+// first row when none is.
+fn arrowed(view: const i64[:], current: i64, delta: i64) -> i64 {
+    let cur = position(view, current);
+    return if cur < 0 { 0 } else { clamp(cur + delta, 0, view.len - 1) };
+}
+
+// The arrows of the list that has the keys.
+fn list_arrow(delta: i64) {
+    if focus == FOCUS_BANKS && radio::bank_view.len > 0 {
+        take_bank(arrowed(radio::bank_view, radio::selected_bank, delta));
+    } else if focus == FOCUS_SONGS && radio::song_view.len > 0 {
+        song_scroll_to = arrowed(radio::song_view, radio::selected_song, delta);
+        radio::set_song(radio::song_view[song_scroll_to]);
+    } else if focus == FOCUS_TRACKS && radio::playlist_view.len > 0 {
+        track_scroll_to = arrowed(radio::playlist_view, radio::selected_track, delta);
+        radio::set_track(radio::playlist_view[track_scroll_to]);
+    } else if focus == FOCUS_STATIONS && radio::station_view.len > 0 {
+        radio::set_station(radio::station_view[arrowed(radio::station_view, radio::selected_station, delta)]);
+        station_scroll_to = position(radio::station_view, radio::selected_station);
+    }
+}
 
 fn draw(ctx: ui::Context, w: f32, h: f32) {
     if last_frame < audioplay::frame_no - 1 || shown_generation != game::generation { activate(); }
@@ -56,9 +136,13 @@ fn draw(ctx: ui::Context, w: f32, h: f32) {
     }
     ui::layout_row_push(ctx, right_w);
     if ui::group_begin(ctx, "radio-right", ui::WINDOW_NO_SCROLLBAR) {
+        let region = ui::window_get_content_region(ctx);
         if radio::playlist_mode { playlist(ctx, right_w - 8.0, row_h - 8.0); }
         else if radio::songs_mode { songs(ctx, right_w - 8.0, row_h - 8.0); }
         else { banks(ctx, right_w - 8.0, row_h - 8.0); }
+        // RadioListFocusBar / RadioSongFocusBar: the banks or songs have the keys
+        // while the preview is open (the playlist view has no bar).
+        if pane && !audioplay::pane_active && !radio::playlist_mode { audioplay::focus_bar(ctx, region); }
         ui::group_end(ctx);
     }
     if pane {
@@ -90,6 +174,8 @@ fn left(ctx: ui::Context, w: f32, h: f32) {
     for node in radio::GROUP_NAMES.len {
         if audioplay::group_row(ctx, radio::group_glyph(node), radio::GROUP_NAMES[node], radio::counts[node],
                                 node == radio::group, radio::group_tip(node)) {
+            focus = FOCUS_GROUPS;
+            audioplay::pane_active = false;
             radio::click_group(node);
         }
     }
@@ -108,34 +194,57 @@ fn left(ctx: ui::Context, w: f32, h: f32) {
                5.0 * (audioplay::ROW_H + 4.0) + 9.0 + 26.0 + 30.0 + 2.0 * 30.0 + 24.0;
     ui::layout_row_dynamic(ctx, max(40.0, h - used), 1);
     let b = ui::widget_bounds(ctx);
+    // RadioStationList's PointerPressed: a press anywhere in it takes the keys from the pane.
+    if audioplay::pressed_in(ctx, b) {
+        focus = FOCUS_STATIONS;
+        audioplay::pane_active = false;
+    }
+    var clicked = -1;
+    var twice = false;
+    if station_scroll_to >= 0 {
+        audioplay::scroll_into_view(ctx, "radio-stations", b.h, station_scroll_to);
+        station_scroll_to = -1;
+    }
     let view, open = ui::list_view_begin(ctx, "radio-stations", 0, audioplay::ROW_H as i64, radio::station_view.len);
     if open {
-        for k in view.begin..view.end { station_row(ctx, radio::station_view[k]); }
+        for k in view.begin..view.end {
+            let i = radio::station_view[k];
+            let hit = station_row(ctx, i);
+            if hit.clicked { clicked = i; }
+            if hit.double { twice = true; }
+        }
         ui::list_view_end(ctx);
     }
+    // Acted on once the loop is done: renaming a bank sorts station_view again.
+    if clicked >= 0 {
+        radio::set_station(clicked);
+        // The station list's Tapped handler: a station without its playlist on show gets it.
+        if radio::selected_station >= 0 && !radio::playlist_mode { radio::show_station_playlist(); }
+    }
+    if twice && radio::can_rename_bank() { radio::rename_bank_to_station(); }
     if gate::hovering(ctx, b) && radio::station_view.len > 0 {
         ui::tooltip(ctx, "Click a station to show its labeled-bank songs or filter banks. Double-click to rename the selected bank.");
     }
 
     ui::layout_row_dynamic(ctx, 26.0, 1);
     let can = radio::can_rename_bank();
-    if !can { ui::widget_disable_begin(ctx); }
+    if !can { theme::disable_begin(ctx); }
     if ui::widget_is_hovered(ctx) { ui::tooltip(ctx, "Rename the selected bank to the selected station name"); }
     if ui::button_label(ctx, "Rename Selected Bank") { radio::rename_bank_to_station(); }
-    if !can { ui::widget_disable_end(ctx); }
+    if !can { theme::disable_end(ctx); }
     let can_host = radio::can_label_bank_as_host();
-    if !can_host { ui::widget_disable_begin(ctx); }
+    if !can_host { theme::disable_begin(ctx); }
     if ui::widget_is_hovered(ctx) {
         ui::tooltip(ctx, "Label the selected bank as host lines for the selected station and add it to that station's Host Lines");
     }
     if ui::button_label(ctx, "Label as Host Lines") { radio::label_bank_as_host(); }
-    if !can_host { ui::widget_disable_end(ctx); }
+    if !can_host { theme::disable_end(ctx); }
 }
 
-fn station_row(ctx: ui::Context, i: i64) {
+fn station_row(ctx: ui::Context, i: i64) -> audioplay::RowHit {
     let s = radio::stations[i];
     let state, r = audioplay::row(ctx);
-    guard state != ui::WIDGET_INVALID else { return; }
+    guard state != ui::WIDGET_INVALID else { return audioplay::RowHit { .. }; }
     audioplay::paint_row(ctx, state, r, i == radio::selected_station, 0, false);
     var badge: u8[>..] = [];
     var tip: u8[>..] = [];
@@ -161,13 +270,7 @@ fn station_row(ctx: ui::Context, i: i64) {
         ui::tooltip(ctx, radio::txt(s.key));
     }
     audioplay::cell(ctx, r, r.x, r.w - bw - 6.0, radio::txt(s.name), theme::pal.text, false);
-    let hit = audioplay::hit(ctx, state, r);
-    if hit.clicked {
-        radio::set_station(i);
-        // The station list's Tapped handler: a station without its playlist on show gets it.
-        if radio::selected_station >= 0 && !radio::playlist_mode { radio::show_station_playlist(); }
-    }
-    if hit.double && radio::can_rename_bank() { radio::rename_bank_to_station(); }
+    return audioplay::hit(ctx, state, r);
 }
 
 // --- banks ---------------------------------------------------------------------
@@ -177,10 +280,19 @@ fn banks(ctx: ui::Context, w: f32, h: f32) {
     ui::layout_row_begin(ctx, ui::STATIC, 26.0, 5);
     ui::layout_row_push(ctx, max(80.0, w - 145.0 - 120.0 - 110.0 - info_w - 20.0));
     if audioplay::search_box(ctx, radio::search, "Filter banks...") { radio::search_edited(); }
+    // RadioBankSearchBox's Down: into the list, its first bank selected when none is.
+    if audioplay::search_typing && gfx::key_pressed("Down") && radio::bank_view.len > 0 && !gate::keys_blocked() {
+        if radio::selected_bank < 0 { take_bank(0); }
+        ui::edit_unfocus(ctx);
+        focus = FOCUS_BANKS;
+        audioplay::pane_active = false;
+    }
     ui::layout_row_push(ctx, 145.0);
-    if ui::widget_is_hovered(ctx) { ui::tooltip(ctx, "Sort radio banks"); }
+    // The tooltip goes after the box: Nuklear opens no combo box while a tooltip is up.
+    let over_sort = ui::widget_is_hovered(ctx);
     var sort = radio::sort_by;
     if gate::combobox(ctx, radio::SORT_OPTIONS, sort, 22, float2 { 145.0, 120.0 }) { radio::set_sort(sort); }
+    if over_sort { ui::tooltip(ctx, "Sort radio banks"); }
     ui::layout_row_push(ctx, 120.0);
     if ui::widget_is_hovered(ctx) { ui::tooltip(ctx, "Hide banks that already have a label, color, or favorite"); }
     if ui::checkbox_label(ctx, "Untagged only", radio::only_untagged) { radio::apply_filter(); }
@@ -204,16 +316,25 @@ fn banks(ctx: ui::Context, w: f32, h: f32) {
     let list_h = max(40.0, h - 30.0 - hr.h - 12.0);
     ui::layout_row_dynamic(ctx, list_h, 1);
     let bounds = ui::widget_bounds(ctx);
+    // RadioBankList's PointerPressed.
+    if audioplay::pressed_in(ctx, bounds) {
+        focus = FOCUS_BANKS;
+        audioplay::pane_active = false;
+    }
     if radio::station_filter_empty {
         empty_station_hint(ctx, bounds);
         return;
+    }
+    if bank_scroll_to >= 0 {
+        audioplay::scroll_into_view(ctx, "radio-banks", list_h, bank_scroll_to);
+        bank_scroll_to = -1;
     }
     let view, open = ui::list_view_begin(ctx, "radio-banks", 0, audioplay::ROW_H as i64, radio::bank_view.len);
     if open {
         for k in view.begin..view.end { bank_row(ctx, radio::bank_view[k]); }
         ui::list_view_end(ctx);
     }
-    if focus == 1 { bank_keys(ctx); }
+    if has_keys(FOCUS_BANKS) { bank_keys(ctx); }
     bank_menu(ctx, bounds);
 }
 
@@ -252,10 +373,7 @@ fn bank_row(ctx: ui::Context, i: i64) {
     audioplay::cell(ctx, r, xs[5], BANK_COLS[4], radio::type_text(b), sub, false);
     name_cell(ctx, r, xs[5], b.tags.favorite, radio::txt(b.display));
     let hit = audioplay::hit(ctx, state, r);
-    if hit.clicked || hit.right {
-        focus = 1;
-        select_bank(i, hit.right);
-    }
+    if hit.clicked || hit.right { select_bank(i, hit.right); }
     if hit.double { audioplay::open_row(b.row); }
 }
 
@@ -286,19 +404,9 @@ fn select_bank(i: i64, right: bool) {
     radio::set_bank(radio::bank_view[cur]);
 }
 
+// RadioBankList's KeyDown: F2 renames. Its arrows are list_arrow's.
 fn bank_keys(ctx: ui::Context) {
     guard !ui::wants_keyboard(ctx) && !gate::keys_blocked() && radio::bank_view.len > 0 else { return; }
-    var pos = -1;
-    for f, k in radio::bank_view { if f == radio::selected_bank { pos = k; } }
-    var next = pos;
-    if ui::input_is_key_pressed(ctx, ui::KEY_DOWN) { next = min(pos + 1, radio::bank_view.len - 1); }
-    if ui::input_is_key_pressed(ctx, ui::KEY_UP) { next = max(pos - 1, 0); }
-    if next != pos && next >= 0 {
-        for f in radio::bank_view { radio::banks[f].mark = false; }
-        radio::banks[radio::bank_view[next]].mark = true;
-        radio::bank_anchor = radio::bank_view[next];
-        radio::set_bank(radio::bank_view[next]);
-    }
     if gfx::key_pressed("F2") { rename_banks(); }
 }
 
@@ -365,6 +473,14 @@ fn songs(ctx: ui::Context, w: f32, h: f32) {
     ui::layout_row_begin(ctx, ui::STATIC, 26.0, 2);
     ui::layout_row_push(ctx, max(80.0, w - info_w - 8.0));
     if audioplay::search_box(ctx, radio::song_search, "Filter songs by name, artist, archive, or 0xHASH...") { radio::apply_song_filter(); }
+    // RadioSongSearchBox's Down: into the list, its first song selected when none is.
+    if audioplay::search_typing && gfx::key_pressed("Down") && radio::song_view.len > 0 && !gate::keys_blocked() {
+        if radio::selected_song < 0 { radio::set_song(radio::song_view[0]); }
+        song_scroll_to = position(radio::song_view, radio::selected_song);
+        ui::edit_unfocus(ctx);
+        focus = FOCUS_SONGS;
+        audioplay::pane_active = false;
+    }
     ui::layout_row_push(ctx, info_w);
     audioplay::fitted_label_in(ctx, audioplay::small(ctx), radio::song_info, theme::pal.subtle, false);
     ui::layout_row_end(ctx);
@@ -389,12 +505,21 @@ fn songs(ctx: ui::Context, w: f32, h: f32) {
     }
     ui::layout_row_dynamic(ctx, max(40.0, h - 30.0 - hr.h - 12.0 - extra), 1);
     let bounds = ui::widget_bounds(ctx);
+    // RadioSongList's PointerPressed.
+    if audioplay::pressed_in(ctx, bounds) {
+        focus = FOCUS_SONGS;
+        audioplay::pane_active = false;
+    }
+    if song_scroll_to >= 0 {
+        audioplay::scroll_into_view(ctx, "radio-songs", bounds.h, song_scroll_to);
+        song_scroll_to = -1;
+    }
     let view, open = ui::list_view_begin(ctx, "radio-songs", 0, audioplay::ROW_H as i64, radio::song_view.len);
     if open {
         for k in view.begin..view.end { song_row(ctx, radio::song_view[k]); }
         ui::list_view_end(ctx);
     }
-    if focus == 2 { song_keys(ctx); }
+    if has_keys(FOCUS_SONGS) { song_keys(ctx); }
     song_menu(ctx, bounds);
 }
 
@@ -420,18 +545,13 @@ fn song_row(ctx: ui::Context, i: i64) {
         ui::tooltip(ctx, st);
     }
     let hit = audioplay::hit(ctx, state, r);
-    if hit.clicked || hit.right { focus = 2; radio::set_song(i); }
+    if hit.clicked || hit.right { radio::set_song(i); }
     if hit.double { audioplay::play(); }
 }
 
+// RadioSongList's KeyDown: Enter plays. Its arrows are list_arrow's.
 fn song_keys(ctx: ui::Context) {
     guard !ui::wants_keyboard(ctx) && !gate::keys_blocked() && radio::song_view.len > 0 else { return; }
-    var pos = -1;
-    for f, k in radio::song_view { if f == radio::selected_song { pos = k; } }
-    var next = pos;
-    if ui::input_is_key_pressed(ctx, ui::KEY_DOWN) { next = min(pos + 1, radio::song_view.len - 1); }
-    if ui::input_is_key_pressed(ctx, ui::KEY_UP) { next = max(pos - 1, 0); }
-    if next != pos && next >= 0 { radio::set_song(radio::song_view[next]); }
     if ui::input_is_key_pressed(ctx, ui::KEY_ENTER) { audioplay::play(); }
 }
 
@@ -460,9 +580,10 @@ fn playlist(ctx: ui::Context, w: f32, h: f32) {
     ui::layout_space_push(ctx, ui::rect(4.0, 22.0, b.w - 170.0, 18.0));
     audioplay::fitted_label_in(ctx, audioplay::small(ctx), radio::station_playlist_info, theme::pal.subtle, false);
     ui::layout_space_push(ctx, ui::rect(b.w - 156.0, 9.0, 150.0, 26.0));
-    if ui::widget_is_hovered(ctx) { ui::tooltip(ctx, "Filter station playlist entries"); }
+    let over_kind = ui::widget_is_hovered(ctx);
     var kind = radio::station_kind;
     if gate::combobox(ctx, radio::KIND_OPTIONS, kind, 22, float2 { 150.0, 124.0 }) { radio::set_station_kind(kind); }
+    if over_kind { ui::tooltip(ctx, "Filter station playlist entries"); }
     ui::layout_space_end(ctx);
 
     let hr = audioplay::header_row(ctx);
@@ -488,13 +609,23 @@ fn playlist(ctx: ui::Context, w: f32, h: f32) {
         if gate::click_in(ctx, ui::BUTTON_LEFT, cell) { radio::sort_station_by(i); }
     }
 
-    ui::layout_row_dynamic(ctx, max(40.0, h - 44.0 - hr.h - 12.0), 1);
+    let list_h = max(40.0, h - 44.0 - hr.h - 12.0);
+    ui::layout_row_dynamic(ctx, list_h, 1);
+    // RadioStationTrackList's PointerPressed.
+    if audioplay::pressed_in(ctx, ui::widget_bounds(ctx)) {
+        focus = FOCUS_TRACKS;
+        audioplay::pane_active = false;
+    }
+    if track_scroll_to >= 0 {
+        audioplay::scroll_into_view(ctx, "radio-playlist", list_h, track_scroll_to);
+        track_scroll_to = -1;
+    }
     let view, open = ui::list_view_begin(ctx, "radio-playlist", 0, audioplay::ROW_H as i64, radio::playlist_view.len);
     if open {
         for k in view.begin..view.end { track_row(ctx, radio::playlist_view[k]); }
         ui::list_view_end(ctx);
     }
-    if focus == 3 { track_keys(ctx); }
+    if has_keys(FOCUS_TRACKS) { track_keys(ctx); }
 }
 
 // The Grid's columns "40,*,170,64,70,82,155": xs[i] is column i's left, xs[7] the right edge.
@@ -528,17 +659,12 @@ fn track_row(ctx: ui::Context, i: i64) {
     audioplay::cell(ctx, r, xs[5], xs[6] - xs[5], radio::song_size_text(t.size_bytes), sub, true);
     audioplay::cell(ctx, r, xs[6], xs[7] - xs[6], radio::txt(t.archive), sub, false);
     let hit = audioplay::hit(ctx, state, r);
-    if hit.clicked || hit.right { focus = 3; radio::set_track(i); }
+    if hit.clicked || hit.right { radio::set_track(i); }
     if hit.double { audioplay::play(); }
 }
 
+// RadioStationTrackList's KeyDown: Enter plays. Its arrows are list_arrow's.
 fn track_keys(ctx: ui::Context) {
     guard !ui::wants_keyboard(ctx) && !gate::keys_blocked() && radio::playlist_view.len > 0 else { return; }
-    var pos = -1;
-    for f, k in radio::playlist_view { if f == radio::selected_track { pos = k; } }
-    var next = pos;
-    if ui::input_is_key_pressed(ctx, ui::KEY_DOWN) { next = min(pos + 1, radio::playlist_view.len - 1); }
-    if ui::input_is_key_pressed(ctx, ui::KEY_UP) { next = max(pos - 1, 0); }
-    if next != pos && next >= 0 { radio::set_track(radio::playlist_view[next]); }
     if ui::input_is_key_pressed(ctx, ui::KEY_ENTER) { audioplay::play(); }
 }

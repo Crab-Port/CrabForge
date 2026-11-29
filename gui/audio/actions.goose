@@ -181,9 +181,9 @@ fn tag_menu_items(ctx: ui::Context, rows: const explorer::Row[:]) {
     if ui::selectable_label(ctx, "Apply Preset", ui::TEXT_LEFT, presets_open) { menu_expand = if presets_open { 2 } else { 0 }; }
     if menu_expand == 2 {
         if stores::presets.len == 0 {
-            ui::widget_disable_begin(ctx);
+            theme::disable_begin(ctx);
             ui::contextual_item_label(ctx, "      (No presets yet)", ui::TEXT_LEFT);
-            ui::widget_disable_end(ctx);
+            theme::disable_end(ctx);
         }
         for p in stores::presets {
             var label: u8[>..] = [];
