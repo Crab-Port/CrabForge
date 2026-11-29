@@ -37,6 +37,9 @@ coverage/
 *.nupkg
 *.snupkg
 
+# Python
+__pycache__/
+
 # OS
 Thumbs.db
 .DS_Store

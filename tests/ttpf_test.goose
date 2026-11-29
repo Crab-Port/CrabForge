@@ -415,7 +415,7 @@ fn test_store() {
 
     var other = ttpf::TtpfStore { .. };
     check::that(ttpf::open(fixture("zlib_plain.bin"), other) == "Not an RDS5 (TTPF) store.", "not a store");
-    check::that(ttpf::open(fixture("ttpf_short.bin"), other) == "Unable to read beyond the end of the stream.",
+    check::that(ttpf::open(fixture("ttpf_short.bin"), other) == "Attempted to read past the end of the stream.",
                 "short store");
     check::that(starts_with(ttpf::open(fixture("ttpf_missing.bin"), other), "Could not find file"), "missing store");
     check::that(ttpf::grouped(1234567) == "1,234,567", "N0 grouping");

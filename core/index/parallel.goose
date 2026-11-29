@@ -104,3 +104,9 @@ fn index_archive_parallel<F>(ix: Index&, path: const u8[:], relative: const u8[:
 fn index_game_parallel<F>(ix: Index&, game_root: const u8[:], index_dir: const u8[:]) {
     index_game_using(ix, game_root, index_dir, carve::scan_archive_parallel, name_all_parallel, F);
 }
+
+// index_game_parallel that stops between archives when `C()` says so; see
+// index_game_cancellable_using. False when cancelled.
+fn index_game_parallel_cancellable<C, F>(ix: Index&, game_root: const u8[:], index_dir: const u8[:]) -> bool {
+    return index_game_cancellable_using(ix, game_root, index_dir, carve::scan_archive_parallel, name_all_parallel, C, F);
+}

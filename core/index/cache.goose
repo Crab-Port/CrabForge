@@ -91,12 +91,31 @@ fn take(c: Cursor&, n: i64) -> i64 {
     return at;
 }
 
-fn get_u8(c: Cursor&) -> u8 { bytes::u8at(c.d, take(c, 1)) }
-fn get_u32(c: Cursor&) -> u32 { bytes::u32le(c.d, take(c, 4)) }
-fn get_i32(c: Cursor&) -> i32 { bytes::i32le(c.d, take(c, 4)) }
-fn get_u64(c: Cursor&) -> u64 { bytes::u64le(c.d, take(c, 8)) }
-fn get_i64(c: Cursor&) -> i64 { bytes::i64le(c.d, take(c, 8)) }
-fn get_f32(c: Cursor&) -> f32 { bytes::f32le(c.d, take(c, 4)) }
+// Little-endian reads in place, written out so the C compiler makes each
+// one load: they run some 25 times per entry. 0 once the cursor is bad.
+fn get_u8(c: Cursor&) -> u8 {
+    let at = take(c, 1);
+    return if c.bad { 0 } else { c.d[at] };
+}
+
+fn get_u32(c: Cursor&) -> u32 {
+    let at = take(c, 4);
+    if c.bad { return 0; }
+    let b = c.d[at..at + 4];
+    return b[0] | (b[1] as u32) << 8 | (b[2] as u32) << 16 | (b[3] as u32) << 24;
+}
+
+fn get_u64(c: Cursor&) -> u64 {
+    let at = take(c, 8);
+    if c.bad { return 0; }
+    let b = c.d[at..at + 8];
+    return b[0] | (b[1] as u64) << 8 | (b[2] as u64) << 16 | (b[3] as u64) << 24
+         | (b[4] as u64) << 32 | (b[5] as u64) << 40 | (b[6] as u64) << 48 | (b[7] as u64) << 56;
+}
+
+fn get_i32(c: Cursor&) -> i32 { get_u32(c) as! i32 }
+fn get_i64(c: Cursor&) -> i64 { get_u64(c) as! i64 }
+fn get_f32(c: Cursor&) -> f32 { binary::f32_of_bits(get_u32(c)) }
 
 // A non-negative count; a negative one is what .NET refused to allocate.
 fn get_count(c: Cursor&) -> i64 {
@@ -141,49 +160,42 @@ fn load_cache(ix: Index&, path: const u8[:], length: i64, stamp: i64) -> bool {
     let path_at, path_len = add_text(ix, archive);
     ix.archives.push(Archive { path_at: path_at, path_len: path_len, length: length, stamp: stamp,
                                first_entry: ix.entries.len, entry_count: count });
+    // Fields are read into locals and the entry built once, in place.
     for i in count {
-        var e = Entry { archive: row as i32, .. };
-        e.offset = get_u64(c);
-        e.size = get_u64(c);
+        let offset = get_u64(c);
+        let size = get_u64(c);
         let kind, kind_ok = world::from_ord<carve::Kind>(get_u8(c));
         let sub = get_string(c);
         let nm = get_string(c);
         let tag = get_string(c);
         let cat, cat_ok = world::from_ord<Category>(get_u8(c));
-        if c.bad || !kind_ok || !cat_ok || sub.len > e.sub.cap || tag.len > e.tag.cap || nm.len > MAX_NAME { break; }
-        e.kind = kind;
-        e.category = cat;
-        e.sub.append(sub);
-        e.tag.append(tag);
-        e.name_at, e.name_len = add_text(ix, nm);
-        e.bounds.x = get_f32(c);
-        e.bounds.y = get_f32(c);
-        e.bounds.z = get_f32(c);
-        e.bounds.w = get_f32(c);
-
+        if c.bad || !kind_ok || !cat_ok || sub.len > 16 || tag.len > 2 || nm.len > MAX_NAME { break; }
+        let name_at, name_len = add_text(ix, nm);
+        let bounds = float4 { get_f32(c), get_f32(c), get_f32(c), get_f32(c) };
         let ns = get_count(c);
-        e.first_stream = ix.streams.len;
+        let first_stream = ix.streams.len;
         for k in ns {
             if c.bad { break; }
             ix.streams.push(carve::ZStream { offset: get_u64(c), csize: get_u64(c), usize: get_u64(c) });
         }
         let nc = get_count(c);
-        e.first_child = ix.children.len;
+        let first_child = ix.children.len;
         for k in nc {
             if c.bad { break; }
             ix.children.push(Child { hash: get_u32(c), drawable: get_i32(c) });
         }
         let na = get_count(c);
-        e.first_arch = ix.archetypes.len;
+        let first_arch = ix.archetypes.len;
         for k in na {
             if c.bad { break; }
             ix.archetypes.push(world::ArchetypeDef { name: get_u32(c), lod_distance: get_f32(c), radius: get_f32(c) });
         }
         if c.bad { break; }
-        e.stream_count = ns as i32;
-        e.child_count = nc as i32;
-        e.arch_count = na as i32;
-        ix.entries.push(e);
+        ix.entries.push(Entry { archive: row as i32, offset: offset, size: size, kind: kind, category: cat, sub: sub, tag: tag,
+                                name_at: name_at, name_len: name_len, bounds: bounds,
+                                first_stream: first_stream, stream_count: ns as i32,
+                                first_child: first_child, child_count: nc as i32,
+                                first_arch: first_arch, arch_count: na as i32 });
     }
     if c.bad || ix.entries.len - m.entries != count {
         rollback(ix, m);

@@ -43,6 +43,16 @@ struct Entry {
     arch_count: i32,
 }
 
+// Which index the query tables (query.goose) were built for.
+struct QueryState { generation: i64 = -1, entries: i64 = -1, names: i64 = -1, ordered: bool = true }
+
+// How many lookups were answered by scanning since the index changed.
+struct ScanState { generation: i64 = -1, count: i64 = 0 }
+
+// A name table slot: 32 bits of the name's hash << 32 | its first row + 1
+// (0 = empty), and its first model row + 1 (0 for none).
+struct NameSlot { key: u64, model: u32 }
+
 root struct Index {
     archives: Archive[>..] = [],
     names: u8[>..] = [],
@@ -50,7 +60,20 @@ root struct Index {
     streams: carve::ZStream[>..] = [],
     children: Child[>..] = [],
     archetypes: world::ArchetypeDef[>..] = [],
+    // Bumped whenever the index is replaced; call touch(ix) after
+    // reordering or editing entries in place, so queries rebuild.
+    generation: i64 = 0,
+    // Query tables, derived from the columns above on first use.
+    lower: u8[>..] = [],               // names, ASCII-lowercased, at the same offsets
+    by_offset: u32[>..] = [],          // rows by name_at, kept only when rows are not in name order
+    built: QueryState = QueryState { .. },
+    display_slots: u64[>..] = [],      // per (name, tag): hash << 32 | first row + 1; 0 = empty
+    name_slots: NameSlot[>..] = [],
+    tables: QueryState = QueryState { .. },
+    scans: ScanState = ScanState { .. },
 }
+
+fn touch(ix: Index&) { ix.generation += 1; }
 
 let MAX_NAME = 65535;
 
@@ -111,6 +134,14 @@ fn clear_index(ix: Index&) {
     ix.streams.clear();
     ix.children.clear();
     ix.archetypes.clear();
+    ix.lower.clear();
+    ix.by_offset.clear();
+    ix.built = QueryState { .. };
+    ix.display_slots.clear();
+    ix.name_slots.clear();
+    ix.tables = QueryState { .. };
+    ix.scans = ScanState { .. };
+    touch(ix);
 }
 
 // How long every array was, to undo a half-loaded archive.

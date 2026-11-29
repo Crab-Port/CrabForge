@@ -756,6 +756,27 @@ fn test_scene() {
     turned.rotation = float4 { 0.0, 0.0, 0.70710677, 0.70710677 };
     let p = world::net_transform(float3 { 1.0, 0.0, 0.0 }, world::entity_transform(turned));
     check::that(near(p.x, 0.0) && near(p.y, -1.0), "stored rotation is applied inverted");
+    // The C#'s bits (.NET 10 on x64 with FMA), down to the last one.
+    var exact = entity(100.25, -20.5, world::LodLevel.Hd);
+    exact.position.z = 3.75;
+    exact.rotation = float4 { 0.1, 0.2, 0.3, 0.9 };
+    exact.scale_xy = 1.5;
+    exact.scale_z = 2.0;
+    let m = world::entity_transform(exact);
+    let want_m: u32[16] = [0x3f8b73df, 0xbf4a1af3, 0x3f29c4b8, 0x00000000, 0x3f6a712e, 0x3f979436, 0xbdc20562, 0x00000000,
+                           0xbf21af28, 0x3f21af29, 0x3fe50d79, 0x00000000, 0x42c88000, 0xc1a40000, 0x40700000, 0x3f800000];
+    var bits_ok = true;
+    for i in 4 {
+        let row: f32[4] = [m[i].x, m[i].y, m[i].z, m[i].w];
+        for j in 4 { if binary::bits_of_f32(row[j]) != want_m[4 * i + j] { bits_ok = false; } }
+    }
+    check::that(bits_ok, "entity transform matches the C# bit for bit");
+    let tp = world::net_transform(float3 { 0.3, -0.7, 1.1 }, m);
+    let tn = world::net_transform_normal(float3 { 0.3, -0.7, 1.1 }, m);
+    check::that(binary::bits_of_f32(tp.x) == 0x42c67b6b && binary::bits_of_f32(tp.y) == 0xc1a6f7ea && binary::bits_of_f32(tp.z) == 0x40bf7a58,
+                "Vector3.Transform bit for bit");
+    check::that(binary::bits_of_f32(tn.x) == 0xbf812530 && binary::bits_of_f32(tn.y) == 0xbebdfa9a && binary::bits_of_f32(tn.z) == 0x400ef4af,
+                "Vector3.TransformNormal bit for bit");
     var far_away = entity(200000.0, 0.0, world::LodLevel.Hd);
     check::that(!world::is_finite_entity(far_away) && world::is_finite_entity(turned), "entities off the map are dropped");
 

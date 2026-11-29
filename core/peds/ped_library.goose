@@ -208,13 +208,23 @@ fn humans(lib: PedLibrary&, ix: index::Index&, d: Drawables&) {
         return best;
     }
 
+    // Each owner's parts as one run of `by_owner`, in their original order.
+    var by_owner: i64[>..] = [];
+    for k in parts.len { by_owner.push(k); }
+    stable_sort(by_owner) { a, b => parts[a].owner < parts[b].owner };
+    var run_start: i64[>..] = [];
+    run_start.resize(owner_names.len + 1, 0);
+    for k in by_owner { run_start[parts[k].owner + 1] += 1; }
+    for o in owner_names.len { run_start[o + 1] += run_start[o]; }
+    fn members(o: i64) -> const i64[:] { by_owner[run_start[o]..run_start[o + 1]] }
+
     for owner, o in owner_names {
         if starts_with(owner, "hc_cs_") && owner_of(owner[3..]) >= 0 { continue; }
         var heads: i64[>..] = [];
         var eyes: i64[>..] = [];
         var clothing: i64[>..] = [];
-        for p, k in parts {
-            if p.owner != o { continue; }
+        for k in members(o) {
+            let p = parts[k];
             if is_head(p) { heads.push(k); }
             if is_eyes(p) { eyes.push(k); }
             if p.kind != "head" && !starts_any(p.kind, SKIPPED_TYPES) { clothing.push(k); }
@@ -224,8 +234,8 @@ fn humans(lib: PedLibrary&, ix: index::Index&, d: Drawables&) {
             if donor >= 0 {
                 let no_heads = heads.len == 0;
                 let no_eyes = eyes.len == 0;
-                for p, k in parts {
-                    if p.owner != donor { continue; }
+                for k in members(donor) {
+                    let p = parts[k];
                     if no_heads && is_head(p) { heads.push(k); }
                     if no_eyes && is_eyes(p) { eyes.push(k); }
                 }
@@ -276,7 +286,7 @@ fn humans(lib: PedLibrary&, ix: index::Index&, d: Drawables&) {
             has_feet = has_feet || t == "feet";
         }
 
-        var body = if head >= 0 { parts[head].body } else { most_common_body(parts, o) };
+        var body = if head >= 0 { parts[head].body } else { most_common_body(parts, members(o)) };
         if !has_body {
             if !has_hands {
                 let hand = base_skin(d, "hand", body);
@@ -292,20 +302,15 @@ fn humans(lib: PedLibrary&, ix: index::Index&, d: Drawables&) {
     }
 }
 
-// The body token most of the owner's parts use, the first one on a tie.
-fn most_common_body(parts: const HumanPart[:], owner: i64) -> const u8[:] {
+// The body token most of these parts use, the first one on a tie.
+fn most_common_body(parts: const HumanPart[:], members: const i64[:]) -> const u8[:] {
+    var counts = dictionary<const u8[:], i64> {};
+    for k in members { counts.update(parts[k].body, 0) { it += 1; }; }
     var best = -1;
     var best_count = 0;
-    for p, i in parts {
-        if p.owner != owner { continue; }
-        var n = 0;
-        var first = true;
-        for q, j in parts {
-            if q.owner != owner || q.body != p.body { continue; }
-            if j < i { first = false; break; }
-            n++;
-        }
-        if first && n > best_count { best = i; best_count = n; }
+    for k in members {
+        let n = counts.get(parts[k].body);
+        if n && n > best_count { best = k; best_count = n; }
     }
     return if best >= 0 { parts[best].body } else { "" };
 }
@@ -383,13 +388,18 @@ fn animals(lib: PedLibrary&, ix: index::Index&, d: Drawables&) {
         members.push(PedPiece { entry: e, slot: PedSlot.Part });
         group_of.push(k);
     }
+    var by_group: i64[>..] = [];
+    for i in members.len { by_group.push(i); }
+    stable_sort(by_group) { a, b => group_of[a] < group_of[b] };
+    var at = 0;
     for g, k in names {
         var list: PedPiece[>..] = [];
         var has_body = false;
-        for m, i in members {
-            if group_of[i] != k { continue; }
+        while at < by_group.len && group_of[by_group[at]] == k {
+            let m = members[by_group[at]];
             list.push(m);
             has_body = has_body || ends_with(index::name(ix, ix.entries[m.entry]), "_body_00");
+            at++;
         }
         if !has_body { continue; }
         stable_sort(list) { a, b => compare(index::name(ix, ix.entries[a.entry]), index::name(ix, ix.entries[b.entry])) < 0 };

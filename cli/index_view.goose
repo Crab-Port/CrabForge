@@ -8,6 +8,7 @@ import core.index.asset_category;
 import core.index.game_index;
 import core.index.cache;
 import core.index.indexer;
+import core.index.query;
 import cli.text;
 namespace cli;
 
@@ -36,17 +37,30 @@ fn category_names() -> u8[>..] {
     return s;
 }
 
-// Enum.TryParse(text, ignoreCase: true): a name, or any number (a number
-// outside the enum names no category, as the C# value would match nothing).
+// Enum.TryParse<AssetCategory>(text, ignoreCase: true), the enum being a
+// byte: a number 0-255 (a sign and trailing white space allowed), or names
+// joined by commas and OR-ed together. A number past the names stands for no
+// category; the C# value matched nothing.
 fn parse_category(text: const u8[:]) -> i64, bool {
-    let t = trim(text);
-    var k = 0;
-    const for <N, V> in variants<index::Category> {
-        if eq_ci(t, N) { return k, true; }
-        k++;
+    let t = trim_start(text);
+    if t.len == 0 { return 0, false; }
+    if ascii::is_digit(t[0]) || t[0] == '-' || t[0] == '+' {
+        let v, ok = parse_int(trim_end(t));
+        if ok { return v, v >= 0 && v <= 255; }
     }
-    let v, ok = parse_i32(t);
-    return v, ok;
+    var value = 0;
+    var bad = false;
+    each_split(t, ',') {
+        let part = trim(it);
+        var found = -1;
+        var k = 0;
+        const for <N, V> in variants<index::Category> {
+            if found < 0 && eq_ci(part, N) { found = k; }
+            k++;
+        }
+        if found < 0 { bad = true; } else { value |= found; }
+    };
+    return value, !bad;
 }
 
 // What the C# printed for a parsed category: its name, or the bare number.
@@ -60,11 +74,9 @@ fn has_category(e: index::Entry, c: i64) -> bool { world::ord(e.category) == c }
 // The entry `name` means: its display name, else a model of that name,
 // else anything of that name; -1, with a hint, when there is none.
 fn find_entry(ix: index::Index&, name: const u8[:]) -> i64 {
-    for e, i in ix.entries { if eq_ci(index::display(ix, e), name) { return i; } }
-    for e, i in ix.entries { if eq_ci(index::name(ix, e), name) && index::is_model(e.category) { return i; } }
-    for e, i in ix.entries { if eq_ci(index::name(ix, e), name) { return i; } }
-    err_line(str("'", name, "' is not in the index. Try 'crabforge search'."));
-    return -1;
+    let row = index::lookup(ix, name);
+    if row < 0 { err_line(str("'", name, "' is not in the index. Try 'crabforge search'.")); }
+    return row;
 }
 
 fn archive_file(ix: index::Index&, root: const u8[:], e: index::Entry) -> u8[>..] {

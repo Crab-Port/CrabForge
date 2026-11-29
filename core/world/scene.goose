@@ -24,22 +24,31 @@ import core.index.game_index;
 import core.index.model_lookup;
 namespace world;
 
+// .NET 10 builds these on Vector4.MultiplyAddEstimate, a fused multiply-add
+// on x64 with FMA and on arm64; libm's fmaf rounds once on every build,
+// where Goose's mul_add fuses only when built for x86-64-v3.
+extern fn fmaf(x: f32, y: f32, z: f32) -> f32;
+
+fn mad(a: float4, s: f32, c: float4) -> float4 {
+    float4 { fmaf(a.x, s, c.x), fmaf(a.y, s, c.y), fmaf(a.z, s, c.z), fmaf(a.w, s, c.w) }
+}
+
 // C# a * b.
 fn net_mul(a: float4x4, b: float4x4) -> float4x4 {
     var r = float4x4_identity;
-    for i in 4 { r[i] = b[0] * a[i].x + b[1] * a[i].y + b[2] * a[i].z + b[3] * a[i].w; }
+    for i in 4 { r[i] = mad(b[3], a[i].w, mad(b[2], a[i].z, mad(b[1], a[i].y, b[0] * a[i].x))); }
     return r;
 }
 
-// Vector3.Transform(p, m).
+// Vector3.Transform(p, m): the translation is added unfused.
 fn net_transform(p: float3, m: float4x4) -> float3 {
-    let v = m[0] * p.x + m[1] * p.y + m[2] * p.z + m[3];
+    let v = mad(m[2], p.z, mad(m[1], p.y, m[0] * p.x)) + m[3];
     return float3 { v.x, v.y, v.z };
 }
 
 // Vector3.TransformNormal(n, m).
 fn net_transform_normal(n: float3, m: float4x4) -> float3 {
-    let v = m[0] * n.x + m[1] * n.y + m[2] * n.z;
+    let v = mad(m[2], n.z, mad(m[1], n.y, m[0] * n.x));
     return float3 { v.x, v.y, v.z };
 }
 
@@ -63,7 +72,8 @@ fn from_quaternion(q: float4) -> float4x4 {
 // The entity's scale, then its rotation (stored inverted), then its position.
 fn entity_transform(e: MapEntity) -> float4x4 {
     let q = e.rotation;
-    let ls = q.x * q.x + q.y * q.y + q.z * q.z + q.w * q.w;
+    // Quaternion.LengthSquared sums in pairs.
+    let ls = (q.x * q.x + q.y * q.y) + (q.z * q.z + q.w * q.w);
     var rot = float4 { 0.0, 0.0, 0.0, 1.0 };
     let identity = q.x == 0.0 && q.y == 0.0 && q.z == 0.0 && q.w == 1.0;
     if !identity && !(ls < 1e-6) {

@@ -1,7 +1,9 @@
-/* What Goose's os module does not offer yet: file size and modification time. */
+/* What Goose's os module does not offer yet: file size and modification
+   time, directory listings in the file system's own order, subprocesses. */
 
 #include <stdint.h>
 #include <string.h>
+#include "goose.h"
 
 #ifdef _WIN32
 #include <windows.h>
@@ -29,6 +31,81 @@ int32_t cf_stat(const uint8_t *path, int64_t *size, int64_t *mtime_ns)
         return 0;
     *size = (int64_t)st.st_size;
     *mtime_ns = (int64_t)st.st_mtim.tv_sec * 1000000000LL + st.st_mtim.tv_nsec;
+    return 1;
+}
+#endif
+
+/* One directory's entries in the order the file system gives them, the order
+   .NET's Directory.EnumerateFiles walks: "d<name>\n" for a directory (or a
+   link to one), "f<name>\n" for anything else. Hidden entries are left out,
+   as .NET's default EnumerationOptions skips them: the hidden and system
+   attributes on Windows, names starting with '.' elsewhere. A name that
+   cannot be one line of UTF-8 is left out too. 0 when the directory cannot
+   be read. */
+#ifdef _WIN32
+int32_t cf_list_dir_raw(const uint8_t *path, gs_rref out)
+{
+    wchar_t wide[4100];
+    int n = MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, (const char *)path, -1, wide, 4096);
+    if (n <= 1)
+        return 0;
+    n--;
+    if (wide[n - 1] != L'\\' && wide[n - 1] != L'/')
+        wide[n++] = L'\\';
+    wide[n++] = L'*';
+    wide[n] = 0;
+    WIN32_FIND_DATAW e;
+    HANDLE h = FindFirstFileExW(wide, FindExInfoBasic, &e, FindExSearchNameMatch, NULL, 0);
+    if (h == INVALID_HANDLE_VALUE)
+        return GetLastError() == ERROR_FILE_NOT_FOUND;
+    do {
+        const wchar_t *w = e.cFileName;
+        if (w[0] == L'.' && (!w[1] || (w[1] == L'.' && !w[2])))
+            continue;
+        if (e.dwFileAttributes & (FILE_ATTRIBUTE_HIDDEN | FILE_ATTRIBUTE_SYSTEM))
+            continue;
+        char name[1024];
+        int k = WideCharToMultiByte(CP_UTF8, WC_ERR_INVALID_CHARS, w, -1, name, sizeof name, NULL, NULL);
+        if (k <= 1 || memchr(name, '\n', (size_t)k - 1))
+            continue;
+        gs_bld_append(out, (e.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) ? "d" : "f", 1);
+        gs_bld_append(out, name, k - 1);
+        gs_bld_append(out, "\n", 1);
+    } while (FindNextFileW(h, &e));
+    FindClose(h);
+    return 1;
+}
+#else
+#include <dirent.h>
+
+int32_t cf_list_dir_raw(const uint8_t *path, gs_rref out)
+{
+    DIR *d = opendir((const char *)path);
+    if (!d)
+        return 0;
+    size_t plen = strlen((const char *)path);
+    char full[4096];
+    struct dirent *e;
+    while ((e = readdir(d)) != NULL) {
+        const char *name = e->d_name;
+        size_t nlen = strlen(name);
+        if (name[0] == '.' || memchr(name, '\n', nlen))
+            continue;
+        int dir = e->d_type == DT_DIR;
+        if (e->d_type == DT_LNK || e->d_type == DT_UNKNOWN) {
+            if (plen + 1 + nlen + 1 > sizeof full)
+                continue;
+            memcpy(full, path, plen);
+            full[plen] = '/';
+            memcpy(full + plen + 1, name, nlen + 1);
+            struct stat st;
+            dir = stat(full, &st) == 0 && S_ISDIR(st.st_mode);
+        }
+        gs_bld_append(out, dir ? "d" : "f", 1);
+        gs_bld_append(out, name, (int64_t)nlen);
+        gs_bld_append(out, "\n", 1);
+    }
+    closedir(d);
     return 1;
 }
 #endif

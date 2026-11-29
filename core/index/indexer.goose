@@ -7,16 +7,16 @@ import os;
 import vec;
 import core.platform;
 import core.fsutil;
+import core.netfmt;
 import core.carve.kind;
 import core.carve.carver;
 import core.index.asset_category;
 import core.index.game_index;
 import core.index.naming;
 import core.index.cache;
+import core.index.game_files;
 namespace index;
 
-// .NET DateTime ticks (100 ns since 0001-01-01) of a Unix time in ns.
-fn ticks_of(mtime_ns: i64) -> i64 { div_euclid(mtime_ns, 100) + 621355968000000000 }
 
 fn synthetic_name(out: u8[>..]&, e: carve::Entry) {
     match e.kind {
@@ -52,7 +52,7 @@ fn index_archive_using<S, N, F>(ix: Index&, path: const u8[:], relative: const u
     fn scanned(done: u64, total: u64) {
         var msg: u8[>..] = [];
         msg.append("scanning ");
-        format_flt(msg, 100.0 * done / total, 0);
+        netfmt::fixed(msg, 100.0 * done / total, 0);
         msg.push('%');
         F(msg);
     }
@@ -127,37 +127,22 @@ fn add_archive(ix: Index&, relative: const u8[:], entries: const carve::Entry[:]
     return row;
 }
 
-// The archive's path below `root`, with '/' separators.
-fn relative_to(out: u8[>..]&, root: const u8[:], path: const u8[:]) {
-    var rest = path;
-    if starts_with(path, root) {
-        rest = path[root.len..];
-        if rest.len > 0 && (rest[0] == '/' || rest[0] == '\\') { rest = rest[1..]; }
-    }
-    for c in rest { out.push(if c == '\\' { '/' } else { c }); }
-}
+let CANCELLED_MESSAGE = "Indexing cancelled. Finished archives stay cached.";
 
-struct RpfFile { at: i64, len: i64, size: i64, stamp: i64 }
-
-// Every .rpf under `root` that can be stat'ed, in the order found; `list`
-// holds their paths, one per line.
-fn find_archives(root: const u8[:], list: u8[>..]&, files: RpfFile[>..]&) {
-    fsutil::find_files(root, ".rpf", list);
-    var at = 0;
-    while at < list.len {
-        let nl = at + find(list[at..], "\n");
-        let info, ok = platform::stat(list[at..nl]);
-        if ok { files.push(RpfFile { at: at, len: nl - at, size: info.size, stamp: ticks_of(info.mtime_ns) }); }
-        at = nl + 1;
-    }
-}
+fn never_cancelled() -> bool { false }
 
 // Replaces `ix` with the whole game under `game_root`, smallest archive
 // first. Archives whose cache in `index_dir` matches their length and
 // stamp load from it; the rest are indexed and their cache rewritten.
 // `F(message)` reports progress, with the C#'s wording. `S` and `N` scan
 // and name as in index_archive_using.
-fn index_game_using<S, N, F>(ix: Index&, game_root: const u8[:], index_dir: const u8[:]) {
+//
+// `C()` is asked before each archive, so after the previous one's cache
+// is saved and never during a scan or naming pass. When it says stop,
+// F reports the C# GUI's "Indexing cancelled. Finished archives stay
+// cached." and the result is false; `ix` then holds only the archives
+// done so far, which the C# threw away too.
+fn index_game_cancellable_using<S, N, C, F>(ix: Index&, game_root: const u8[:], index_dir: const u8[:]) -> bool {
     clear_index(ix);
     make_dirs(index_dir);
     var list: u8[>..] = [];
@@ -166,6 +151,10 @@ fn index_game_using<S, N, F>(ix: Index&, game_root: const u8[:], index_dir: cons
     stable_sort(files) { a, b => a.size < b.size };
 
     for f, i in files {
+        if C() {
+            F(CANCELLED_MESSAGE);
+            return false;
+        }
         let path = list[f.at..f.at + f.len];
         var rel: u8[>..] = [];
         relative_to(rel, game_root, path);
@@ -191,15 +180,27 @@ fn index_game_using<S, N, F>(ix: Index&, game_root: const u8[:], index_dir: cons
     format_n0(done, ix.entries.len);
     format(done, " entries in ", files.len, " archives.");
     F(done);
+    return true;
+}
+
+fn index_game_using<S, N, F>(ix: Index&, game_root: const u8[:], index_dir: const u8[:]) {
+    index_game_cancellable_using(ix, game_root, index_dir, S, N, never_cancelled, F);
 }
 
 fn index_game<F>(ix: Index&, game_root: const u8[:], index_dir: const u8[:]) {
     index_game_using(ix, game_root, index_dir, carve::scan_archive, name_all, F);
 }
 
+fn index_game_cancellable<C, F>(ix: Index&, game_root: const u8[:], index_dir: const u8[:]) -> bool {
+    return index_game_cancellable_using(ix, game_root, index_dir, carve::scan_archive, name_all, C, F);
+}
+
 // Replaces `ix` with whatever the caches in `index_dir` still hold for
 // the game under `game_root`, without indexing anything.
-fn load_cached(ix: Index&, game_root: const u8[:], index_dir: const u8[:]) {
+fn load_cached(ix: Index&, game_root: const u8[:], index_dir: const u8[:]) { load_rfix(ix, game_root, index_dir); }
+
+// load_cached from the RFIX caches alone, one archive at a time.
+fn load_rfix(ix: Index&, game_root: const u8[:], index_dir: const u8[:]) {
     clear_index(ix);
     if !is_dir(game_root) || !is_dir(index_dir) { return; }
     var list: u8[>..] = [];

@@ -11,6 +11,7 @@ import core.index.game_index;
 import core.index.cache;
 import core.index.indexer;
 import core.index.parallel;
+import core.index.query;
 import core.model.mesh;
 import core.model.drawable;
 import core.model.texture_catalog;
@@ -19,6 +20,7 @@ import core.model.embedded_textures;
 import core.ttpf.format;
 import core.awc.decoder;
 import core.video.bk2;
+import core.netfmt;
 import cli.text;
 import cli.index_view;
 import cli.places;
@@ -119,10 +121,10 @@ fn cmd_list(args: u8[:][:]) -> i32 {
 fn cmd_search(root: const u8[:], text: const u8[:], take: i64) -> i32 {
     var ix = index::Index { .. };
     load(ix, root);
-    var hits = 0;
-    for e in ix.entries {
-        if !contains_ci(index::name(ix, e), text) { continue; }
-        if hits < take {
+    var shown = 0;
+    let hits = index::search(ix, text) { row =>
+        if shown < take {
+            let e = ix.entries[row];
             var line: u8[>..] = [];
             col(line, index::display(ix, e), 50);
             line.push(' ');
@@ -132,9 +134,9 @@ fn cmd_search(root: const u8[:], text: const u8[:], take: i64) -> i32 {
             line.push(' ');
             line.append(index::archive_path(ix, e));
             print(line);
+            shown++;
         }
-        hits++;
-    }
+    };
     if hits > take { print(n0(hits), " matches (", take, " shown)"); } else { print(n0(hits), " matches"); }
     return 0;
 }
@@ -216,11 +218,10 @@ fn cmd_show(root: const u8[:], name: const u8[:]) -> i32 {
     return 0;
 }
 
-// `{fps:0.##}`: at most two decimals, no trailing zeros.
+// `{fps:0.##}`.
 fn fps_text(v: f64) -> u8[>..] {
-    var s = f(v, 2);
-    while s.len > 0 && s[s.len - 1] == '0' { s.pop(); }
-    if s.len > 0 && s[s.len - 1] == '.' { s.pop(); }
+    var s: u8[>..] = [];
+    netfmt::optional(s, v, 2);
     return s;
 }
 

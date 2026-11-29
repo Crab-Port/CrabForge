@@ -4,6 +4,7 @@
 
 import std;
 import os;
+import core.netfmt;
 import core.index.game_index;
 namespace cli;
 
@@ -25,9 +26,10 @@ fn n0(n: i64) -> u8[>..] {
     return s;
 }
 
+// `{v:F<decimals>}`: ties go to the even digit, as .NET rounds them.
 fn f(v: f64, decimals: i64) -> u8[>..] {
     var s: u8[>..] = [];
-    format_flt(s, v, decimals);
+    netfmt::fixed(s, v, decimals);
     return s;
 }
 

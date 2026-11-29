@@ -24,25 +24,35 @@ root struct ModelLookup {
 fn build_model_lookup(ml: ModelLookup&, ix: Index&) {
     ml.models.clear();
     ml.archetypes.clear();
+    var models = 0;
+    for e in ix.entries { if e.tag == "dr" || e.tag == "ft" { models++; } }
+    ml.models.reserve(ix.children.len + models);
+    ml.archetypes.reserve(ix.archetypes.len);
     for e, i in ix.entries {
-        for c in children_of(ix, e) {
-            if !ml.models.contains(c.hash) { ml.models.insert(c.hash, ModelRef { entry: i, drawable: c.drawable, has_drawable: true }); }
-        }
-        for d in archetypes_of(ix, e) {
-            if !ml.archetypes.contains(d.name) { ml.archetypes.insert(d.name, d); }
-        }
+        for c in children_of(ix, e) { ml.models.get_or_insert(c.hash, ModelRef { entry: i, drawable: c.drawable, has_drawable: true }); }
+        for d in archetypes_of(ix, e) { ml.archetypes.get_or_insert(d.name, d); }
     }
     for e, i in ix.entries {
-        if e.tag == "dr" && e.child_count == 0 { claim(ml, ix, e, i); }
+        if e.tag == "dr" && e.child_count == 0 { ml.models.get_or_insert(name_hash(name(ix, e)), ModelRef { entry: i, .. }); }
     }
     for e, i in ix.entries {
-        if e.tag == "ft" { claim(ml, ix, e, i); }
+        if e.tag == "ft" { ml.models.get_or_insert(name_hash(name(ix, e)), ModelRef { entry: i, .. }); }
     }
 }
 
-fn claim(ml: ModelLookup&, ix: Index&, e: Entry, i: i64) {
-    let h = hashing::joaat(name(ix, e));
-    if !ml.models.contains(h) { ml.models.insert(h, ModelRef { entry: i, .. }); }
+// hashing::joaat, byte by byte for the ASCII every index name is.
+fn name_hash(text: const u8[:]) -> u32 {
+    var h: u32 = 0;
+    for c in text {
+        if c >= 0x80 { return hashing::joaat(text); }
+        h += if c >= 'A' && c <= 'Z' { c + 32 } else { c };
+        h += h << 10;
+        h ^= h >> 6;
+    }
+    h += h << 3;
+    h ^= h >> 11;
+    h += h << 15;
+    return h;
 }
 
 // "name", or "name:<drawable in hex>" for a dictionary child.
@@ -82,4 +92,21 @@ fn model_radius(ml: ModelLookup&, archetype: u32) -> f32, bool {
     let d = ml.archetypes.get(archetype);
     if d && d.radius > 0.0 { return d.radius, true; }
     return 0.0, false;
+}
+
+// A lookup as flat rows, for the snapshot: each model and archetype once.
+struct ModelPair { hash: u32, model: ModelRef }
+
+fn lookup_pairs(ml: ModelLookup&, models: ModelPair[>..]&, archetypes: world::ArchetypeDef[>..]&) {
+    ml.models.each() { h, m => models.push(ModelPair { hash: h, model: m }); };
+    ml.archetypes.each() { h, d => archetypes.push(d); };
+}
+
+fn lookup_from_pairs(ml: ModelLookup&, models: const ModelPair[:], archetypes: const world::ArchetypeDef[:]) {
+    ml.models.clear();
+    ml.archetypes.clear();
+    ml.models.reserve(models.len);
+    ml.archetypes.reserve(archetypes.len);
+    for m in models { ml.models.insert(m.hash, m.model); }
+    for d in archetypes { ml.archetypes.insert(d.name, d); }
 }

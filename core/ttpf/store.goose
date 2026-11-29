@@ -72,7 +72,8 @@ fn dotnet_binary_search(chunks: const Chunk[:], v: u64) -> i64 {
     return ~lo;
 }
 
-fn end_of_stream() -> u8[>..] { str("Unable to read beyond the end of the stream.") }
+// The message of the EndOfStreamException the C#'s ReadExact threw (its default one).
+fn end_of_stream() -> u8[>..] { str("Attempted to read past the end of the stream.") }
 
 // Opens the store at `path` into `s`. Returns an error message, empty on success.
 fn open(path: const u8[:], s: TtpfStore&) -> u8[>..] {

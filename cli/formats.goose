@@ -209,7 +209,12 @@ fn cmd_shaders(args: u8[:][:]) -> i32 {
 
     if args.len >= 3 {
         let si, ok = parse_i32(args[2]);
-        if ok && si >= 0 && si < cache.shaders.len {
+        if ok && si < 0 {
+            // cache.Shaders[si] threw here, uncaught.
+            err_line("Index was out of range. Must be non-negative and less than the size of the collection. (Parameter 'index')");
+            return 1;
+        }
+        if ok && si < cache.shaders.len {
             let sh = cache.shaders[si];
             if args.len == 4 && args[3] == "--hlsl" {
                 print(shaders::pseudo_hlsl(sh, cache.code(sh)));

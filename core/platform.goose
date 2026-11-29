@@ -59,6 +59,18 @@ fn exe_path(out: u8[>..]&) -> bool {
 extern fn cf_is_windows() -> i32;
 fn is_windows() -> bool { cf_is_windows() != 0 }
 
+extern fn cf_list_dir_raw(path: const u8&, out: u8[>..]&) -> i32;
+
+// The directory's entries in the file system's own order, hidden ones left
+// out, as lines "d<name>" (a directory or a link to one) and "f<name>";
+// false when it cannot be read.
+fn list_dir_raw(path: const u8[:], out: u8[>..]&) -> bool {
+    var z: u8[>..] = [];
+    z.append(path);
+    z.push(0);
+    return cf_list_dir_raw(z[0], out) != 0;
+}
+
 // A writable folder for temporary files, without a trailing separator.
 fn temp_dir(out: u8[>..]&) {
     if is_windows() {
