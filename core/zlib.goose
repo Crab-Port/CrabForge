@@ -19,8 +19,17 @@ let FAST_SIZE = 2048;
 
 // Canonical Huffman code: counts per length and symbols in code order, as
 // in zlib's puff, plus a direct table for codes up to FAST_BITS long.
-// A fast entry is `symbol | length << 9`; length 0 means "longer code".
-struct Huff { count: u16[16], symbol: u16[320], fast: u16[FAST_SIZE] }
+// A fast entry is `symbol | length << 9 | (length + extra) << 16`, where
+// extra is the symbol's extra-bit count (a length or a distance), so the
+// decoder shifts past both with one entry and no second table load; a
+// length of 0 means "longer code".
+struct Huff { count: u16[16], symbol: u16[320], fast: u32[FAST_SIZE] }
+
+// The extra-bit tables a build reads: none (code-length codes), the
+// literal/length alphabet, or the distance alphabet.
+let PLAIN = 0;
+let LENGTHS = 1;
+let DISTANCES = 2;
 
 // `short` is set when a read ran past the input; every loop checks it.
 struct Bits { src: const u8[:], pos: i64, buf: u64, cnt: i64, short: bool = false }
@@ -63,7 +72,13 @@ fn fill(b: Bits&) {
     }
 }
 
-fn build(h: Huff&, lengths: const u8[:]) -> bool {
+fn extra_bits(alphabet: i64, sym: i64) -> i64 {
+    if alphabet == LENGTHS && sym >= 257 && sym < 286 { return LEN_EXTRA[sym - 257]; }
+    if alphabet == DISTANCES && sym < 30 { return DIST_EXTRA[sym]; }
+    return 0;
+}
+
+fn build(h: Huff&, lengths: const u8[:], alphabet: i64 = PLAIN) -> bool {
     h.count = [0; 16];
     h.fast = [0; FAST_SIZE];
     for l in lengths { h.count[l] += 1; }
@@ -90,7 +105,8 @@ fn build(h: Huff&, lengths: const u8[:]) -> bool {
         for k in n {
             var rev = 0;
             for bit in len { rev |= ((code >> bit) & 1) << (len - 1 - bit); }
-            let entry = (h.symbol[index + k] | len << 9) as! u16;
+            let sym = h.symbol[index + k] as i64;
+            let entry = (sym | len << 9 | (len + extra_bits(alphabet, sym)) << 16) as! u32;
             var r = rev;
             while r < FAST_SIZE { h.fast[r] = entry; r += 1 << len; }
             code++;
@@ -105,7 +121,7 @@ fn decode(b: Bits&, h: const Huff&) -> i64 {
     fill(b);
     if b.cnt >= FAST_BITS {
         let e = h.fast[(b.buf & (FAST_SIZE - 1)) as! i64] as i64;
-        let len = e >> 9;
+        let len = (e >> 9) & 15;
         if len != 0 {
             b.buf >>= len;
             b.cnt -= len;
@@ -139,6 +155,26 @@ fn bits(b: Bits&, n: i64) -> u64 {
     return v;
 }
 
+// One unaligned little-endian 64-bit load: the C compiler merges the eight
+// byte loads into a single move.
+inline fn le64(s: const u8[:], at: i64) -> u64 {
+    let w = s[at..at + 8];
+    return w[0] | (w[1] as u64) << 8 | (w[2] as u64) << 16 | (w[3] as u64) << 24
+         | (w[4] as u64) << 32 | (w[5] as u64) << 40 | (w[6] as u64) << 48 | (w[7] as u64) << 56;
+}
+
+// Eight pushes the C compiler merges into a single 64-bit store.
+inline fn push8(out: u8[>..]&, w: u64) {
+    out.push(w as! u8);
+    out.push((w >> 8) as! u8);
+    out.push((w >> 16) as! u8);
+    out.push((w >> 24) as! u8);
+    out.push((w >> 32) as! u8);
+    out.push((w >> 40) as! u8);
+    out.push((w >> 48) as! u8);
+    out.push((w >> 56) as! u8);
+}
+
 // The block's symbols until end-of-block. `start` is where this stream's
 // output begins in `out`: a distance may not reach back past it.
 //
@@ -153,21 +189,6 @@ fn codes(b: Bits&, lit: const Huff&, dist: const Huff&, out: u8[>..]&, start: i6
     var cnt = b.cnt;
     fn save() { b.pos = pos; b.buf = buf; b.cnt = cnt; }
     fn load() { pos = b.pos; buf = b.buf; cnt = b.cnt; }
-    // Tops the buffer up to 56+ bits; see fill() for why the overlap is harmless.
-    fn refill() {
-        if pos + 8 <= src.len {
-            let w = src[pos..pos + 8];
-            let v = w[0] | (w[1] as u64) << 8 | (w[2] as u64) << 16 | (w[3] as u64) << 24
-                  | (w[4] as u64) << 32 | (w[5] as u64) << 40 | (w[6] as u64) << 48 | (w[7] as u64) << 56;
-            buf |= v << cnt;
-            pos += (63 - cnt) >> 3;
-            cnt |= 56;
-        } else {
-            save();
-            fill(b);
-            load();
-        }
-    }
     fn slow(h: const Huff&) -> i64 {
         save();
         let v = decode(b, h);
@@ -175,56 +196,82 @@ fn codes(b: Bits&, lit: const Huff&, dist: const Huff&, out: u8[>..]&, start: i6
         return v;
     }
     loop {
-        // 56+ bits cover a literal/length code (15) and its extra bits (5);
-        // a second refill covers the distance code (15) and its extra bits (13).
-        if cnt < 20 { refill(); }
-        var sym = 0;
+        // One refill per symbol: 56+ bits cover a length code (15) and its
+        // extra bits (5), then a distance code (15) and its extra bits (13).
+        // See fill() for why loading bits already held is harmless. At the
+        // end of the input, fill() takes what is left.
+        if pos + 8 <= src.len {
+            buf |= le64(src, pos) << cnt;
+            pos += (63 - cnt) >> 3;
+            cnt |= 56;
+        } else if cnt < 48 {
+            save();
+            fill(b);
+            load();
+        }
+        var len = 0;
         let e = lit.fast[(buf & (FAST_SIZE - 1)) as! i64] as i64;
-        let n = e >> 9;
-        if n != 0 && n <= cnt {
-            buf >>= n;
-            cnt -= n;
-            sym = e & 511;
+        let total = e >> 16;
+        if total != 0 && total <= cnt {
+            let sym = e & 511;
+            let n = (e >> 9) & 15;
+            let x = (buf >> n) & (((1 as u64) << (total - n)) - 1);
+            buf >>= total;
+            cnt -= total;
+            if sym < 256 {
+                out.push(sym as! u8);
+                continue;
+            }
+            if sym == 256 { save(); return true; }
+            let li = sym - 257;
+            if li >= 29 { save(); return false; }
+            len = LEN_BASE[li] + x as i64;
         } else {
-            sym = slow(lit);
+            let sym = slow(lit);
             if sym < 0 || b.short { save(); return false; }
+            if sym < 256 {
+                out.push(sym as! u8);
+                continue;
+            }
+            if sym == 256 { save(); return true; }
+            let li = sym - 257;
+            if li >= 29 { save(); return false; }
+            let le = LEN_EXTRA[li] as i64;
+            if cnt < le { b.short = true; save(); return false; }
+            len = LEN_BASE[li] + (buf & (((1 as u64) << le) - 1)) as i64;
+            buf >>= le;
+            cnt -= le;
         }
-        if sym < 256 {
-            out.push(sym as! u8);
-            continue;
-        }
-        if sym == 256 { save(); return true; }
-        let li = sym - 257;
-        if li >= 29 { save(); return false; }
-        let le = LEN_EXTRA[li] as i64;
-        if cnt < le { b.short = true; save(); return false; }
-        let len = LEN_BASE[li] + (buf & (((1 as u64) << le) - 1)) as i64;
-        buf >>= le;
-        cnt -= le;
-        if cnt < 28 { refill(); }
-        var ds = 0;
-        let de0 = dist.fast[(buf & (FAST_SIZE - 1)) as! i64] as i64;
-        let dn = de0 >> 9;
-        if dn != 0 && dn <= cnt {
-            buf >>= dn;
-            cnt -= dn;
-            ds = de0 & 511;
+        var d = 0;
+        let f = dist.fast[(buf & (FAST_SIZE - 1)) as! i64] as i64;
+        let dtotal = f >> 16;
+        if dtotal != 0 && dtotal <= cnt {
+            let ds = f & 511;
+            let n = (f >> 9) & 15;
+            let x = (buf >> n) & (((1 as u64) << (dtotal - n)) - 1);
+            buf >>= dtotal;
+            cnt -= dtotal;
+            if ds >= 30 { save(); return false; }
+            d = DIST_BASE[ds] + x as i64;
         } else {
-            ds = slow(dist);
+            let ds = slow(dist);
             if b.short { save(); return false; }
+            if ds < 0 || ds >= 30 { save(); return false; }
+            let de = DIST_EXTRA[ds] as i64;
+            if cnt < de { b.short = true; save(); return false; }
+            d = DIST_BASE[ds] + (buf & (((1 as u64) << de) - 1)) as i64;
+            buf >>= de;
+            cnt -= de;
         }
-        if ds < 0 || ds >= 30 { save(); return false; }
-        let de = DIST_EXTRA[ds] as i64;
-        if cnt < de { b.short = true; save(); return false; }
-        let d = DIST_BASE[ds] + (buf & (((1 as u64) << de) - 1)) as i64;
-        buf >>= de;
-        cnt -= de;
         if d > out.len - start { save(); return false; }
         let from = out.len - d;
-        if len <= 16 {
-            // Most matches are short: a byte loop beats a memcpy call, and copying
-            // byte by byte is also right when the match overlaps its own output.
-            for k in len { out.push(out[from + k]); }
+        if d >= 8 && len <= 16 {
+            // Most matches: two 8-byte words whatever the length, then the
+            // surplus dropped, so nothing branches on the length. Each word
+            // starts 8 or more bytes back, so it is already written.
+            push8(out, le64(out, from));
+            push8(out, le64(out, from + 8));
+            out.pop_n(16 - len);
         } else if d >= len {
             out.append(out[from..from + len]);
         } else {
@@ -244,9 +291,9 @@ fn fixed_tables(lit: Huff&, dist: Huff&) {
     var lens: u8[288] = [8; 288];
     for i in 144..256 { lens[i] = 9; }
     for i in 256..280 { lens[i] = 7; }
-    build(lit, lens);
+    build(lit, lens, LENGTHS);
     let dl: u8[30] = [5; 30];
-    build(dist, dl);
+    build(dist, dl, DISTANCES);
 }
 
 fn dynamic_tables(b: Bits&, lit: Huff&, dist: Huff&) -> bool {
@@ -280,7 +327,7 @@ fn dynamic_tables(b: Bits&, lit: Huff&, dist: Huff&) -> bool {
         i += rep;
     }
     if lengths[256] == 0 { return false; }
-    return build(lit, lengths[..nlen]) && build(dist, lengths[nlen..nlen + ndist]);
+    return build(lit, lengths[..nlen], LENGTHS) && build(dist, lengths[nlen..nlen + ndist], DISTANCES);
 }
 
 fn fail(b: const Bits&) -> i64 { if b.short { NEED_INPUT } else { BAD } }
