@@ -12,18 +12,23 @@ import core.carve.resource;
 import core.hashing.joaat;
 import core.world.map_placement;
 import core.world.archetype_defs;
+import core.model.drawable_tree;
+import core.model.texture_dictionary;
 import core.index.asset_category;
 import core.index.game_index;
 namespace index;
 
-// phase 2: replace with the model port's DrawableTree.Dictionary. Appends
-// the dictionary's (hash, drawable) rows and returns true when the
-// resource is one; appends nothing otherwise.
-fn drawable_dictionary(r: carve::Res, out: Child[>..]&) -> bool { false }
-
-// phase 2: replace with the model port's TextureDictionary.Probe: the
-// dictionary's name and true when the page is a texture dictionary.
-fn texture_dictionary_name(sys: const u8[:]) -> const u8[:], bool { return sys[0..0], false; }
+// DrawableTree.Dictionary as index rows. Appends nothing unless the
+// resource is a drawable dictionary.
+fn drawable_dictionary(r: carve::Res, out: Child[>..]&) -> bool {
+    var kids: model::DictChild[>..] = [];
+    if !model::drawable_dictionary(r, kids) { return false; }
+    for k in kids {
+        // A system-page offset, under 2^28, so it always fits.
+        if k.drawable >= 0 && k.drawable <= 0x7fffffff { out.push(Child { hash: k.hash, drawable: k.drawable as i32 }); }
+    }
+    return true;
+}
 
 // What naming found for one entry. Text and runs live in the Naming the
 // row was appended to. A placement row gets its name from
@@ -92,7 +97,7 @@ fn name_entry(path: const u8[:], index: i64, e: carve::Entry, table: const carve
         return true;
     }
 
-    let td, is_td = texture_dictionary_name(sys);
+    let td, td_count, is_td = model::probe_texture_dictionary(sys);
     if is_td {
         row.name_at = out.text.len;
         row.name_len = td.len;

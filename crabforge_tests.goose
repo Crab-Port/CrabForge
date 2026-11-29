@@ -9,6 +9,7 @@ import tests.ttpf_test;
 import tests.world_test;
 import tests.model_test;
 import tests.update_test;
+import tests.peds_test;
 
 fn main() {
     test_zlib();
@@ -20,5 +21,6 @@ fn main() {
     test_world();
     test_model();
     test_update();
+    test_peds();
     check::finish();
 }

@@ -17,6 +17,13 @@ import core.index.asset_category;
 import core.index.game_index;
 import core.index.cache;
 import core.index.indexer;
+import core.index.model_lookup;
+import core.model.mesh;
+import core.model.tint_palette;
+import core.model.gltf_export;
+import core.world.scene;
+import core.world.scene_batcher;
+import core.world.scene_export;
 import tests.check;
 namespace world_test;
 
@@ -614,6 +621,207 @@ fn test_index_game() {
     check::that(ends_with(dir, "Forge/index") || ends_with(dir, "Forge\\index"), str("default index dir: ", dir));
 }
 
+
+fn add_quad(set: model::MeshSet&, size: f32, group: i64 = 0) -> i64 {
+    let first = set.positions.len;
+    for p in [float3 { 0.0, 0.0, 0.0 }, float3 { size, 0.0, 0.0 }, float3 { size, size, 0.0 }, float3 { 0.0, size, 0.0 }] {
+        set.positions.push(p);
+        set.normals.push(float3_0);
+    }
+    let first_index = set.indices.len;
+    let quad: u32[6] = [0, 1, 2, 0, 2, 3];
+    set.indices.append(quad);
+    set.meshes.push(model::Mesh { group: group, first_vertex: first, vertex_count: 4, first_index: first_index, index_count: 6, .. });
+    return set.meshes.len - 1;
+}
+
+fn add_model(sc: world::Scene&, first_mesh: i64, count: i64, center: float3, radius: f32, tint_rows: i64 = 0) {
+    sc.models.push(world::SceneModel { archetype: 1, name_at: 0, name_len: 0, first_mesh: first_mesh, mesh_count: count,
+                                       center: center, radius: radius, tint_rows: tint_rows });
+}
+
+fn add_instance(sc: world::Scene&, model: i64, at: float3, tint: i64 = 0) {
+    sc.instances.push(world::SceneInstance { model: model, entity: sc.instances.len, transform: world::translation(at), tint: tint });
+}
+
+// 256 + 2 texels: four rows of 64, red = row * 60, green = index.
+fn add_palette(set: model::MeshSet&) -> i64 {
+    var p = model::tint_palette_of_width(258);
+    p.first = set.palette_rgba.len;
+    for i in 258 {
+        set.palette_rgba.push(if i < 256 { (i / 64 * 60) as u8 } else { 0 });
+        set.palette_rgba.push(if i < 256 { (i % 64) as u8 } else { 0 });
+        set.palette_rgba.push(0);
+        set.palette_rgba.push(0);
+    }
+    set.palettes.push(p);
+    return set.palettes.len - 1;
+}
+
+// Every vertex of the mesh gets palette index 5 (the blue channel).
+fn tint_mesh(set: model::MeshSet&, mesh: i64, palette: i64) {
+    let m .= set.meshes[mesh];
+    m.tint = palette;
+    m.color_first = set.colors.len;
+    let rgba: u8[4] = [0, 0, 5, 255];
+    for i in m.vertex_count { set.colors.append(rgba); }
+}
+
+fn vertex_word(sc: world::Scene&, b: world::SceneBatch, vertex: i64, k: i64) -> u32 {
+    world::batch_vertices(sc, b)[vertex * world::STRIDE + k]
+}
+
+fn test_scene_batcher() {
+    check::that(!world::is_instanced(1, 1000000) && !world::is_instanced(50, 200), "few cheap copies are baked");
+    check::that(world::is_instanced(2, 60000) && world::is_instanced(10, 10000), "costly copies are instanced");
+
+    var set = model::MeshSet { .. };
+    var sc = world::Scene { .. };
+    let q = add_quad(set, 10.0);
+    add_quad(set, 10.0);
+    add_model(sc, q, 2, float3 { 5.0, 5.0, 0.0 }, 8.0);
+    add_instance(sc, 0, float3_0);
+    add_instance(sc, 0, float3 { 20.0, 0.0, 0.0 });
+    world::scene_batches(sc, set);
+    check::eq(sc.batches.len, 1, "one cell and material bake into one batch");
+    if sc.batches.len == 1 {
+        let b = sc.batches[0];
+        check::eq(world::batch_vertices(sc, b).len, 16 * world::STRIDE, "baked vertex floats");
+        check::eq(b.triangles, 8, "baked triangles");
+        check::eq(binary::f32_of_bits(vertex_word(sc, b, 8, 0)), 20.0, "second instance is moved");
+        check::eq(vertex_word(sc, b, 0, 8), world::WHITE, "untinted vertices are white");
+    }
+
+    var set2 = model::MeshSet { .. };
+    var sc2 = world::Scene { .. };
+    let q1 = add_quad(set2, 1.0);
+    add_quad(set2, 2.0);
+    add_quad(set2, 3.0);
+    add_model(sc2, q1, 3, float3_0, 2.0);
+    add_instance(sc2, 0, float3_0);
+    let one: world::ModelTint[1] = [world::ModelTint { 0, 0 }];
+    world::merge_models(sc2, set2, one);
+    let merged = world::merged_batches(sc2, 0, 0);
+    check::that(merged.len == 1 && merged[0].triangles == 6, "an instanced model's parts merge by material");
+
+    var set3 = model::MeshSet { .. };
+    var sc3 = world::Scene { .. };
+    let tq = add_quad(set3, 1.0);
+    tint_mesh(set3, tq, add_palette(set3));
+    add_model(sc3, tq, 1, float3 { 0.5, 0.5, 0.0 }, 1.0, 4);
+    add_instance(sc3, 0, float3_0, 0);
+    add_instance(sc3, 0, float3 { 5.0, 0.0, 0.0 }, 3);
+    world::scene_batches(sc3, set3);
+    check::eq(sc3.batches.len, 1, "tinted instances share a batch");
+    if sc3.batches.len == 1 {
+        let first = vertex_word(sc3, sc3.batches[0], 0, 8);
+        let last = vertex_word(sc3, sc3.batches[0], 7, 8);
+        check::eq(first & 0xff, 0, "row 0 tint");
+        check::eq(last & 0xff, 180, "row 3 tint");
+        check::eq((last >> 8) & 0xff, 5, "tint palette index");
+    }
+
+    var set4 = model::MeshSet { .. };
+    var sc4 = world::Scene { .. };
+    let big = set4.positions.len;
+    for i in 20000 {
+        set4.positions.push(float3 { i % 3, i / 3 % 2, 0.0 });
+        set4.normals.push(float3_0);
+    }
+    let tri: u32[3] = [0, 1, 2];
+    set4.indices.append(tri);
+    set4.meshes.push(model::Mesh { first_vertex: big, vertex_count: 20000, first_index: 0, index_count: 3, .. });
+    tint_mesh(set4, 0, add_palette(set4));
+    add_model(sc4, 0, 1, float3_0, 1.0, 4);
+    check::eq(world::row_of(sc4.models[0], 9), 3, "tint row is clamped");
+    for i in 4 { add_instance(sc4, 0, float3 { i, 0.0, 0.0 }, i % 2); }
+    world::scene_groups(sc4, set4);
+    check::eq(sc4.groups.len, 2, "instanced groups split by tint row");
+    check::that(sc4.groups.len == 2 && sc4.groups[0].tint + sc4.groups[1].tint == 1, "group tints 0 and 1");
+    let two: world::ModelTint[2] = [world::ModelTint { 0, 0 }, world::ModelTint { 0, 1 }];
+    world::merge_models(sc4, set4, two);
+    let row0 = world::merged_batches(sc4, 0, 0);
+    let row1 = world::merged_batches(sc4, 0, 1);
+    check::that(row0.len == 1 && (vertex_word(sc4, row0[0], 0, 8) & 0xff) == 0, "merged row 0");
+    check::that(row1.len == 1 && (vertex_word(sc4, row1[0], 0, 8) & 0xff) == 60, "merged row 1");
+
+    check::eq(world::pack_normal(float3 { 0.0, 0.0, 1.0 }, 255), 0x7f7f0000, "packed normal");
+    check::eq(world::pack_normal(float3 { -1.0, 0.5, 0.0 }, 0), 0x00004081, "packed negative normal, even rounding");
+}
+
+fn test_scene() {
+    var e = entity(1.0, 2.0, world::LodLevel.Hd);
+    e.position.z = 3.0;
+    e.scale_xy = 2.0;
+    let t = world::entity_transform(e);
+    check::that(t[0] == float4 { 2.0, 0.0, 0.0, 0.0 } && t[2] == float4 { 0.0, 0.0, 1.0, 0.0 }
+                && t[3] == float4 { 1.0, 2.0, 3.0, 1.0 }, "entity transform scales then moves");
+    var turned = entity(0.0, 0.0, world::LodLevel.Hd);
+    turned.rotation = float4 { 0.0, 0.0, 0.70710677, 0.70710677 };
+    let p = world::net_transform(float3 { 1.0, 0.0, 0.0 }, world::entity_transform(turned));
+    check::that(near(p.x, 0.0) && near(p.y, -1.0), "stored rotation is applied inverted");
+    var far_away = entity(200000.0, 0.0, world::LodLevel.Hd);
+    check::that(!world::is_finite_entity(far_away) && world::is_finite_entity(turned), "entities off the map are dropped");
+
+    var ix = index::Index { .. };
+    ix.archives.push(index::Archive { path_at: 0, path_len: 0, length: 0, stamp: 0, first_entry: 0, entry_count: 0 });
+    fn add(name: const u8[:], tag: const u8[:]) -> i64 {
+        var x = index::Entry { archive: 0, .. };
+        x.name_at, x.name_len = index::add_text(ix, name);
+        x.tag.append(tag);
+        x.first_child = ix.children.len;
+        x.first_arch = ix.archetypes.len;
+        ix.entries.push(x);
+        return ix.entries.len - 1;
+    }
+    let dd = add("drawables_400", "dd");
+    ix.children.push(index::Child { hashing::joaat("xa_tower_lod"), 0x700 });
+    ix.entries[dd].child_count = 1;
+    let at = add("archetypes_800", "at");
+    ix.archetypes.push(world::ArchetypeDef { 0x42, 450.0, 12.5 });
+    ix.entries[at].arch_count = 1;
+    let dr = add("xa_tower_lod", "dr");
+    let ft = add("w_pi_sample", "ft");
+    var ml = index::ModelLookup { .. };
+    index::build_model_lookup(ml, ix);
+    let tower = ml.models.get(hashing::joaat("xa_tower_lod"));
+    check::that(tower && tower.entry == dd && tower.has_drawable && tower.drawable == 0x700, "dictionary child claims the hash first");
+    let gun = ml.models.get(hashing::joaat("w_pi_sample"));
+    check::that(gun && gun.entry == ft && !gun.has_drawable, "fragments are models");
+    check::that(dr == 2, "drawable row");
+    var label: u8[>..] = [];
+    if tower { index::model_ref_name(label, ix, tower); }
+    check::that(label == "drawables_400:700", str("model ref name: ", label));
+    var lodded = entity(0.0, 0.0, world::LodLevel.Unknown);
+    lodded.archetype = 0x42;
+    lodded.lod_distance = 0.0;
+    check::eq(index::lod_distance(ml, lodded), 450.0, "lod distance from the archetype");
+    let r, has_r = index::model_radius(ml, 0x42);
+    check::that(has_r && r == 12.5, "archetype radius");
+    check::that(index::is_lod_name("XA_Tower_LOD") && index::is_lod_name("lod_x") && !index::is_lod_name("lodge"), "lod names");
+    lodded.archetype = hashing::joaat("xa_tower_lod");
+    check::that(!index::is_lod_parent(ml, ix, lodded), "a child's dictionary name is not a lod name");
+    lodded.archetype = hashing::joaat("w_pi_sample");
+    lodded.child_lod_distance = 10.0;
+    check::that(index::is_lod_parent(ml, ix, lodded), "child lod distance marks a lod parent");
+
+    // The models cannot be loaded (the archives do not exist): every one is missing.
+    var set = model::MeshSet { .. };
+    var sc = world::Scene { .. };
+    var ents: world::MapEntity[>..] = [];
+    for h in [hashing::joaat("xa_tower_lod"), hashing::joaat("w_pi_sample"), 0x1234, hashing::joaat("xa_tower_lod")] {
+        var x = entity(0.0, 0.0, world::LodLevel.Hd);
+        x.archetype = h;
+        ents.push(x);
+    }
+    var reports = 0;
+    world::build_scene(sc, set, ents, ml, ix, path_in(TMP, "no_game"), null) { done, total => reports++; };
+    check::that(sc.missing_models == 3 && sc.models.len == 0 && sc.instances.len == 0, "unloadable models are missing");
+    var instances: model::Instance[>..] = [];
+    let missing = world::collect_scene(set, instances, ents, ml, ix, path_in(TMP, "no_game"), null);
+    check::that(missing == 3 && instances.len == 0, "export collects no missing models");
+}
+
 fn ::test_world() {
     world_test::remove_tree(world_test::TMP);
     assert(make_dir(world_test::TMP));
@@ -624,5 +832,7 @@ fn ::test_world() {
     world_test::test_tint_and_lod();
     world_test::test_cache();
     world_test::test_index_game();
+    world_test::test_scene_batcher();
+    world_test::test_scene();
     world_test::remove_tree(world_test::TMP);
 }

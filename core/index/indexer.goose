@@ -27,39 +27,61 @@ fn synthetic_name(out: u8[>..]&, e: carve::Entry) {
     }
 }
 
+// Names every resource entry of the scan into `out`, in entry order.
+// `P(done, total)` follows the count of resources named.
+fn name_all<P>(path: const u8[:], entries: const carve::Entry[:], table: const carve::ZStream[:], out: Naming&) {
+    var total = 0;
+    for e in entries { if is_resource(e) { total++; } }
+    var done = 0;
+    for e, i in entries {
+        if !is_resource(e) { continue; }
+        name_entry(path, i, e, table, out);
+        done++;
+        P(done, total);
+    }
+}
+
+fn is_resource(e: carve::Entry) -> bool { e.kind == carve::Kind.Resource || e.kind == carve::Kind.RageObj }
+
 // Carves and names the archive at `path`, appending it to `ix` as
 // `relative` with length and stamp 0, and returns its archive row.
+// `S(path, entries, table, progress)` scans (carve::scan_archive or its
+// parallel twin), `N` names (name_all or its parallel twin), and
 // `F(message)` reports progress.
-fn index_archive<F>(ix: Index&, path: const u8[:], relative: const u8[:]) -> i64 {
-    var entries: carve::Entry[>..] = [];
-    var table: carve::ZStream[>..] = [];
-    carve::scan_archive(path, entries, table) { done, total =>
+fn index_archive_using<S, N, F>(ix: Index&, path: const u8[:], relative: const u8[:]) -> i64 {
+    fn scanned(done: u64, total: u64) {
         var msg: u8[>..] = [];
         msg.append("scanning ");
         format_flt(msg, 100.0 * done / total, 0);
         msg.push('%');
         F(msg);
-    };
-
-    var resources = 0;
-    for e in entries { if e.kind == carve::Kind.Resource || e.kind == carve::Kind.RageObj { resources++; } }
-    var naming = Naming { .. };
-    var done = 0;
-    for e, i in entries {
-        if e.kind != carve::Kind.Resource && e.kind != carve::Kind.RageObj { continue; }
-        name_entry(path, i, e, table, naming);
-        done++;
-        if done % 5000 == 0 {
-            var msg: u8[>..] = [];
-            msg.append("naming ");
-            format_n0(msg, done);
-            msg.push('/');
-            format_n0(msg, resources);
-            F(msg);
-        }
     }
+    fn named(done: i64, total: i64) {
+        if done % 5000 != 0 { return; }
+        var msg: u8[>..] = [];
+        msg.append("naming ");
+        format_n0(msg, done);
+        msg.push('/');
+        format_n0(msg, total);
+        F(msg);
+    }
+    var entries: carve::Entry[>..] = [];
+    var table: carve::ZStream[>..] = [];
+    S(path, entries, table, scanned);
+    var naming = Naming { .. };
+    N(path, entries, table, naming, named);
+    stable_sort(naming.rows) { a, b => a.entry < b.entry };
     name_placements(naming, entries);
+    return add_archive(ix, relative, entries, table, naming);
+}
 
+fn index_archive<F>(ix: Index&, path: const u8[:], relative: const u8[:]) -> i64 {
+    return index_archive_using(ix, path, relative, carve::scan_archive, name_all, F);
+}
+
+// Appends the named scan to `ix` as one archive; returns its row.
+fn add_archive(ix: Index&, relative: const u8[:], entries: const carve::Entry[:], table: const carve::ZStream[:],
+               naming: Naming&) -> i64 {
     var row_of: i64[>..] = [];
     push_n(row_of, -1, entries.len);
     for r, k in naming.rows { row_of[r.entry] = k; }
@@ -133,8 +155,9 @@ fn find_archives(root: const u8[:], list: u8[>..]&, files: RpfFile[>..]&) {
 // Replaces `ix` with the whole game under `game_root`, smallest archive
 // first. Archives whose cache in `index_dir` matches their length and
 // stamp load from it; the rest are indexed and their cache rewritten.
-// `F(message)` reports progress, with the C#'s wording.
-fn index_game<F>(ix: Index&, game_root: const u8[:], index_dir: const u8[:]) {
+// `F(message)` reports progress, with the C#'s wording. `S` and `N` scan
+// and name as in index_archive_using.
+fn index_game_using<S, N, F>(ix: Index&, game_root: const u8[:], index_dir: const u8[:]) {
     clear_index(ix);
     make_dirs(index_dir);
     var list: u8[>..] = [];
@@ -152,7 +175,7 @@ fn index_game<F>(ix: Index&, game_root: const u8[:], index_dir: const u8[:]) {
 
         var prefix: u8[>..] = [];
         format(prefix, "[", i + 1, "/", files.len, "] ", rel, ": ");
-        let row = index_archive(ix, path, rel) { msg =>
+        let row = index_archive_using(ix, path, rel, S, N) { msg =>
             var line: u8[>..] = [];
             line.append(prefix);
             line.append(msg);
@@ -168,6 +191,10 @@ fn index_game<F>(ix: Index&, game_root: const u8[:], index_dir: const u8[:]) {
     format_n0(done, ix.entries.len);
     format(done, " entries in ", files.len, " archives.");
     F(done);
+}
+
+fn index_game<F>(ix: Index&, game_root: const u8[:], index_dir: const u8[:]) {
+    index_game_using(ix, game_root, index_dir, carve::scan_archive, name_all, F);
 }
 
 // Replaces `ix` with whatever the caches in `index_dir` still hold for
