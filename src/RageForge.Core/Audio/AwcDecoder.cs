@@ -15,7 +15,7 @@ public static class AwcDecoder
     private const int SampleRate = 48_000;
     private const int MaxFrame = 5760;
 
-    public static List<DecodedAudio> Decode(byte[] data)
+    public static List<DecodedAudio> Decode(byte[] data, CancellationToken ct = default)
     {
         var result = new List<DecodedAudio>();
         if (AwcFile.Parse(data, data.Length) is not { } awc)
@@ -23,6 +23,7 @@ public static class AwcDecoder
 
         for (int streamIndex = 0; streamIndex < awc.Streams.Count; streamIndex++)
         {
+            ct.ThrowIfCancellationRequested();
             var chunks = awc.Streams[streamIndex];
             uint streamId = streamIndex < awc.StreamIds.Length ? awc.StreamIds[streamIndex] : 0u;
             AwcChunk? body = null, format = null, info = null;

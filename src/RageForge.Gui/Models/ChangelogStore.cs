@@ -14,8 +14,17 @@ public static class ChangelogStore
     public static IReadOnlyList<ChangelogRelease> Releases { get; } =
     [
         new(
-            "v0.9.0",
+            "v0.9.1",
             "Current Release",
+            "Audio Switching Stability & Radio Tab Polish",
+            [
+                "Fixed crashes and UI-thread hangs when rapidly switching audio archives by serializing WinMM playback/teardown on a dedicated background worker, removing cross-thread waveOutGetPosition calls, and making Opus decoding cancellable.",
+                "Optimized waveform peak/RMS calculation for instant rendering on long tracks.",
+                "Replaced the Radio station sort dropdown with clickable column header sorting (#, Title, Artist, Kind, Duration, Size, Archive) and removed the redundant bottom Radio player bar.",
+            ]),
+        new(
+            "v0.9.0",
+            "Previous Release",
             "CrabForge Rebrand, Standalone Audio & Radio Tabs",
             [
                 "Rebranded to CrabForge while keeping existing local indexes, favorites, labels, colors, presets, and auto-updates fully compatible.",
