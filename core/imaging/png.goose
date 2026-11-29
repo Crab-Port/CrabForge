@@ -50,8 +50,9 @@ fn png_write_to(out: u8[>..]&, rgba: const u8[:], width: u32, height: u32) -> bo
         raw.push(0);
         raw.append(rgba[y * stride..(y + 1) * stride]);
     }
+    // The row length tells the compressor where the pixel above each one is.
     var idat: u8[>..] = [];
-    zlib::compress(raw, idat);
+    zlib::compress(raw, idat, stride + 1);
     write_chunk(out, "IDAT", idat);
     write_chunk(out, "IEND", "");
     return true;

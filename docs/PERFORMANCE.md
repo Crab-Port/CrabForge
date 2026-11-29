@@ -2,9 +2,9 @@
 
 The CrabForge CLI in Goose and the C# CLI it was ported from (CrabForge
 v0.9.1 on .NET 10, now the `legacy` branch) ran the same commands on the same synthetic data, and produced the same
-output in every case measured. The Goose CLI is faster at every command
-and uses less memory throughout. The C# still writes smaller PNG files (see
-[Where the C# wins](#where-the-c-wins)).
+output in every case measured. The Goose CLI is faster at every command,
+uses less memory throughout, and writes smaller PNG files (see
+[Where the C# comes close](#where-the-c-comes-close)).
 
 `cli/bench.sh` times whole CLI commands ([Results](#results)).
 `tools/bench` times the index operations on their own, at 1M and 3M entries
@@ -15,10 +15,10 @@ the two CLIs behave the same ([Parity](#parity)).
 
 | | Goose CLI | C# CLI (`legacy` branch) |
 |---|---|---|
-| Source | this repository at 0f8cb52 (the 256 MiB inflate rows and parity re-checked at c0ee9c3) | v0.9.1 (04d3cd1) |
+| Source | this repository at 0f8cb52 (the 256 MiB inflate rows re-checked at c0ee9c3; the `ttpf dump` rows and parity after the dynamic-Huffman PNG writer) | v0.9.1 (04d3cd1) |
 | Build | `goose build crabforge.goose`: goose 96bc6e2 (runtime ce832afee04f), generated C built by gcc 16.2.1 at `-O2` for baseline x86-64 (no `-march`) | `dotnet build -c Release`: framework-dependent, JIT; .NET SDK 10.0.404, runtime 10.0.15, `System.GC.ConserveMemory=5` from its runtimeconfig |
 | Inflate | its own (`core/zlib.goose`) everywhere | SharpZipLib's managed `Inflater` in the carver, `System.IO.Compression` (zlib-ng) for resources and TTPF chunks |
-| PNG writer | its own (`core/deflate.goose`): one fixed-Huffman block, greedy matches | `ZLibStream` at `CompressionLevel.Optimal` (zlib-ng) |
+| PNG writer | its own (`core/deflate.goose`): dynamic Huffman blocks, lazy matching over hash chains | `ZLibStream` at `CompressionLevel.Optimal` (zlib-ng) |
 
 **Machine.** AMD Ryzen 7 PRO 7735U (8 cores, 16 threads, Zen 3+, up to
 4.8 GHz), 30 GiB RAM, Samsung MZVL8512HDLU NVMe. CachyOS Linux 7.3.4 (BORE
@@ -70,9 +70,9 @@ above 1 means the Goose CLI is faster.
 | peds | 0.01 s | 0.17 s | 20x | 0.01 s | 0.15 s | 5 MB | 45 MB | yes |
 | export-all TextureDicts | 0.31 s | 0.89 s | 2.9x | 0.28 s | 0.90 s | 6 MB | 58 MB | yes |
 | export-all Props | 2.21 s | 2.84 s | 1.29x | 2.06 s | 3.07 s | 8 MB | 66 MB | yes |
-| ttpf dump (big store, mixed) | 16.79 s | 22.85 s | 1.36x | 15.70 s | 21.61 s | 162 MB | 259 MB | yes |
-| ttpf dump (24 RGBA8 1024x1024) | 6.28 s | 8.63 s | 1.37x | 5.95 s | 8.31 s | 27 MB | 70 MB | yes |
-| ttpf dump (24 BC7 2048x2048) | 19.46 s | 21.29 s | 1.09x | 18.56 s | 20.72 s | 74 MB | 172 MB | yes |
+| ttpf dump (big store, mixed) | 13.76 s | 23.19 s | 1.68x | 12.11 s | 22.12 s | 170 MB | 259 MB | yes |
+| ttpf dump (24 RGBA8 1024x1024) | 4.51 s | 8.24 s | 1.83x | 4.16 s | 7.94 s | 34 MB | 71 MB | yes |
+| ttpf dump (24 BC7 2048x2048) | 19.48 s | 31.53 s | 1.62x | 18.21 s | 29.75 s | 70 MB | 172 MB | yes |
 | show (256 MiB text: inflate) | 0.45 s | 0.56 s | 1.25x | 0.43 s | 0.58 s | 262 MB | 303 MB | yes |
 | export (256 MiB text) | 0.73 s | 0.94 s | 1.29x | 0.47 s | 0.79 s | 263 MB | 304 MB | yes |
 | 1M index: categories | 0.20 s | 2.05 s | 10x | 0.20 s | 2.27 s | 238 MB | 397 MB | yes |
@@ -82,13 +82,15 @@ above 1 means the Goose CLI is faster.
 
 Absolute times moved by up to 40% between runs, because of the background
 load. The ratios did not move much. On a run of the same data at a higher
-load average (11-12):
-- index took 5.91 s against 13.01 s (2.20x);
-- the mixed `ttpf dump` took 13.54 s against 17.46 s (1.29x).
+load average (11-12), index took 5.91 s against 13.01 s (2.20x).
 
 The two 256 MiB text rows are from c0ee9c3, after the inflater rewrite
 described below: medians of 5 runs per CLI, taking turns, at a load average
 of 7-8. Before it, the C# was 1.27x faster at `show` and 1.38x at `export`.
+The three `ttpf dump` rows are from the dynamic-Huffman PNG writer: medians
+of 3 runs per CLI, taking turns, at a load average of 8-9. With the old
+fixed-Huffman writer they were 1.36x, 1.37x and 1.09x, and its PNGs were 9
+to 19% larger than the C#'s.
 
 ## The index on its own
 
@@ -209,12 +211,24 @@ Where the differences come from:
   SharpZipLib's managed `Inflater`; the Goose one uses its own inflater, which
   decodes through lookup tables. The Goose CLI needs half the CPU time and a
   quarter of the memory.
-- **Writing PNGs.** The Goose PNG writer emits one fixed-Huffman DEFLATE
-  block of greedy matches (hash chains of length 32). This is faster than
-  zlib-ng at `CompressionLevel.Optimal`: `ttpf dump` of RGBA8 textures,
-  which is untiling plus PNG writing, is 1.37x faster. The cost is file size;
-  see below. On BC7 the block decoders dominate, and the two CLIs are within
-  10%.
+- **Writing PNGs.** The C# writes PNGs through `ZLibStream` at
+  `CompressionLevel.Optimal` (zlib-ng). The Goose writer (`core/deflate.goose`)
+  writes each block dynamic, fixed or stored, whichever is smallest, and
+  starts a new block where the symbol statistics shift; code lengths are
+  limited to 15 bits with package-merge, and matches come from lazy matching
+  over hash chains with a cost model fed by the previous block's codes. The
+  PNG writer also passes the scanline length, so the pixel one row up is
+  tried as a match, which zlib cannot know. `ttpf dump` is 1.6 to 1.8x
+  faster, and the PNGs are smaller:
+
+  | Store | Goose PNG bytes | C# PNG bytes | Goose smaller by |
+  |---|---:|---:|---:|
+  | `rgba8.ttpf` | 90,951,647 | 91,262,467 | 0.34% |
+  | `big.ttpf` | 139,546,279 | 149,908,423 | 6.91% |
+  | `bc7.ttpf` | 282,603,992 | 284,325,784 | 0.61% |
+
+  The pixels are identical: `cli/parity.sh` decodes both CLIs' PNGs and
+  compares the pixels.
 
 - **Inflating.** The C# inflates resources with `System.IO.Compression`,
   which in .NET 9 and later is zlib-ng: native C with SIMD match copies and
@@ -230,20 +244,16 @@ Where the differences come from:
   system zlib on 2,200 streams (every level and strategy), about 91,000 cut
   points and 17,000 corrupted copies.
 
-## Where the C# wins
+## Where the C# comes close
 
-- **PNG size.** The C#'s PNGs are smaller. They use dynamic Huffman codes
-  and zlib-ng's more thorough match search, where the Goose writer uses
-  fixed codes and greedy matching:
-
-  | Store | Goose PNG bytes | C# PNG bytes | Goose larger by |
-  |---|---:|---:|---:|
-  | `rgba8.ttpf` | 99.6 MB | 91.3 MB | 9% |
-  | `big.ttpf` | 173.9 MB | 149.9 MB | 16% |
-  | `bc7.ttpf` | 337.6 MB | 284.3 MB | 19% |
-
-  The pixels are identical: `cli/parity.sh` decodes both CLIs' PNGs and
-  compares the pixels.
+- **PNG size on near-random textures.** The bench's RGBA8 and BC7 stores are
+  mostly noise, so both writers gain only from entropy coding and the margin
+  is small (0.34% and 0.61%).
+- **One smooth image.** On seven real images (photos, art, a normal map, a
+  UI atlas) the Goose writer is 1.0% smaller in total, but one smooth
+  wallpaper comes out 3.9% larger than zlib-ng's: Goose searches 32
+  hash-chain steps where zlib-ng searches up to 128. Searching 128 deep
+  closes it, at about 25% more time on photo-like images.
 
 ## Parity
 

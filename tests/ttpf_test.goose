@@ -12,6 +12,7 @@ import core.ttpf.decoder;
 import core.imaging.png;
 import core.imaging.alpha_analysis;
 import tests.check;
+namespace ttpf_test;
 
 fn layout_of(sw: ttpf::Swizzle, w: u32, h: u32, mips: u32, bpe: u32) -> ttpf::Gfx10Layout {
     let l, ok = ttpf::create(sw, w, h, mips, bpe);
@@ -421,34 +422,149 @@ fn test_store() {
     check::that(ttpf::grouped(1234567) == "1,234,567", "N0 grouping");
 }
 
-fn test_deflate() {
-    fn round_trip(data: const u8[:], name: const u8[:]) -> i64 {
-        var z: u8[>..] = [];
-        zlib::compress(data, z);
-        var back: u8[>..] = [];
-        let used, st = zlib::inflate(z, back);
-        check::eq(st, zlib::OK, str("deflate ", name, " status"));
-        check::eq(used, z.len, str("deflate ", name, " consumed"));
-        check::that(back == data, str("deflate ", name, " round trip"));
-        return z.len;
+// zlib::compress output put back by zlib::inflate; returns the compressed size.
+fn deflate_round_trip(data: const u8[:], name: const u8[:], row: i64 = 0) -> i64 {
+    var z: u8[>..] = [];
+    zlib::compress(data, z, row);
+    var back: u8[>..] = [];
+    let used, st = zlib::inflate(z, back);
+    check::eq(st, zlib::OK, str("deflate ", name, " status"));
+    check::eq(used, z.len, str("deflate ", name, " consumed"));
+    check::that(back == data, str("deflate ", name, " round trip"));
+    return z.len;
+}
+
+// The type of the stream's first block: 0 stored, 1 fixed codes, 2 dynamic codes.
+fn deflate_first_block(data: const u8[:]) -> i64 {
+    var z: u8[>..] = [];
+    zlib::compress(data, z);
+    return (z[2] >> 1) & 3;
+}
+
+// A width x height RGBA image as PNG scanlines (filter byte 0, then the
+// row): bands of a horizontal ramp, a flat square, a transparent disc and a
+// strip of noise.
+fn deflate_texture(width: i64, height: i64) -> u8[>..] {
+    var out: u8[>..] = [];
+    var r = rng { 99 };
+    for y in height {
+        out.push(0);
+        for x in width {
+            var red = (x * 255 / width) as u8;
+            var green = (y / 4 * 4) as u8;
+            var blue = (x / 8 * 8) as u8;
+            var alpha: u8 = 255;
+            if x >= width / 2 && y < height / 2 {
+                red = 40;
+                green = 80;
+                blue = 120;
+            }
+            let dx = x - width / 4;
+            let dy = y - 3 * height / 4;
+            if dx * dx + dy * dy < width * width / 25 {
+                red = 0;
+                green = 0;
+                blue = 0;
+                alpha = 0;
+            }
+            if y >= height * 7 / 8 { red = r.rand_int(256) as u8; }
+            out.append([red, green, blue, alpha]);
+        }
     }
-    round_trip("", "empty");
-    round_trip("a", "one byte");
+    return out;
+}
+
+// Kraft sum of a code in units of 2^-limit: 2^limit for a complete code.
+fn deflate_kraft(lens: const u8[:], limit: i64) -> i64 {
+    var k = 0;
+    for l in lens { if l > 0 { k += 1 << (limit - l); } }
+    return k;
+}
+
+fn test_deflate() {
+    deflate_round_trip("", "empty");
+    deflate_round_trip("a", "one byte");
+    deflate_round_trip("abc", "three bytes");
+    deflate_round_trip("abcabcab", "short repeat");
     var runs: u8[>..] = [];
     for i in 5000 { runs.push('x'); }
-    check::that(round_trip(runs, "long run") < 100, "deflate long run shrinks");
+    check::that(deflate_round_trip(runs, "long run") < 100, "deflate long run shrinks");
     var noise: u8[>..] = [];
     var r = rng { 12345 };
     for i in 70000 { noise.push(r.rand_int(256) as u8); }
-    round_trip(noise, "noise");
+    // Noise is stored: 5 bytes per stored block of at most 64 KB, and the zlib framing.
+    check::that(deflate_round_trip(noise, "noise") <= noise.len + 6 + 5 * 4, "deflate noise costs no more than stored");
     var far: u8[>..] = [];
     far.append(noise[0..1000]);
     far.append(noise[2000..34000]);
     far.append(noise[0..1000]);       // a repeat just inside the 32 KB window
     far.append(noise[0..3000]);
-    round_trip(far, "window edge");
+    deflate_round_trip(far, "window edge");
     let text = embed_file("data/zlib_plain.bin");
-    check::that(round_trip(text, "text") < text.len / 2, "deflate text halves");
+    let text_z = deflate_round_trip(text, "text");
+    check::that(text_z < text.len / 2, "deflate text halves");
+
+    // Long enough to slide the match window many times and to hit both
+    // block limits: copies of the text, every third one altered, then a run
+    // of noise longer than a block's symbol limit.
+    var long: u8[>..] = [];
+    for k in 12 {
+        let at = long.len;
+        long.append(text);
+        if k % 3 == 2 { for i in 0..text.len / 7 { long[at + i * 7] ^= (k + i) as! u8; } }
+    }
+    for i in 100000 { long.push(r.rand_int(256) as u8); }
+    deflate_round_trip(long, "long mixed");
+
+    // Text, noise, text: blocks end where the statistics change, so the
+    // three parts cost about what they cost alone.
+    var mixed: u8[>..] = [];
+    mixed.append(text);
+    mixed.append(noise[0..20000]);
+    mixed.append(text);
+    var alone: u8[>..] = [];
+    zlib::compress(noise[0..20000], alone);
+    check::that(deflate_round_trip(mixed, "text noise text") < 2 * text_z + alone.len, "deflate splits blocks at a change");
+
+    check::eq(deflate_first_block("hello"), 1, "deflate tiny input uses the fixed codes");
+    check::eq(deflate_first_block(noise[0..2000]), 0, "deflate noise is stored");
+    check::eq(deflate_first_block(text), 2, "deflate text uses dynamic codes");
+    var stored: u8[>..] = [];
+    zlib::compress(noise[0..2000], stored);
+    check::eq(stored.len, 2 + 5 + 2000 + 4, "deflate stored block size");
+
+    let width = 256;
+    let tex = deflate_texture(width, 192);
+    let plain = deflate_round_trip(tex, "texture");
+    let rowed = deflate_round_trip(tex, "texture with rows", 4 * width + 1);
+    check::that(rowed <= plain, "deflate row hint does not cost");
+    check::that(rowed * 6 < tex.len, "deflate texture shrinks below a sixth");
+    deflate_round_trip(text[..20000], "text, row 1", 1);
+    deflate_round_trip(text[..20000], "text, row past the window", 70000);
+
+    // Code lengths stay within the limit and make a complete code, even
+    // for Fibonacci counts, whose plain Huffman tree is too deep.
+    var fib: u32[30] = [0; 30];
+    fib[0] = 1;
+    fib[1] = 1;
+    for i in 2..30 { fib[i] = fib[i - 1] + fib[i - 2]; }
+    var lens: u8[30] = [0; 30];
+    zlib::code_lengths(fib, 15, lens);
+    var longest: u8 = 0;
+    for l in lens { longest = max(longest, l); }
+    check::eq(longest, 15, "deflate code lengths limited to 15");
+    check::eq(deflate_kraft(lens, 15), 1 << 15, "deflate limited code is complete");
+    var small: u8[19] = [0; 19];
+    zlib::code_lengths(fib[..19], 7, small);
+    check::eq(deflate_kraft(small, 7), 1 << 7, "deflate 7-bit limited code is complete");
+    let four: u32[4] = [1, 1, 2, 4];
+    var four_lens: u8[4] = [0; 4];
+    zlib::code_lengths(four, 15, four_lens);
+    check::that(bytes_eq(four_lens, [3, 3, 2, 1]), "deflate Huffman lengths");
+    let one: u32[4] = [0, 0, 5, 0];
+    var one_lens: u8[4] = [0; 4];
+    zlib::code_lengths(one, 15, one_lens);
+    check::that(bytes_eq(one_lens, [1, 0, 1, 0]), "deflate one symbol gets a partner");
 }
 
 fn test_png() {
@@ -467,6 +583,18 @@ fn test_png() {
     check::eq(st, zlib::OK, "PNG IDAT inflates");
     check::that(raw.len == 3 * 21 && raw[0] == 0 && raw[22..42] == rgba[20..40], "PNG rows filtered with None");
     check::that(!imaging::png_write_to(png, rgba[0..10], 5, 3), "PNG refuses short pixels");
+
+    // A larger image goes through the row hint: the scanlines come back intact.
+    let rows = deflate_texture(128, 96);
+    var pixels: u8[>..] = [];
+    for y in 96 { pixels.append(rows[y * 513 + 1..(y + 1) * 513]); }
+    png.clear();
+    check::that(imaging::png_write_to(png, pixels, 128, 96), "PNG of a texture written");
+    let big_len = (png[33] as i64) << 24 | (png[34] as i64) << 16 | (png[35] as i64) << 8 | png[36];
+    raw.clear();
+    let big_used, big_st = zlib::inflate(png[41..41 + big_len], raw);
+    check::eq(big_st, zlib::OK, "PNG texture IDAT inflates");
+    check::that(raw == rows, "PNG texture scanlines");
 }
 
 fn test_alpha() {
@@ -487,18 +615,18 @@ fn test_alpha() {
     check::that(!imaging::is_cutout(soft), "half-transparent is no cutout");
 }
 
-fn test_ttpf() {
-    test_layout_sizes();
-    test_layout_arrays_and_cubes();
-    test_layout_s4k_swizzle();
-    test_formats();
-    test_half_and_linear();
-    test_bc1_to_bc5();
-    test_bc7();
-    test_bc6h();
-    test_bcpack();
-    test_store();
-    test_deflate();
-    test_png();
-    test_alpha();
+fn ::test_ttpf() {
+    ttpf_test::test_layout_sizes();
+    ttpf_test::test_layout_arrays_and_cubes();
+    ttpf_test::test_layout_s4k_swizzle();
+    ttpf_test::test_formats();
+    ttpf_test::test_half_and_linear();
+    ttpf_test::test_bc1_to_bc5();
+    ttpf_test::test_bc7();
+    ttpf_test::test_bc6h();
+    ttpf_test::test_bcpack();
+    ttpf_test::test_store();
+    ttpf_test::test_deflate();
+    ttpf_test::test_png();
+    ttpf_test::test_alpha();
 }
