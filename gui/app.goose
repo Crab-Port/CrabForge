@@ -9,6 +9,13 @@ import gfx;
 import ui;
 import gui.theme;
 import gui.icons;
+import gui.game;
+import gui.pages.explorer;
+import gui.pages.world;
+import gui.pages.peds;
+import gui.pages.audio;
+import gui.pages.radio;
+import gui.pages.favorites;
 namespace app;
 
 let MODE_EXPLORER = 0;
@@ -65,7 +72,7 @@ fn menubar(s: State&, ctx: ui::Context) {
     ui::layout_row_static(ctx, MENU_H - 4.0, 64, menus.len);
     if ui::menu_begin_label(ctx, "File", ui::TEXT_LEFT, float2 { 220.0, 120.0 }) {
         ui::layout_row_dynamic(ctx, 22.0, 1);
-        if ui::menu_item_label(ctx, "Open Game Folder...", ui::TEXT_LEFT) { s.status.clear(); s.status.append("Open a game folder"); }
+        if ui::menu_item_label(ctx, "Open Game Folder...", ui::TEXT_LEFT) { game::set_status("Open a game folder"); }
         if ui::menu_item_label(ctx, "Exit", ui::TEXT_LEFT) { s.quit = true; }
         ui::menu_end(ctx);
     }
@@ -111,7 +118,7 @@ fn mode_strip(s: State&, ctx: ui::Context, width: f32) {
 fn status_bar(s: State&, ctx: ui::Context, width: f32) {
     ui::layout_row_begin(ctx, ui::STATIC, STATUS_H - 6.0, 2);
     ui::layout_row_push(ctx, width * 0.7);
-    ui::label(ctx, s.status, ui::TEXT_LEFT);
+    ui::label(ctx, game::status, ui::TEXT_LEFT);
     ui::layout_row_push(ctx, width * 0.3 - 24.0);
     ui::label_colored(ctx, s.items_text, ui::TEXT_RIGHT, theme::pal.subtle);
     ui::layout_row_end(ctx);
@@ -124,6 +131,7 @@ fn placeholder(ctx: ui::Context, text: const u8[:]) {
 
 // Draws one frame of the main window over the whole screen.
 fn frame(s: State&, ctx: ui::Context) {
+    game::poll();
     shortcuts(s);
     let px = gfx::screen_size();
     let scale = ui::scale(ctx);
@@ -136,9 +144,15 @@ fn frame(s: State&, ctx: ui::Context) {
         let body_h = h - MENU_H - TOOLBAR_H - STATUS_H - 16.0;
         ui::layout_row_dynamic(ctx, body_h, 1);
         if ui::group_begin(ctx, "page", 0) {
+            let pw = w - 16.0;
+            let ph = body_h - 8.0;
             match s.mode {
-                0 => placeholder(ctx, "Open a game folder to index it (File > Open Game Folder)."),
-                _ => placeholder(ctx, str(MODE_LABELS[s.mode], " needs an index.")),
+                0 => explorer::draw(ctx, pw, ph),
+                1 => worldview::draw(ctx, pw, ph),
+                2 => pedsview::draw(ctx, pw, ph),
+                3 => audioview::draw(ctx, pw, ph),
+                4 => radioview::draw(ctx, pw, ph),
+                _ => favview::draw(ctx, pw, ph),
             }
             ui::group_end(ctx);
         }

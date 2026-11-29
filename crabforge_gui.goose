@@ -8,13 +8,14 @@ import gfx;
 import ui;
 import gui.theme;
 import gui.app;
+import gui.game;
 
 fn main() {
     var shot: u8[>..] = [];
     var frames = -1;
     let argv = args();
     var i = 1;
-    while i + 1 < argv.len {
+    while i + 1 < argv.len && argv.len > 2 {
         if argv[i] == "--screenshot" { shot.append(argv[i + 1]); }
         if argv[i] == "--frames" { let n, ok = parse_int(argv[i + 1]); if ok { frames = n; } }
         i += 2;
@@ -33,7 +34,8 @@ fn main() {
     ui::set_scale(ctx, scale);
 
     var s = app::State { .. };
-    s.status.append("Ready");
+    game::set_status("Ready");
+    if argv.len == 2 { game::open_folder(argv[1]); }
     var dark = !s.dark;
     var drawn = 0;
     while gfx::frame() {
