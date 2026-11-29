@@ -172,7 +172,16 @@ fn test_tag_pack() {
     check::that(!stores::load_pack(path), "an array is not a tag pack");
 }
 
+// The order of string.Compare(.., OrdinalIgnoreCase), which upper-cases.
+fn test_compare_ci() {
+    check::that(stores::compare_ci("prop_roof", "p_phone") < 0, "prop_roof sorts before p_phone, as in the C#");
+    check::that(stores::compare_ci("A_b", "ab") > 0, "'_' sorts after the letters");
+    check::eq(stores::compare_ci("Props", "pROPS"), 0, "case is ignored");
+    check::that(stores::compare_ci("a", "ab") < 0 && stores::compare_ci("b", "ab") > 0, "a prefix sorts first");
+}
+
 fn ::test_gui_stores() {
+    gui_stores_test::test_compare_ci();
     gui_stores_test::reset_dir();
     gui_stores_test::test_favorites();
     gui_stores_test::test_presets_and_keys();

@@ -412,6 +412,14 @@ fn radio_keys(s: app::State&, ctx: ui::Context) {
     audioplay::meta_version++;
     s.mode = app::MODE_RADIO;
     frames(s, ctx, 3);
+    // The station scan runs on a thread and replaces the station list when it
+    // lands: let it land before stations are set by hand below.
+    for i in 2000 {
+        if radio::stations_loaded { break; }
+        frame(s, ctx);
+        sleep_ms(5);
+    }
+    check::that(radio::stations_loaded, "radio: the station scan finished");
     check::eq(radio::bank_view.len, 2, "radio: two banks");
     guard radio::bank_view.len == 2 else { return; }
     radio::selected_bank = -1;
@@ -441,6 +449,12 @@ fn radio_keys(s: app::State&, ctx: ui::Context) {
     check::eq(radio::selected_station, radio::station_view[0], "radio stations: Down selects the first station");
     tap(s, ctx, "Down");
     check::eq(radio::selected_station, radio::station_view[1], "radio stations: Down the next");
+    // A scan that lands after a station was picked (as one did on Windows
+    // CI): the new list drops the pick instead of reading past its end.
+    var no_stations: u8[>..] = [];
+    qput(radio::StationsDone { gen: radio::stations_gen, packed: copy(no_stations) });
+    frames(s, ctx, 1);
+    check::eq(radio::selected_station, -1, "radio stations: a reloaded list drops the pick");
     radio::set_station(-1);
     frames(s, ctx, 2);
 

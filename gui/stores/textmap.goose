@@ -121,11 +121,14 @@ fn eq_ci(a: const u8[:], b: const u8[:]) -> bool {
     return true;
 }
 
-// StringComparison.OrdinalIgnoreCase, ASCII-folded.
+fn ascii_upper(c: u8) -> u8 { if c >= 'a' && c <= 'z' { c - 32 } else { c } }
+
+// StringComparison.OrdinalIgnoreCase, ASCII-folded. .NET folds to upper
+// case, which puts '_' (0x5F) after the letters: prop_roof before p_phone.
 fn compare_ci(a: const u8[:], b: const u8[:]) -> i64 {
     for i in min(a.len, b.len) {
-        let x = ascii_lower(a[i]);
-        let y = ascii_lower(b[i]);
+        let x = ascii_upper(a[i]);
+        let y = ascii_upper(b[i]);
         if x != y { return if x < y { -1 } else { 1 }; }
     }
     return if a.len < b.len { -1 } else if a.len > b.len { 1 } else { 0 };

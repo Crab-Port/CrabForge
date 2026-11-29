@@ -796,6 +796,9 @@ fn poll_stations() {
         if !got { break; }
         if stations_thread >= 0 { thread_wait(stations_thread); stations_thread = -1; }
         if d.gen != stations_gen { continue; }
+        // The pick is an index into the list being replaced: drop it first,
+        // as the C#'s ListBox drops its selection when Stations is replaced.
+        set_station(-1);
         stations.clear();
         each_split(d.packed, '\n') {
             let k, v, ok = split_once(it, '\t');
