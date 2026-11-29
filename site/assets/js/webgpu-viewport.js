@@ -258,11 +258,19 @@
     }
 
     build(meta) {
+      const groupTris = [0, 0, 0, 0];
+      for (let i = 0; i < this.indices.length; i += 3) {
+        const grp = Math.round(this.verts[this.indices[i] * 8 + 7] || 0);
+        if (grp >= 0 && grp < groupTris.length) groupTris[grp]++;
+      }
       return {
         ...meta,
         verts: new Float32Array(this.verts),
         indices: new Uint32Array(this.indices),
         edges: new Float32Array(this.edges),
+        groupTris,
+        totalTris: Math.floor(this.indices.length / 3),
+        totalVerts: Math.floor(this.verts.length / 8),
       };
     }
   }
@@ -979,8 +987,13 @@
       this.timeOfDay = options.timeOfDay || "day";
       this.showWater = Boolean(options.showWater);
       this.autoSpin = options.autoSpin !== false && !reducedMotionQuery.matches;
+      this.lockCamera = Boolean(options.lockCamera);
       this.onBackend = options.onBackend || null;
       this.onStateChange = options.onStateChange || null;
+      this.onStats = options.onStats || null;
+      this._statsFrames = 0;
+      this._statsAt = 0;
+      this._frameMs = 0;
 
       this.groupMask = [1, 1, 1, 1];
       this.mesh = MESHES[this.meshId] || MESHES.prop_bench_01;
@@ -1369,6 +1382,16 @@
       c.addEventListener("pointerup", endDrag);
       c.addEventListener("pointercancel", endDrag);
 
+      c.addEventListener("dblclick", () => {
+        this.resetCamera();
+      });
+
+      c.addEventListener("wheel", (e) => {
+        if (Math.abs(e.deltaY) < 1) return;
+        e.preventDefault();
+        this.zoomBy(e.deltaY > 0 ? 0.45 : -0.45);
+      }, { passive: false });
+
       c.addEventListener("keydown", (e) => {
         if (e.key === "ArrowLeft") { e.preventDefault(); this.targetYaw -= 0.18; }
         else if (e.key === "ArrowRight") { e.preventDefault(); this.targetYaw += 0.18; }
@@ -1388,11 +1411,18 @@
       this.mesh = MESHES[meshId];
       this.groupMask = [1, 1, 1, 1];
       this.target = [...this.mesh.target];
-      this.targetYaw = this.mesh.yaw;
-      this.targetPitch = this.mesh.pitch;
-      this.targetDistance = this.mesh.distance;
+      if (!this.lockCamera) {
+        this.targetYaw = this.mesh.yaw;
+        this.targetPitch = this.mesh.pitch;
+        this.targetDistance = this.mesh.distance;
+      }
       this.sweepTime = reducedMotionQuery.matches ? 1.0 : 0.0;
       this._ensureFrame();
+      if (this.onStateChange) this.onStateChange(this);
+    }
+
+    setLockCamera(flag) {
+      this.lockCamera = Boolean(flag);
       if (this.onStateChange) this.onStateChange(this);
     }
 
@@ -1464,7 +1494,29 @@
           this.sweepTime = Math.min(1.0, this.sweepTime + dt * 1.35);
         }
 
+        const t0 = performance.now();
         this.renderOnce();
+        this._frameMs = performance.now() - t0;
+        if (this.onStats) {
+          this._statsFrames++;
+          if (!this._statsAt) this._statsAt = ts;
+          const elapsed = ts - this._statsAt;
+          if (elapsed >= 500) {
+            const fps = Math.round((this._statsFrames * 1000) / Math.max(1, elapsed));
+            let visTris = 0;
+            for (let g = 0; g < 4; g++) {
+              if (this.groupMask[g] > 0.5) visTris += (this.mesh.groupTris[g] || 0);
+            }
+            this.onStats({
+              fps,
+              frameMs: this._frameMs,
+              triangles: visTris,
+              backend: this.backend,
+            });
+            this._statsFrames = 0;
+            this._statsAt = ts;
+          }
+        }
 
         const stillSettling =
           Math.abs(this.targetYaw - this.yaw) > 0.0005 ||

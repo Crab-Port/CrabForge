@@ -99,445 +99,207 @@
       <div class="container">
         <!-- Explorer -->
         <article class="feature-block reveal" id="explorer">
-          <div class="feature-copy">
-            <h2>Explorer</h2>
-            <p>
-              Browse indexed resources by category, archive, texture store, or favorites (<kbd>Ctrl+1</kbd>). Filter within the current folder or search across every indexed archive, sort columns, star entries, and attach custom notes to archives and folders.
-            </p>
+          <div class="feature-head">
+            <div class="feature-copy">
+              <h2>Explorer</h2>
+              <p>
+                Browse indexed resources by category, archive, texture store, or favorites (<kbd>Ctrl+1</kbd>). Switch between Gallery and Details List, filter by extension chips, jump with Find in List (<kbd>Ctrl+G</kbd>), sort columns, star entries, and attach notes to archives and folders.
+              </p>
+            </div>
             <ul class="feature-points">
-              <li>Unified tree view over <code>.rpf</code> archives and <code>.ttpf</code> texture stores.</li>
-              <li>Sortable Name, Type, and Location columns plus live folder filtering.</li>
-              <li>Custom labels and archive notes persisted locally via <kbd>F2</kbd> or context menu.</li>
+              <li>Unified tree view over <code>.rpf</code> archives and <code>.ttpf</code> texture stores with Expand/Collapse and tree filter.</li>
+              <li>Gallery/List pills, extension filter chips, sortable Name/Type/Size/Location columns, and Find in List jump bar.</li>
+              <li>Custom labels, color tags, and archive notes persisted locally via <kbd>F2</kbd> or context menu.</li>
             </ul>
           </div>
 
-          <div class="ui-mock" data-mock-table-root aria-label="Interactive Explorer list mockup">
-            <div class="mock-toolbar">
-              <label for="explorer-filter" class="sr-only">Filter sample resources</label>
-              <input id="explorer-filter" type="search" class="mock-input" data-table-filter placeholder="Filter folder by name, type, or archive">
-              <span class="wb-item-type">Explorer</span>
-            </div>
-            <div class="mock-table-wrap">
-              <table class="mock-table">
-                <thead>
-                  <tr>
-                    <th scope="col"><button type="button" class="sort-btn" data-sort-col="0">Name</button></th>
-                    <th scope="col"><button type="button" class="sort-btn" data-sort-col="1">Type</button></th>
-                    <th scope="col"><button type="button" class="sort-btn" data-sort-col="2">Location</button></th>
-                  </tr>
-                </thead>
-                <tbody>
-                  <tr class="is-selected">
-                    <td><span class="cell-name"><svg class="icon icon-sm icon-file" width="14" height="14" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16Z"/><path d="m3.3 7 8.7 5 8.7-5"/><path d="M12 22V12"/></svg>prop_bench_01</span></td>
-                    <td>Drawable</td>
-                    <td class="mono">archive_01.rpf</td>
-                  </tr>
-                  <tr>
-                    <td><span class="cell-name"><svg class="icon icon-sm icon-file" width="14" height="14" viewBox="0 0 24 24" aria-hidden="true"><rect width="18" height="18" x="3" y="3" rx="2" ry="2"/><circle cx="9" cy="9" r="2"/><path d="m21 15-3.086-3.086a2 2 0 0 0-2.828 0L6 21"/></svg>texture_0a1b2c</span></td>
-                    <td>TTPF Texture</td>
-                    <td class="mono">store_01.ttpf</td>
-                  </tr>
-                  <tr>
-                    <td><span class="cell-name"><svg class="icon icon-sm icon-file" width="14" height="14" viewBox="0 0 24 24" aria-hidden="true"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/></svg>audio_bank_01</span></td>
-                    <td>AWC Audio</td>
-                    <td class="mono">audio_01.rpf</td>
-                  </tr>
-                  <tr>
-                    <td><span class="cell-name"><svg class="icon icon-sm icon-file" width="14" height="14" viewBox="0 0 24 24" aria-hidden="true"><rect width="18" height="18" x="3" y="3" rx="2"/><path d="M7 3v18M17 3v18M3 7.5h4M3 12h18M3 16.5h4M17 7.5h4M17 16.5h4"/></svg>clip_intro_01</span></td>
-                    <td>Bink 2 Video</td>
-                    <td class="mono">video_01.rpf</td>
-                  </tr>
-                  <tr>
-                    <td><span class="cell-name"><svg class="icon icon-sm icon-glyph" width="14" height="14" viewBox="0 0 24 24" aria-hidden="true"><polygon points="12 2 2 7 12 12 22 7 12 2"/><polyline points="2 17 12 22 22 17"/><polyline points="2 12 12 17 22 12"/></svg>block_grid_01</span></td>
-                    <td>Map block</td>
-                    <td class="mono">world_01.rpf</td>
-                  </tr>
-                </tbody>
-              </table>
-            </div>
-            <div class="mock-status">
-              <span data-table-status>Selected: prop_bench_01</span>
-              <span>Click column headers to sort</span>
-            </div>
+          <div class="cf-window" data-cf-widget="explorer" aria-label="1:1 Interactive CrabForge Explorer workspace">
+            <div style="padding: 16px; color: var(--text-subtle);">Enable JavaScript to interact with the 1:1 Explorer preview.</div>
           </div>
         </article>
 
         <!-- World -->
         <article class="feature-block reveal" id="world">
-          <div class="feature-copy">
-            <h2>World</h2>
-            <p>
-              Fly over maps and interiors in 3D (<kbd>Ctrl+2</kbd>) with native LOD hierarchy streaming (HD, LOD, SLOD1-3) up to 6 km, sky and fog atmosphere, time-of-day presets, and a water toggle.
-            </p>
+          <div class="feature-head">
+            <div class="feature-copy">
+              <h2>World</h2>
+              <p>
+                Fly over maps and interiors in 3D (<kbd>Ctrl+2</kbd>) with native LOD hierarchy streaming (HD, LOD, SLOD1-3) up to 16 km, sky and fog atmosphere, time-of-day presets under <code>View</code>, and a water toggle.
+              </p>
+            </div>
             <ul class="feature-points">
-              <li>Streams detail progressively as the camera approaches map blocks.</li>
-              <li>Time of day presets: Dawn, Day, Sunset, and Night, plus Show Water toggle.</li>
+              <li>Load the whole map or pick any interior / map block with distance radius presets (700 to 16000 m).</li>
+              <li>Open the <code>View</code> menu above the viewport to switch Dawn, Day, Sunset, Night, and Show Water.</li>
               <li>Export selected map areas to a single <code>.glb</code> via CLI <code>export-area</code>.</li>
             </ul>
           </div>
 
-          <div class="ui-mock" data-world-mock aria-label="Interactive 3D World LOD demonstration">
-            <div class="mock-toolbar">
-              <div class="wb-seg" role="group" aria-label="Time of day">
-                <button type="button" class="wb-seg-btn" data-tod="dawn" aria-pressed="false">Dawn</button>
-                <button type="button" class="wb-seg-btn" data-tod="day" aria-pressed="true">Day</button>
-                <button type="button" class="wb-seg-btn" data-tod="sunset" aria-pressed="false">Sunset</button>
-                <button type="button" class="wb-seg-btn" data-tod="night" aria-pressed="false">Night</button>
-              </div>
-              <div class="wb-controls">
-                <label class="wb-check">
-                  <input type="checkbox" data-water-toggle checked>
-                  <span>Water</span>
-                </label>
-                <button type="button" class="wb-tool-btn" data-world-spin aria-pressed="true">Pause</button>
-              </div>
-            </div>
-            <canvas
-              class="wb-canvas"
-              style="min-height: 280px; height: 280px;"
-              data-world-canvas
-              tabindex="0"
-              role="img"
-              aria-label="Interactive synthetic LOD block hierarchy preview"
-            ></canvas>
-            <div class="mock-status">
-              <span>HD center, LOD mid ring, SLOD outer perimeter</span>
-              <span data-world-backend>Initializing</span>
-            </div>
+          <div class="cf-window" data-cf-widget="world" aria-label="1:1 Interactive CrabForge World 3D workspace">
+            <div style="padding: 16px; color: var(--text-subtle);">Enable JavaScript to interact with the 1:1 World 3D preview.</div>
           </div>
         </article>
 
         <!-- Peds -->
         <article class="feature-block reveal" id="peds">
-          <div class="feature-copy">
-            <h2>Peds</h2>
-            <p>
-              Assemble modular characters and animals in 3D (<kbd>Ctrl+3</kbd>) with face textures, inspect each piece interactively in the viewport, and export the assembled model directly as <code>.glb</code>.
-            </p>
+          <div class="feature-head">
+            <div class="feature-copy">
+              <h2>Peds</h2>
+              <p>
+                Assemble modular characters and animals in 3D (<kbd>Ctrl+3</kbd>) with face textures, inspect the assembled model interactively in the viewport, and export directly as <code>.glb</code>.
+              </p>
+            </div>
             <ul class="feature-points">
-              <li>Filter between people, animals, or both by name.</li>
+              <li>Search by name and filter between All, People, and Animals.</li>
               <li>Combines modular drawable pieces into one inspectable 3D assembly.</li>
-              <li>Direct <code>Export .glb</code> action from the Peds tab.</li>
+              <li>Direct <code>Export .glb</code> button in the Peds sidebar.</li>
             </ul>
           </div>
 
-          <div class="ui-mock" data-peds-mock aria-label="Interactive modular assembly preview">
-            <div class="mock-toolbar">
-              <div class="wb-checks" role="group" aria-label="Toggle geometric parts">
-                <label class="wb-check"><input type="checkbox" data-ped-part="0" checked><span>Head</span></label>
-                <label class="wb-check"><input type="checkbox" data-ped-part="1" checked><span>Torso</span></label>
-                <label class="wb-check"><input type="checkbox" data-ped-part="2" checked><span>Limbs</span></label>
-                <label class="wb-check"><input type="checkbox" data-ped-part="3" checked><span>Base</span></label>
-              </div>
-              <button type="button" class="wb-tool-btn" data-ped-wireframe aria-pressed="false">Wireframe</button>
-            </div>
-            <canvas
-              class="wb-canvas"
-              style="min-height: 270px; height: 270px;"
-              data-peds-canvas
-              tabindex="0"
-              role="img"
-              aria-label="Interactive synthetic articulated geometric mannequin preview"
-            ></canvas>
-            <div class="mock-status">
-              <span>rig_mannequin_01 (synthetic placeholder)</span>
-              <span>Export target: .glb</span>
-            </div>
+          <div class="cf-window" data-cf-widget="peds" aria-label="1:1 Interactive CrabForge Peds 3D workspace">
+            <div style="padding: 16px; color: var(--text-subtle);">Enable JavaScript to interact with the 1:1 Peds 3D preview.</div>
           </div>
         </article>
 
         <!-- Audio -->
         <article class="feature-block reveal" id="audio">
-          <div class="feature-copy">
-            <h2>Audio</h2>
-            <p>
-              Inspect and play <code>AWC</code> / Opus audio streams (<kbd>Ctrl+4</kbd>) with automatic grouping (Music and Long Streams, Multichannel/Stems, Engines and Granular, Dialogue and Voice, SFX Banks), waveform peak and RMS scrubbing, live volume control (<kbd>0-100%</kbd>) and mute (<kbd>M</kbd>), and export to <code>.wav</code>.
-            </p>
+          <div class="feature-head">
+            <div class="feature-copy">
+              <h2>Audio</h2>
+              <p>
+                Inspect and play <code>AWC</code> / Opus audio streams (<kbd>Ctrl+4</kbd>) with automatic grouping, sort and filter controls, docked right-hand audio preview pane, peak and RMS waveform scrubbing, live volume (<kbd>0-100%</kbd>) and mute (<kbd>M</kbd>), and export to <code>.wav</code>.
+              </p>
+            </div>
             <ul class="feature-points">
-              <li>Click or drag across the waveform envelope to scrub playback position.</li>
-              <li>Volume and mute preferences persist locally across sessions.</li>
+              <li>Automatic grouping into Music &amp; Long Streams, Multichannel / Stems, Engines &amp; Granular, Dialogue &amp; Voice, and SFX Banks.</li>
+              <li>Docked preview pane with interactive waveform scrub, Play/Pause/Stop, Auto-Start/Auto-Play, and per-track list.</li>
               <li>Decodes AWC streams cleanly to standard PCM <code>.wav</code> files.</li>
             </ul>
           </div>
 
-          <div class="ui-mock" data-waveform aria-label="Interactive synthetic waveform scrubber">
-            <div class="mock-toolbar">
-              <span class="mono">audio_bank_01.awc</span>
-              <span class="wb-item-type">AWC / Opus (synthetic visual envelope)</span>
-            </div>
-            <canvas class="waveform-canvas" role="img" aria-label="Interactive procedural waveform envelope. Click or drag to move playhead."></canvas>
-            <div class="transport-row">
-              <button type="button" class="wb-tool-btn" data-wf-play aria-pressed="false">Preview</button>
-              <button type="button" class="wb-tool-btn" data-wf-mute aria-pressed="false">Mute</button>
-              <div class="vol-group">
-                <label for="wf-vol">Volume</label>
-                <input id="wf-vol" class="range-slider" type="range" min="0" max="100" value="80" data-wf-volume>
-                <span class="mono" data-wf-vol-text>80%</span>
-              </div>
-            </div>
+          <div class="cf-window" data-cf-widget="audio" aria-label="1:1 Interactive CrabForge Audio workspace">
+            <div style="padding: 16px; color: var(--text-subtle);">Enable JavaScript to interact with the 1:1 Audio preview.</div>
           </div>
         </article>
 
         <!-- Radio -->
         <article class="feature-block reveal" id="radio">
-          <div class="feature-copy">
-            <h2>Radio</h2>
-            <p>
-              Dedicated Radio workspace (<kbd>Ctrl+5</kbd>) organizing stations, music banks, mixes, and individual tracks with clickable column header sorting, sequential playback, and ordered <code>.wav</code> export.
-            </p>
+          <div class="feature-head">
+            <div class="feature-copy">
+              <h2>Radio</h2>
+              <p>
+                Dedicated Radio workspace (<kbd>Ctrl+5</kbd>) organizing bank groups and stations on the left, sortable station playlists, banks, and all-songs views in the center, and the docked audio preview pane on the right.
+              </p>
+            </div>
             <ul class="feature-points">
-              <li>Click column headers to sort station tracks by Title, Artist, Kind, or Archive.</li>
+              <li>Switch between Station Playlists, Music Banks, Mixes, and All Songs with clickable column header sorting.</li>
               <li>Rename banks directly to station labels and keep labels synced with Explorer and Favorites.</li>
-              <li>Decode every track of a bank into ordered <code>.wav</code> files.</li>
+              <li>Decode every track of a bank into ordered <code>.wav</code> files via <code>Export WAVs...</code>.</li>
             </ul>
           </div>
 
-          <div class="ui-mock" data-mock-table-root aria-label="Interactive sortable Radio track table mockup">
-            <div class="mock-toolbar">
-              <label for="radio-filter" class="sr-only">Filter sample radio tracks</label>
-              <input id="radio-filter" type="search" class="mock-input" data-table-filter placeholder="Filter station tracks">
-              <span class="wb-item-type">station_01</span>
-            </div>
-            <div class="mock-table-wrap">
-              <table class="mock-table">
-                <thead>
-                  <tr>
-                    <th scope="col"><button type="button" class="sort-btn" data-sort-col="0">Title</button></th>
-                    <th scope="col"><button type="button" class="sort-btn" data-sort-col="1">Artist</button></th>
-                    <th scope="col"><button type="button" class="sort-btn" data-sort-col="2">Kind</button></th>
-                    <th scope="col"><button type="button" class="sort-btn" data-sort-col="3">Archive</button></th>
-                  </tr>
-                </thead>
-                <tbody>
-                  <tr class="is-selected">
-                    <td class="mono">track_01</td>
-                    <td>artist_01</td>
-                    <td>Song</td>
-                    <td class="mono">radio_bank_01.rpf</td>
-                  </tr>
-                  <tr>
-                    <td class="mono">track_02</td>
-                    <td>artist_02</td>
-                    <td>Song</td>
-                    <td class="mono">radio_bank_01.rpf</td>
-                  </tr>
-                  <tr>
-                    <td class="mono">intro_clip_01</td>
-                    <td>host_01</td>
-                    <td>Speech</td>
-                    <td class="mono">radio_bank_02.rpf</td>
-                  </tr>
-                  <tr>
-                    <td class="mono">stinger_01</td>
-                    <td>station_01</td>
-                    <td>Ident</td>
-                    <td class="mono">radio_bank_02.rpf</td>
-                  </tr>
-                </tbody>
-              </table>
-            </div>
-            <div class="mock-status">
-              <span data-table-status>Selected: track_01</span>
-              <span>Ordered WAV export supported</span>
-            </div>
+          <div class="cf-window" data-cf-widget="radio" aria-label="1:1 Interactive CrabForge Radio workspace">
+            <div style="padding: 16px; color: var(--text-subtle);">Enable JavaScript to interact with the 1:1 Radio preview.</div>
           </div>
         </article>
 
         <!-- Favorites -->
         <article class="feature-block reveal" id="favorites">
-          <div class="feature-copy">
-            <h2>Favorites and archive notes</h2>
-            <p>
-              Star any resource or texture (<kbd>Ctrl+D</kbd> or <kbd>F2</kbd>) from the Explorer or Viewer, assign custom names, filter by asset type in the dedicated Favorites tab (<kbd>Ctrl+6</kbd>), and attach notes to archives and folders.
-            </p>
+          <div class="feature-head">
+            <div class="feature-copy">
+              <h2>Favorites and archive notes</h2>
+              <p>
+                Star any resource or texture (<kbd>Ctrl+D</kbd> or <kbd>F2</kbd>) from Explorer or the Viewer, assign custom labels, filter by asset type in the dedicated Favorites tab (<kbd>Ctrl+6</kbd>), and attach notes to archives and folders.
+              </p>
+            </div>
             <ul class="feature-points">
-              <li>Stored locally as plain JSON (<code>favorites.json</code> and <code>notes.json</code>).</li>
-              <li>Custom labels stay synchronized across Explorer, Audio, Radio, and Favorites.</li>
+              <li>Filter by custom name, original name, or asset category (Audio, Video, Models, Textures, Other).</li>
+              <li>Stored locally as plain JSON (<code>favorites.json</code> and <code>notes.json</code>) and synced across all views.</li>
             </ul>
           </div>
 
-          <div class="ui-mock" aria-label="Favorites list layout mockup">
-            <div class="mock-toolbar">
-              <span class="wb-item-type">Favorites</span>
-              <span class="wb-item-type">Type filter: All</span>
-            </div>
-            <div class="mock-table-wrap">
-              <table class="mock-table">
-                <thead>
-                  <tr>
-                    <th scope="col"><span class="sort-btn" style="cursor:default">Name</span></th>
-                    <th scope="col"><span class="sort-btn" style="cursor:default">Type</span></th>
-                    <th scope="col"><span class="sort-btn" style="cursor:default">Location</span></th>
-                  </tr>
-                </thead>
-                <tbody>
-                  <tr>
-                    <td><span class="cell-name"><svg class="icon icon-sm icon-glyph" width="14" height="14" viewBox="0 0 24 24" aria-hidden="true"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>Bench prop reference</span></td>
-                    <td>Drawable</td>
-                    <td class="mono">archive_01.rpf</td>
-                  </tr>
-                  <tr>
-                    <td><span class="cell-name"><svg class="icon icon-sm icon-glyph" width="14" height="14" viewBox="0 0 24 24" aria-hidden="true"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>Calibration grid tile</span></td>
-                    <td>TTPF Texture</td>
-                    <td class="mono">store_01.ttpf</td>
-                  </tr>
-                </tbody>
-              </table>
-            </div>
-            <div class="mock-status">
-              <span>Starred entries and archive notes are saved locally</span>
-            </div>
+          <div class="cf-window" data-cf-widget="favorites" aria-label="1:1 Interactive CrabForge Favorites workspace">
+            <div style="padding: 16px; color: var(--text-subtle);">Enable JavaScript to interact with the 1:1 Favorites preview.</div>
           </div>
         </article>
 
         <!-- 3D Viewer -->
         <article class="feature-block reveal" id="viewer-3d">
-          <div class="feature-copy">
-            <h2>3D Viewer (GPU)</h2>
-            <p>
-              Inspect textured 3D drawables directly on the GPU with orbit, pan, and zoom controls, step through sibling files in the current folder or archive with keyboard navigation, toggle sub-meshes, and export models to <code>.glb</code>.
-            </p>
+          <div class="feature-head">
+            <div class="feature-copy">
+              <h2>3D Viewer (GPU)</h2>
+              <p>
+                Inspect textured 3D drawables directly on the GPU in <code>ViewerWindow</code> with orbit, pan, and zoom controls, sibling stepping (<kbd>&lt;</kbd> / <kbd>&gt;</kbd>), <code>Lock Camera</code>, <code>Wireframe</code> toggle, collapsible <code>Sub-Meshes</code> panel, and <code>.glb</code> export.
+              </p>
+            </div>
             <ul class="feature-points">
-              <li>Step across files using <kbd>&lt;</kbd> / <kbd>&gt;</kbd> buttons or <kbd>Left</kbd>, <kbd>Right</kbd>, <kbd>PageUp</kbd>, <kbd>PageDown</kbd> (and <kbd>Up</kbd>/<kbd>Down</kbd> for models, videos, and images).</li>
-              <li>Sub-mesh visibility toggles and material texture lookup.</li>
-              <li>Try the live interactive WebGPU 3D viewer on the <a href="index.html">Home page</a>.</li>
+              <li>Step across sibling files with <kbd>&lt;</kbd> / <kbd>&gt;</kbd> or <kbd>Left</kbd>, <kbd>Right</kbd>, <kbd>PageUp</kbd>, <kbd>PageDown</kbd>.</li>
+              <li>Toggle <code>Wireframe</code>, lock camera across assets, filter sub-meshes, and cycle per-mesh texture slots.</li>
+              <li>Try the full integrated workbench on the <a href="index.html">Home page</a>.</li>
             </ul>
           </div>
 
-          <div class="ui-mock" data-viewer-mock aria-label="Interactive 3D Viewer stepping preview">
-            <div class="mock-toolbar">
-              <div class="wb-controls">
-                <button type="button" class="wb-tool-btn" data-viewer-prev aria-label="Previous model">&lt;</button>
-                <button type="button" class="wb-tool-btn" data-viewer-next aria-label="Next model">&gt;</button>
-                <span class="mono" style="margin-left: 4px;" data-viewer-name>prop_lantern_02</span>
-              </div>
-              <button type="button" class="wb-tool-btn" data-viewer-wireframe aria-pressed="false">Wireframe</button>
-            </div>
-            <canvas
-              class="wb-canvas"
-              style="min-height: 250px; height: 250px;"
-              data-viewer-canvas
-              tabindex="0"
-              role="img"
-              aria-label="Interactive synthetic prop model viewer"
-            ></canvas>
-            <div class="mock-status">
-              <span>Step between sibling models with &lt; and &gt;</span>
-              <span>Export target: .glb</span>
-            </div>
+          <div class="cf-window" data-cf-widget="viewer-model" aria-label="1:1 Interactive CrabForge 3D Model ViewerWindow">
+            <div style="padding: 16px; color: var(--text-subtle);">Enable JavaScript to interact with the 1:1 3D ViewerWindow preview.</div>
           </div>
         </article>
 
         <!-- Textures -->
         <article class="feature-block reveal" id="textures">
-          <div class="feature-copy">
-            <h2>Textures (TTPF)</h2>
-            <p>
-              Decode <code>RDS5</code> texture stores (<code>.ttpf</code>) with AMD Gfx10/RDNA2 detiling, BC1-BC7, and Xbox BCPack BC1. Inspect textures over a transparency checkerboard with scroll-wheel zoom (<code>10%-1600%</code>), left-drag panning, double-click / <code>Fit</code> reset, RGBA channel isolation, and export to <code>.png</code>.
-            </p>
+          <div class="feature-head">
+            <div class="feature-copy">
+              <h2>Textures (TTPF)</h2>
+              <p>
+                Decode <code>RDS5</code> texture stores (<code>.ttpf</code>) with AMD Gfx10/RDNA2 detiling, BC1-BC7, and Xbox BCPack BC1. Inspect textures over a transparency checkerboard with scroll-wheel zoom (<code>10%-1600%</code>), double-click / <code>Fit</code> reset, independent <code>R</code> / <code>G</code> / <code>B</code> / <code>A</code> channel toggles, and export to <code>.png</code>.
+              </p>
+            </div>
             <ul class="feature-points">
-              <li>Inspect individual Red, Green, Blue, and Alpha channels cleanly.</li>
-              <li>Batch decode a single store or every store via CLI <code>ttpf dump</code> and <code>ttpf dump-all</code>.</li>
+              <li>Toggle individual Red, Green, Blue, and Alpha channels independently and reset with one click.</li>
+              <li>Browse embedded texture dictionaries on the left pane or batch decode via CLI <code>ttpf dump</code> and <code>ttpf dump-all</code>.</li>
             </ul>
           </div>
 
-          <div class="ui-mock" data-tex-inspector aria-label="Interactive TTPF texture channel inspector">
-            <div class="mock-toolbar">
-              <div class="wb-seg" role="group" aria-label="Isolate texture channel">
-                <button type="button" class="wb-seg-btn" data-tex-channel="rgb" aria-pressed="true">RGB</button>
-                <button type="button" class="wb-seg-btn" data-tex-channel="r" aria-pressed="false">R</button>
-                <button type="button" class="wb-seg-btn" data-tex-channel="g" aria-pressed="false">G</button>
-                <button type="button" class="wb-seg-btn" data-tex-channel="b" aria-pressed="false">B</button>
-                <button type="button" class="wb-seg-btn" data-tex-channel="a" aria-pressed="false">A</button>
-              </div>
-              <div class="wb-controls">
-                <button type="button" class="wb-tool-btn" data-tex-zoom="out" aria-label="Zoom out">-</button>
-                <button type="button" class="wb-tool-btn" data-tex-zoom="fit">Fit</button>
-                <button type="button" class="wb-tool-btn" data-tex-zoom="in" aria-label="Zoom in">+</button>
-              </div>
-            </div>
-            <div class="tex-stage" style="min-height: 240px;">
-              <canvas class="tex-canvas" data-tex-canvas aria-label="Synthetic geometric calibration texture over transparency checkerboard"></canvas>
-            </div>
-            <div class="mock-status">
-              <span class="mono">texture_0a1b2c</span>
-              <span>Double-click tile to reset zoom</span>
-            </div>
+          <div class="cf-window" data-cf-widget="viewer-image" aria-label="1:1 Interactive CrabForge Texture ViewerWindow">
+            <div style="padding: 16px; color: var(--text-subtle);">Enable JavaScript to interact with the 1:1 Texture ViewerWindow preview.</div>
           </div>
         </article>
 
         <!-- Video -->
         <article class="feature-block reveal" id="video">
-          <div class="feature-copy">
-            <h2>Video (Bink 2)</h2>
-            <p>
-              Inspect <code>.bk2</code> video headers directly, play videos in-app with synchronized audio, Play/Stop (<kbd>Space</kbd>), timeline scrubbing, and live volume/mute (using locally installed <code>radvideo64.exe</code>), and export to H.264/AAC <code>.mp4</code> or <code>.mov</code> (with local <code>radvideo64.exe</code> and <code>ffmpeg.exe</code>) or raw <code>.bk2</code> with no external tools.
-            </p>
+          <div class="feature-head">
+            <div class="feature-copy">
+              <h2>Video (Bink 2)</h2>
+              <p>
+                Inspect <code>.bk2</code> video headers directly, play videos in <code>ViewerWindow</code> with synchronized audio, Play/Pause/Stop (<kbd>Space</kbd>), dark overlay seek bar, and live volume/mute (using locally installed <code>radvideo64.exe</code>), and export to H.264/AAC <code>.mp4</code>, <code>.mov</code>, or raw <code>.bk2</code>.
+              </p>
+            </div>
             <ul class="feature-points">
               <li>No proprietary RAD Video Tools or FFmpeg binaries are bundled with CrabForge.</li>
-              <li>See the <a href="install.html#external-tools">Install guide</a> for optional tool setup.</li>
+              <li>See the <a href="install.html#external-tools">Install guide</a> for optional local tool setup.</li>
             </ul>
           </div>
 
-          <div class="ui-mock" data-video-mock aria-label="Bink 2 playback toolbar mockup">
-            <div class="mock-toolbar">
-              <span class="mono">clip_intro_01.bk2</span>
-              <span class="wb-item-type">Bink 2 container</span>
-            </div>
-            <div class="transport-row">
-              <button type="button" class="wb-tool-btn" data-video-play aria-pressed="false">Play</button>
-              <div class="timeline-track">
-                <label for="bk2-scrub" class="sr-only">Video timeline position</label>
-                <input id="bk2-scrub" class="range-slider" type="range" min="0" max="100" value="25" data-video-scrub>
-              </div>
-            </div>
-            <div class="mock-status">
-              <span data-video-status>Paused</span>
-              <span>Export: .mp4, .mov, or raw .bk2</span>
-            </div>
+          <div class="cf-window" data-cf-widget="viewer-video" aria-label="1:1 Interactive CrabForge Bink 2 Video ViewerWindow">
+            <div style="padding: 16px; color: var(--text-subtle);">Enable JavaScript to interact with the 1:1 Video ViewerWindow preview.</div>
           </div>
         </article>
 
         <!-- Shaders -->
         <article class="feature-block reveal" id="shaders">
-          <div class="feature-copy">
-            <h2>Shaders</h2>
-            <p>
-              Inspect RDNA2 pipeline shader caches with built-in <code>GFX10.3</code> ISA disassembly and pseudo-HLSL translation, alongside model shader parameters and bound texture listings.
-            </p>
+          <div class="feature-head">
+            <div class="feature-copy">
+              <h2>Shaders</h2>
+              <p>
+                Inspect RDNA2 pipeline shader caches (<code>PS09</code>) in <code>ViewerWindow</code> with a filterable shader list on the left, built-in <code>GFX10.3</code> ISA disassembly on the right, and a <code>Pseudo-HLSL</code> toggle checkbox in the toolbar.
+              </p>
+            </div>
             <ul class="feature-points">
-              <li>Available in both the GUI inspector and CLI commands <code>rageforge shaders</code> and <code>rageforge materials</code>.</li>
+              <li>Filter by stage tag (<code>PS</code>, <code>CS</code>, <code>NGG</code>, <code>RT</code>) or PSO hash.</li>
+              <li>Also available via CLI commands <code>rageforge shaders</code> and <code>rageforge materials</code>.</li>
             </ul>
           </div>
 
-          <div class="ui-mock" data-shader-mock aria-label="Shader view switcher mockup">
-            <div class="mock-toolbar">
-              <span class="mono">shader_entry_01</span>
-              <div class="wb-seg" role="group" aria-label="Shader representation">
-                <button type="button" class="wb-seg-btn" data-shader-tab="isa" aria-pressed="true">GFX10.3 ISA</button>
-                <button type="button" class="wb-seg-btn" data-shader-tab="hlsl" aria-pressed="false">Pseudo-HLSL</button>
-              </div>
-            </div>
-            <div class="shader-code" data-shader-panel="isa">
-<pre><code><span class="sh-cm">; Illustrative RDNA2 GFX10.3 disassembly layout</span>
-<span class="sh-kw">s_clause</span>       0x1
-<span class="sh-kw">s_load_dwordx4</span> s[4:7], s[0:1], 0x00
-<span class="sh-kw">s_waitcnt</span>      lgkmcnt(0)
-<span class="sh-op">v_mul_f32</span>      v0, v0, s4
-<span class="sh-op">v_add_f32</span>      v1, v1, s5
-<span class="sh-kw">s_endpgm</span></code></pre>
-            </div>
-            <div class="shader-code" data-shader-panel="hlsl" hidden>
-<pre><code><span class="sh-cm">// Illustrative pseudo-HLSL output (--hlsl)</span>
-<span class="sh-kw">float4</span> main(<span class="sh-kw">float4</span> input0 : TEXCOORD0) : SV_Target {
-  <span class="sh-kw">float</span> x = input0.x * cb0.x;
-  <span class="sh-kw">float</span> y = input0.y + cb0.y;
-  <span class="sh-kw">return</span> <span class="sh-kw">float4</span>(x, y, input0.z, 1.0);
-}</code></pre>
-            </div>
-            <div class="mock-status">
-              <span class="mono">rageforge shaders &lt;shaders.rpf&gt; [n] [--hlsl]</span>
-            </div>
+          <div class="cf-window" data-cf-widget="viewer-shader" aria-label="1:1 Interactive CrabForge Shader ViewerWindow">
+            <div style="padding: 16px; color: var(--text-subtle);">Enable JavaScript to interact with the 1:1 Shader ViewerWindow preview.</div>
           </div>
         </article>
       </div>
@@ -644,5 +406,6 @@
 
   <script src="assets/js/webgpu-viewport.js"></script>
   <script src="assets/js/site.js"></script>
+  <script src="assets/js/cf-gui.js"></script>
 </body>
 </html>
