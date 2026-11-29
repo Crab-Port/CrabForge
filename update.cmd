@@ -10,9 +10,8 @@ echo [1/3] Closing running RageForge instances...
 taskkill /IM RageForge.Gui.exe /F >nul 2>&1
 timeout /t 1 /nobreak >nul
 
-echo [2/3] Pulling latest changes from Git (legacy branch)...
-rem The C# edition lives on the legacy branch; main is the Goose edition.
-git pull --ff-only origin legacy
+echo [2/3] Pulling latest changes from Git...
+git pull --ff-only
 if errorlevel 1 (
     echo.
     echo [!] Git pull failed.

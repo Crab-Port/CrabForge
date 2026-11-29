@@ -18,9 +18,6 @@ public sealed record StagedUpdate(UpdateInfo Info, string ScriptPath);
 public static class Updater
 {
     private const string Repository = "Crab-Port/CrabForge";
-    // This C# edition lives on the legacy branch; main is the Goose edition,
-    // which a C# checkout must never pull.
-    private const string Branch = "legacy";
     private const string ReleasesPage = "https://github.com/" + Repository + "/releases";
     private const string AssetName = "RageForge-gui-win-x64.zip";
 
@@ -128,7 +125,7 @@ public static class Updater
         try
         {
             await RunHiddenAsync("git", $"-C \"{repoRoot}\" fetch origin --quiet", ct);
-            var (code, stdout) = await RunHiddenAsync("git", $"-C \"{repoRoot}\" rev-list --count HEAD..origin/{Branch}", ct);
+            var (code, stdout) = await RunHiddenAsync("git", $"-C \"{repoRoot}\" rev-list --count HEAD..@{{u}}", ct);
             return code == 0 && int.TryParse(stdout.Trim(), out var count) ? count : 0;
         }
         catch
@@ -155,7 +152,7 @@ public static class Updater
                 $"echo [%date% %time%] Starting git update >\"{log}\"\r\n" +
                 ":wait\r\n" +
                 $"tasklist /FI \"PID eq {Environment.ProcessId}\" | find \"{Environment.ProcessId}\" >nul && (ping -n 2 127.0.0.1 >nul & goto wait)\r\n" +
-                $"git -C \"{repoRoot}\" pull --ff-only origin {Branch} >>\"{log}\" 2>&1\r\n" +
+                $"git -C \"{repoRoot}\" pull --ff-only >>\"{log}\" 2>&1\r\n" +
                 $"if errorlevel 1 (echo [!] Git pull failed. >>\"{log}\" & goto cleanup)\r\n" +
                 $"dotnet build \"{repoRoot}\\RageForge.slnx\" -c Release >>\"{log}\" 2>&1\r\n" +
                 $"if errorlevel 1 (echo [!] Build failed. >>\"{log}\" & goto cleanup)\r\n" +
