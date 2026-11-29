@@ -69,6 +69,13 @@ Namespaces, one per C# folder: `rpf9`, `carve`, `ttpf`, `imaging`, `awc`
   * Any `thread_fn` reachable from main makes `goose run` refuse the whole
     program. Keep core sequential; parallel variants live in their own file
     (`core/carve/parallel.goose`) imported only by the CLI and GUI roots.
+  * `a[x as i64..y]` parses `i64..` as a type: write `a[(x as i64)..y]`.
+  * A namespaced function hides every global overload of its name inside
+    that namespace (a `hash` or `contains` or `format` of yours breaks
+    dictionary and print there); rename it or call `::hash(x)`.
+  * `block` is a keyword. C-like enums have no `as u8` and no `<`.
+  * A global function in a namespaced file is declared `fn ::test_x()`.
+  * `let e: const T[:] = [];` is rooted at a temporary; slice a named empty array.
   * `os` functions are global: `read_file(...)`, not `os::read_file(...)`.
 * **Native C** lives in `native/platform.c`, bound in `core/platform.goose`
   (`platform::stat(path) -> FileInfo { size, mtime_ns }, bool`). Every root

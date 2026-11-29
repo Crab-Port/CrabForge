@@ -1,0 +1,628 @@
+import std;
+import os;
+import math;
+import vec;
+import binary;
+import core.zlib;
+import core.rpf9.header;
+import core.carve.kind;
+import core.carve.carver;
+import core.carve.resource;
+import core.hashing.joaat;
+import core.world.map_grid;
+import core.world.map_placement;
+import core.world.placement_schema;
+import core.world.archetype_defs;
+import core.index.asset_category;
+import core.index.game_index;
+import core.index.cache;
+import core.index.indexer;
+import tests.check;
+namespace world_test;
+
+let SYS: u64 = 0x50000000;
+let TMP = "/tmp/crabforge_world_test";
+
+fn put16(b: u8[:], at: i64, v: u16) { for k in 2 { b[at + k] = ((v >> (8 * k)) & 0xff) as! u8; } }
+fn put32(b: u8[:], at: i64, v: u32) { check::put32(b, at, v); }
+fn put64(b: u8[:], at: i64, v: u64) { for k in 8 { b[at + k] = ((v >> (8 * k)) & 0xff) as! u8; } }
+fn putf(b: u8[:], at: i64, v: f32) {
+    var t: u8[>..] = [];
+    binary::write_f32le(t, v);
+    for c, k in t { b[at + k] = c; }
+}
+fn ptr(o: i64) -> u64 { SYS | o as u64 }
+
+fn zeros(n: i64) -> u8[>..] {
+    var b: u8[>..] = [];
+    push_n(b, 0, n);
+    return b;
+}
+
+fn near(a: f32, b: f32) -> bool { abs(a - b) < 0.001 }
+
+fn res(sys: const u8[:]) -> carve::Res {
+    return carve::Res { sys: sys, gfx: sys[0..0] };
+}
+
+fn test_grid() {
+    var g = world::MapGrid<float4> { .. };
+    let one = [float4 { 190.0, 50.0, 0.0, 20.0 }];
+    world::build(g, one, 200.0) { it };
+    check::eq(world::items_of(g, world::GridCell { 0, 0 }).len, 1, "grid block in cell 0,0");
+    check::eq(world::items_of(g, world::GridCell { 1, 0 }).len, 1, "grid block in cell 1,0");
+    check::eq(world::items_of(g, world::GridCell { 2, 0 }).len, 0, "grid block not in cell 2,0");
+
+    let three = [float4 { 100.0, 100.0, 0.0, 10.0 }, float4 { 500.0, 100.0, 0.0, 10.0 },
+                 float4 { 2500.0, 100.0, 0.0, 10.0 }];
+    world::build(g, three, 200.0) { it };
+    let cells = world::cells_within(g, float2 { 450.0, 100.0 }, 300.0);
+    check::eq(cells.len, 2, "grid two cells within radius");
+    if cells.len == 2 {
+        check::that(cells[0] == world::GridCell { 2, 0 } && cells[1] == world::GridCell { 0, 0 }, "grid nearest first");
+    }
+
+    let none: float4[>..] = [];
+    world::build(g, none, 200.0) { it };
+    check::that(world::cell_of(g, float2 { -0.5, -201.0 }) == world::GridCell { -1, -2 }, "grid negative cells");
+    check::that(world::grid_contains(g, world::GridCell { -1, 0 }, float3 { -10.0, 10.0, 0.0 }), "grid contains");
+
+    let nan = [float4 { NAN, 0.0, 0.0, 10.0 }];
+    world::build(g, nan, 200.0) { it };
+    check::eq(world::cell_count(g), 0, "grid ignores non-finite bounds");
+}
+
+fn interior() -> u8[>..] {
+    var sys = zeros(0x1000);
+    let table = 0x100;
+    let entities = 0x200;
+    let rooms = 0x400;
+    put64(sys, 0x38, ptr(table));
+    put16(sys, 0x4c, 2);
+    put32(sys, table, world::ENTITIES_FIELD);
+    put32(sys, table + 4, 2 * 0x90);
+    put64(sys, table + 8, ptr(entities));
+    put32(sys, table + 16, world::ROOMS_FIELD);
+    put32(sys, table + 20, 2 * 0x70);
+    put64(sys, table + 24, ptr(rooms));
+    for i in 2 {
+        let b = entities + i * 0x90;
+        putf(sys, b + 0x1c, 1.0);
+        putf(sys, b + 0x38, 2.047 + i);
+        putf(sys, b + 0x3c, 9.581);
+        putf(sys, b + 0x40, 6.176);
+        put32(sys, b + 0x44, hashing::joaat(if i == 0 { "test_place_armory" } else { "test_place_armory2" }));
+        putf(sys, b + 0x54, 1.0);
+        putf(sys, b + 0x58, 1.0);
+        put32(sys, b + 0x5c, 0xffffffff);
+    }
+    put32(sys, rooms + 0x70, 0x33333333);
+    return sys;
+}
+
+fn test_placement() {
+    check::eq(hashing::joaat("diffuseTex"), 0xc8e8c282, "joaat diffuseTex");
+    check::eq(hashing::joaat("test_place_armory"), 0xde06697f, "joaat lower");
+    check::eq(hashing::joaat("TEST_PLACE_ARMORY"), 0xde06697f, "joaat upper");
+
+    let sys = interior();
+    var mp = world::MapPlacement { .. };
+    check::that(world::parse_placement(res(sys), mp), "placement parses");
+    check::that(world::is_interior(mp), "placement is interior");
+    check::eq(mp.entities.len, 2, "placement entities");
+    check::eq(mp.rooms.len, 2, "placement rooms");
+    if mp.entities.len == 2 && mp.rooms.len == 2 {
+        check::eq(mp.entities[0].archetype, 0xde06697f, "placement archetype");
+        check::that(near(mp.entities[0].position.x, 2.047), "placement x 0");
+        check::that(near(mp.entities[1].position.x, 3.047), "placement x 1");
+        check::eq(mp.entities[0].rotation.w, 1.0, "placement rotation w");
+        check::eq(mp.entities[0].parent, -1, "placement parent");
+        check::eq(mp.rooms[1], 0x33333333, "placement room name");
+    }
+    check::that(world::probe_placement(res(sys)), "placement probe");
+
+    let empty = zeros(0x200);
+    var none = world::MapPlacement { .. };
+    check::that(!world::parse_placement(res(empty), none), "placement rejects no entity table");
+}
+
+fn test_categorizer() {
+    let cases = [
+        ["van9_hi", "Vehicles"], ["coach4_mid", "Vehicles"], ["testcar1_spoiler_mu_07_mid", "Vehicles"],
+        ["w_ar_sample_01", "Weapons"], ["a_m_y_tester_01", "Characters"], ["prop_sample_01", "Props"],
+        ["test_ship_m_deck_int_01_detail_01a", "World"], ["test_ship_m_upper_deck_01", "AirSea"],
+        ["test_int_floor_01_roof_01", "World"], ["xy_42c_plot1_building_01_roof_c", "World"],
+        ["zz_07_building_01_roofhelipad", "World"], ["qa01_gas_1_test_01", "World"],
+        ["test_door_double_closed", "Props"], ["testvar_am_door_test_01a", "Props"],
+        ["b_test_2_slod_children_a_test_3_rooftop_access_01_lod_cln", "OtherModels"],
+        ["testcar2_exhaust_rr_mu_04_hi", "Vehicles"],
+    ];
+    for c in cases {
+        let got = str(index::model_category(c[0]));
+        check::that(ends_with(got, c[1]) && got[got.len - c[1].len - 1] == '.', str("categorizer ", c[0], " -> ", c[1], ", got ", got));
+    }
+    check::that(index::category_of(carve::Kind.Resource, "x", "mp", index::Category.Binary, false) == index::Category.MapPlacements, "category mp tag");
+    check::that(index::category_of(carve::Kind.Bin, "x", "", index::Category.Binary, false) == index::Category.Binary, "category plain binary");
+    check::that(index::category_of(carve::Kind.Resource, "w_pi_x", "ft", index::Category.AirSea, true) == index::Category.AirSea, "category skeleton wins");
+    check::that(index::is_model(index::Category.OtherModels) && !index::is_model(index::Category.TextureDicts), "category is_model");
+    check::that(index::label(index::Category.AirSea) == "Air & Sea", "category label");
+
+    var skel = zeros(28000);
+    for c, i in "wheel_lf" { skel[100 + i] = c; }
+    let v, vok = index::vehicle_from_skeleton(skel, "testcar");
+    check::that(vok && v == index::Category.Vehicles, "skeleton vehicle");
+    let p, pok = index::vehicle_from_skeleton(skel, "testcar_dmg");
+    check::that(!pok, "skeleton part is no vehicle");
+}
+
+fn archetype_sys() -> u8[>..] {
+    var sys = zeros(0x400);
+    let table = 0x300;
+    let records = 0x60;
+    put64(sys, 0x38, ptr(table));
+    put16(sys, 0x4c, 1);
+    put32(sys, table, world::ARCHETYPE_FIELD);
+    put32(sys, table + 4, 2 * world::ARCHETYPE_RECORD_SIZE);
+    put64(sys, table + 8, ptr(records));
+    putf(sys, records + 0x38, 450.0);
+    putf(sys, records + 0x64, 45.27);
+    put32(sys, records + 0x74, 0x11111111);
+    putf(sys, records + world::ARCHETYPE_RECORD_SIZE + 0x38, 1000.0);
+    put32(sys, records + world::ARCHETYPE_RECORD_SIZE + 0x74, 0x22222222);
+    return sys;
+}
+
+fn test_archetypes() {
+    let sys = archetype_sys();
+    var defs: world::ArchetypeDef[>..] = [];
+    check::that(world::parse_archetype_defs(res(sys), defs), "archetypes parse");
+    check::eq(defs.len, 2, "archetypes count");
+    if defs.len == 2 {
+        check::that(defs[0] == world::ArchetypeDef { 0x11111111, 450.0, 45.27 }, "archetype 0");
+        check::eq(defs[1].lod_distance, 1000.0, "archetype 1 lod distance");
+    }
+}
+
+fn lod_block(schema: bool, tint_at: i64, level_at: i64) -> u8[>..] {
+    var sys = zeros(0x2000);
+    let fields = 0x100;
+    let blk = 0x200;
+    let parents = 0x300;
+    let entities = 0x400;
+    let structs = 0x700;
+    let members = 0x800;
+    put64(sys, 0x38, ptr(fields));
+    put16(sys, 0x4c, 3);
+    put32(sys, fields, world::BLOCK_FIELD);
+    put32(sys, fields + 4, 0x100);
+    put64(sys, fields + 8, ptr(blk));
+    put32(sys, fields + 16, world::PARENT_BLOCKS_FIELD);
+    put32(sys, fields + 20, 16);
+    put64(sys, fields + 24, ptr(parents));
+    put32(sys, fields + 32, world::ENTITIES_FIELD);
+    put32(sys, fields + 36, 3 * 0x90);
+    put64(sys, fields + 40, ptr(entities));
+
+    put64(sys, blk + 0x10, 0x1122334455667788);
+    put32(sys, blk + 0x18, 2);
+    put64(sys, parents, 0xaaaa000000000001);
+    put64(sys, parents + 8, 0xbbbb000000000002);
+
+    let tints: u32[3] = [0, 3, 7];
+    let levels: u8[3] = [0, 1, 5];
+    let links: u32[3] = [0xffff0004, 0x00020006, 0xffffffff];
+    for i in 3 {
+        let b = entities + i * 0x90;
+        putf(sys, b + 0x1c, 1.0);
+        putf(sys, b + 0x54, 1.0);
+        putf(sys, b + 0x58, 1.0);
+        put32(sys, b + 0x5c, links[i]);
+        put32(sys, b + tint_at, tints[i]);
+        sys[b + level_at] = levels[i];
+    }
+
+    if schema {
+        put64(sys, 0x28, ptr(structs));
+        put16(sys, 0x48, 1);
+        put32(sys, structs, world::ENTITIES_FIELD);
+        put64(sys, structs + 0x10, ptr(members));
+        put32(sys, structs + 0x18, 0x90);
+        put16(sys, structs + 0x1e, 2);
+        put32(sys, members, world::TINT_MEMBER);
+        put32(sys, members + 4, tint_at as u32);
+        put32(sys, members + 8, 0x15);
+        put32(sys, members + 16, world::LOD_LEVEL_MEMBER);
+        put32(sys, members + 20, level_at as u32);
+        put32(sys, members + 24, 0x60);
+    }
+    return sys;
+}
+
+fn entity(x: f32, y: f32, level: world::LodLevel, parent: i32 = -1) -> world::MapEntity {
+    world::MapEntity { archetype: 1, position: float3 { x, y, 0.0 }, rotation: float4 { 0.0, 0.0, 0.0, 1.0 },
+                       scale_xy: 1.0, scale_z: 1.0, parent: parent, lod_distance: 100.0, flags: 0, guid: 0,
+                       level: level }
+}
+
+fn test_tint_and_lod() {
+    let with_schema = lod_block(true, 0x74, 0x80);
+    var mp = world::MapPlacement { .. };
+    check::that(world::parse_placement(res(with_schema), mp), "schema block parses");
+    if mp.entities.len == 3 {
+        check::that(mp.entities[0].tint == 0 && mp.entities[1].tint == 3 && mp.entities[2].tint == 7, "schema tints");
+        check::that(mp.entities[0].level == world::LodLevel.Hd && mp.entities[1].level == world::LodLevel.Lod
+                    && mp.entities[2].level == world::LodLevel.OrphanHd, "schema lod levels");
+    } else {
+        check::that(false, "schema block has three entities");
+    }
+    var members: world::SchemaMember[>..] = [];
+    let st, found = world::schema_struct(res(with_schema), world::ENTITIES_FIELD, members);
+    check::that(found, "schema struct found");
+    check::eq(st.size, 0x90, "schema struct size");
+    let off, has_off = world::offset_of(st, members, world::TINT_MEMBER);
+    check::that(has_off && off == 0x74, "schema tint offset");
+
+    let plain = lod_block(false, world::DEFAULT_TINT_OFFSET, world::DEFAULT_LOD_LEVEL_OFFSET);
+    var mp2 = world::MapPlacement { .. };
+    check::that(world::parse_placement(res(plain), mp2), "default block parses");
+    if mp2.entities.len == 3 {
+        check::that(mp2.entities[0].tint == 0 && mp2.entities[1].tint == 3 && mp2.entities[2].tint == 7, "default tints");
+        check::that(mp2.entities[1].level == world::LodLevel.Lod, "default lod level");
+        check::that(world::is_lod(mp2.entities[1]) && !world::is_lod(mp2.entities[2]), "is_lod");
+        check::eq(world::lod_parent_index(mp2.entities[0]), 4, "lod parent link");
+        check::eq(world::lod_parent_index(mp2.entities[1]), -1, "no lod parent with high half");
+        check::eq(world::lod_parent_index(mp2.entities[2]), -1, "no lod parent for all ones");
+    }
+    check::eq(mp2.name, 0x1122334455667788, "block name");
+    check::that(mp2.parent_blocks.len == 2 && mp2.parent_blocks[0] == 0xaaaa000000000001
+                && mp2.parent_blocks[1] == 0xbbbb000000000002, "parent blocks");
+
+    let child = entity(100.0, 100.0, world::LodLevel.Hd, 0xffff0001 as! i32);
+    let hd = [entity(0.0, 0.0, world::LodLevel.Hd), entity(100.0, 100.0, world::LodLevel.Hd)];
+    let far = [entity(0.0, 0.0, world::LodLevel.Lod), entity(900.0, 900.0, world::LodLevel.Lod)];
+    let close = [entity(0.0, 0.0, world::LodLevel.Lod), entity(101.0, 100.0, world::LodLevel.Lod)];
+    let missing: world::MapEntity[>..] = [];
+    let four: const world::MapEntity[:][4] = [hd, missing, close, far];
+    let b1, e1, ok1 = world::resolve_lod_parent(child, four);
+    check::that(ok1 && b1 == 2 && e1 == 1, "lod parent nearest among blocks");
+    let two: const world::MapEntity[:][2] = [hd, far];
+    let b2, e2, ok2 = world::resolve_lod_parent(child, two);
+    check::that(ok2 && b2 == 1 && e2 == 1, "lod parent far block");
+    let only_hd: const world::MapEntity[:][1] = [hd];
+    let b3, e3, ok3 = world::resolve_lod_parent(child, only_hd);
+    check::that(!ok3, "no lod parent among hd entities");
+    var linked = child;
+    linked.parent = 0x00030001;
+    let only_close: const world::MapEntity[:][1] = [close];
+    let b4, e4, ok4 = world::resolve_lod_parent(linked, only_close);
+    check::that(!ok4, "no lod parent without the high half");
+}
+
+// .NET BinaryWriter.Write(string): 7-bit-encoded byte count, then the bytes.
+fn put_string(out: u8[>..]&, s: const u8[:]) {
+    var n = s.len;
+    while n >= 0x80 { out.push(((n & 0x7f) | 0x80) as! u8); n >>= 7; }
+    out.push(n as! u8);
+    out.append(s);
+}
+
+let CS_ARCHIVE = "update/x64/dlcpacks/patch/dlc.rpf";
+let CS_LENGTH: i64 = 0x1000000;
+let CS_STAMP: i64 = 638700000000000000;
+
+// A cache file as the C# build writes it, laid out field by field.
+fn csharp_cache(long_name: const u8[:]) -> u8[>..] {
+    var f: u8[>..] = [];
+    f.append("RFIX");
+    binary::write_i32le(f, 9);
+    put_string(f, CS_ARCHIVE);
+    binary::write_i64le(f, CS_LENGTH);
+    binary::write_i64le(f, CS_STAMP);
+    binary::write_i32le(f, 2);
+
+    binary::write_u64le(f, 0x12340);
+    binary::write_u64le(f, 0x10000);
+    binary::write_u8(f, 0);              // ResourceKind.Resource
+    put_string(f, "2b");
+    put_string(f, long_name);
+    put_string(f, "dr");
+    binary::write_u8(f, 8);              // AssetCategory.OtherModels
+    for k in 4 { binary::write_f32le(f, k + 1); }
+    binary::write_i32le(f, 1);
+    binary::write_u64le(f, 0x12340);
+    binary::write_u64le(f, 0x800);
+    binary::write_u64le(f, 0x10000);
+    binary::write_i32le(f, 2);
+    binary::write_u32le(f, 0xdeadbeef);
+    binary::write_i32le(f, 0x700);
+    binary::write_u32le(f, 1);
+    binary::write_i32le(f, -1);
+    binary::write_i32le(f, 1);
+    binary::write_u32le(f, 0x11111111);
+    binary::write_f32le(f, 450.0);
+    binary::write_f32le(f, 45.27);
+
+    binary::write_u64le(f, 0x50000);
+    binary::write_u64le(f, 777);
+    binary::write_u8(f, 10);             // ResourceKind.Audio
+    put_string(f, "2st");
+    put_string(f, "sound_50000_2st");
+    put_string(f, "");
+    binary::write_u8(f, 10);             // AssetCategory.Audio
+    for k in 4 { binary::write_f32le(f, 0.0); }
+    for k in 3 { binary::write_i32le(f, 0); }
+    return f;
+}
+
+fn path_in(dir: const u8[:], name: const u8[:]) -> u8[>..] { str(dir, "/", name) }
+
+fn test_cache() {
+    var long_name: u8[>..] = [];
+    long_name.append("v_");
+    for k in 198 { long_name.push('z'); }
+    let file = csharp_cache(long_name);
+    check::eq(file[4 + 4 + 1 + CS_ARCHIVE.len + 8 + 8 + 4 + 8 + 8 + 1 + 3], 0xc8, "csharp fixture has a two-byte length");
+
+    let cs_path = path_in(TMP, "csharp.rfx");
+    assert(write_file(cs_path, file));
+    var ix = index::Index { .. };
+    check::that(index::load_cache(ix, cs_path, CS_LENGTH, CS_STAMP), "csharp cache loads");
+    check::eq(ix.entries.len, 2, "csharp cache entries");
+    if ix.entries.len == 2 {
+        let a = ix.entries[0];
+        let b = ix.entries[1];
+        check::that(index::archive_path(ix, a) == CS_ARCHIVE, "csharp cache archive path");
+        check::that(index::name(ix, a) == long_name, "csharp cache long name");
+        check::that(a.kind == carve::Kind.Resource && a.category == index::Category.OtherModels, "csharp cache kind and category");
+        check::that(a.sub == "2b" && a.tag == "dr", "csharp cache sub and tag");
+        check::that(a.offset == 0x12340 && a.size == 0x10000, "csharp cache offset and size");
+        check::that(a.bounds == float4 { 1.0, 2.0, 3.0, 4.0 } && index::has_bounds(a), "csharp cache bounds");
+        let s = index::streams_of(ix, a);
+        check::that(s.len == 1 && s[0] == carve::ZStream { 0x12340, 0x800, 0x10000 }, "csharp cache streams");
+        let c = index::children_of(ix, a);
+        check::that(c.len == 2 && c[0] == index::Child { 0xdeadbeef, 0x700 } && c[1] == index::Child { 1, -1 }, "csharp cache children");
+        let d = index::archetypes_of(ix, a);
+        check::that(d.len == 1 && d[0] == world::ArchetypeDef { 0x11111111, 450.0, 45.27 }, "csharp cache archetypes");
+        check::that(str(index::display(ix, a)) == str(long_name, ".#dr"), "display with tag");
+        check::that(index::name(ix, b) == "sound_50000_2st" && b.tag.len == 0 && index::is_raw(b), "csharp cache raw entry");
+        check::that(str(index::display(ix, b)) == "sound_50000_2st", "display without tag");
+        check::that(b.kind == carve::Kind.Audio && b.category == index::Category.Audio, "csharp cache audio");
+        let ce = index::to_carved(b);
+        check::that(ce.raw_size == 777 && ce.count == 0 && ce.kind == carve::Kind.Audio, "to_carved raw");
+        let ca = index::to_carved(a);
+        check::that(ca.raw_size == 0 && ca.first == a.first_stream && ca.count == 1 && ca.usize == 0x10000, "to_carved streams");
+    }
+
+    let back = path_in(TMP, "back.rfx");
+    check::that(index::save_cache(ix, 0, back), "cache saves");
+    var saved: u8[>..] = [];
+    check::that(read_file(back, saved), "saved cache readable");
+    check::that(saved == file, "saved cache is byte-identical to the C# layout");
+
+    let before = index::mark(ix);
+    check::that(!index::load_cache(ix, cs_path, CS_LENGTH, CS_STAMP + 1), "stale stamp is no cache");
+    check::that(!index::load_cache(ix, cs_path, CS_LENGTH + 1, CS_STAMP), "stale length is no cache");
+    check::that(!index::load_cache(ix, path_in(TMP, "missing.rfx"), CS_LENGTH, CS_STAMP), "missing file is no cache");
+    var any_cut_loaded = false;
+    let cut_path = path_in(TMP, "cut.rfx");
+    for n in file.len {
+        assert(write_file(cut_path, file[..n]));
+        if index::load_cache(ix, cut_path, CS_LENGTH, CS_STAMP) { any_cut_loaded = true; }
+    }
+    check::that(!any_cut_loaded, "every truncated cache is no cache");
+    var bad = copy(file);
+    bad[4] = 8;
+    assert(write_file(cut_path, bad));
+    check::that(!index::load_cache(ix, cut_path, CS_LENGTH, CS_STAMP), "other format version is no cache");
+    var bad_kind = copy(file);
+    bad_kind[4 + 4 + 1 + CS_ARCHIVE.len + 8 + 8 + 4 + 8 + 8] = 13;
+    assert(write_file(cut_path, bad_kind));
+    check::that(!index::load_cache(ix, cut_path, CS_LENGTH, CS_STAMP), "unknown kind is no cache");
+    var long_len: u8[>..] = [];
+    long_len.append(file[..8]);
+    long_len.append("\xff\xff\xff\xff\x1f");
+    assert(write_file(cut_path, long_len));
+    check::that(!index::load_cache(ix, cut_path, CS_LENGTH, CS_STAMP), "overlong string length is no cache");
+    let after = index::mark(ix);
+    check::that(after == before, "failed loads leave the index unchanged");
+    delete_file(cs_path);
+    delete_file(back);
+    delete_file(cut_path);
+
+    var n0: u8[>..] = [];
+    index::format_n0(n0, 1234567);
+    n0.push(' ');
+    index::format_n0(n0, 999);
+    n0.push(' ');
+    index::format_n0(n0, 0);
+    check::that(n0 == "1,234,567 999 0", "N0 formatting");
+}
+
+// A zlib stream of stored blocks, which the carver inflates like any other.
+fn zstored(data: const u8[:]) -> u8[>..] {
+    var z: u8[>..] = [];
+    z.push(0x78);
+    z.push(0x01);
+    var at = 0;
+    loop {
+        let n = min(data.len - at, 65535);
+        z.push(if at + n == data.len { 1 } else { 0 });
+        binary::write_u16le(z, n as u16);
+        binary::write_u16le(z, (~n & 0xffff) as u16);
+        z.append(data[at..at + n]);
+        at += n;
+        if at == data.len { break; }
+    }
+    binary::write_u32be(z, zlib::adler32(data));
+    return z;
+}
+
+// The first 0x18 bytes a carved resource page starts with.
+fn resource_head(sys: u8[:], version: u32) {
+    for c, i in "0DRP" { sys[0x10 + i] = c; }
+    put32(sys, 0x14, version);
+}
+
+fn drawable_sys() -> u8[>..] {
+    var sys = zeros(0x400);
+    resource_head(sys, 0x2b);
+    for c, i in "xa_tower_big_01.#dr" { sys[0x100 + i] = c; }
+    return sys;
+}
+
+fn placement_sys() -> u8[>..] {
+    var sys = zeros(0x400);
+    resource_head(sys, 0x2b);
+    let table = 0x100;
+    let entities = 0x200;
+    put64(sys, 0x38, ptr(table));
+    put16(sys, 0x4c, 1);
+    put32(sys, table, world::ENTITIES_FIELD);
+    put32(sys, table + 4, 2 * 0x90);
+    put64(sys, table + 8, ptr(entities));
+    for i in 2 {
+        let b = entities + i * 0x90;
+        putf(sys, b + 0x38, 10.0 + 20 * i);
+        putf(sys, b + 0x3c, 20.0 + 20 * i);
+        putf(sys, b + 0x40, 30.0);
+        put32(sys, b + 0x44, hashing::joaat("xa_tower_big_01"));
+    }
+    return sys;
+}
+
+let RPF_STREAMS: i64[4] = [0x400, 0x2000, 0x4000, 0x6000];
+
+fn game_archive() -> u8[>..] {
+    var file = zeros(0x8000);
+    for c, i in rpf9::MAGIC { file[i] = c; }
+    put32(file, 0x04, 0x1c0);
+    var arch = archetype_sys();
+    resource_head(arch, 0x2b);
+    let xml = "<?xml version=\"1.0\"?><CMapTypes><name>xa_tower</name></CMapTypes>";
+    for k in 4 {
+        let z = match k { 0 => zstored(drawable_sys()), 1 => zstored(placement_sys()), 2 => zstored(arch), _ => zstored(xml) };
+        for c, i in z { file[RPF_STREAMS[k] + i] = c; }
+    }
+    return file;
+}
+
+fn remove_tree(root: const u8[:]) {
+    var files: u8[>..] = [];
+    var dirs: u8[>..] = [];
+    var names: u8[>..] = [];
+    var queue: u8[>..] = [];
+    queue.append(root);
+    queue.push('\n');
+    var at = 0;
+    while at < queue.len {
+        let nl = at + find(queue[at..], "\n");
+        dirs.append(queue[at..nl]);
+        dirs.push('\n');
+        names.clear();
+        if list_dir(queue[at..nl], names) {
+            each_split(names, '\n') {
+                if it.len > 0 {
+                    let p = str(queue[at..nl], "/", it);
+                    if is_dir(p) { queue.append(p); queue.push('\n'); } else { delete_file(p); }
+                }
+            };
+        }
+        at = nl + 1;
+    }
+    let parts = split(dirs, '\n');
+    var k = parts.len - 1;
+    while k >= 0 { if parts[k].len > 0 { delete_dir(parts[k]); } k--; }
+}
+
+fn count_with(lines: const u8[:], what: const u8[:]) -> i64 {
+    var n = 0;
+    each_split(lines, '\n') { if find(it, what) >= 0 { n++; } };
+    return n;
+}
+
+fn test_index_game() {
+    let game = path_in(TMP, "game");
+    let index_dir = path_in(TMP, "index/deeper");
+    assert(make_dir(game) && make_dir(path_in(game, "sub")));
+    let rpf = path_in(game, "sub/a.rpf");
+    assert(write_file(rpf, game_archive()));
+
+    var ix = index::Index { .. };
+    var log: u8[>..] = [];
+    index::index_game(ix, game, index_dir) { msg => log.append(msg); log.push('\n'); };
+    check::that(starts_with(log, "[1/1] sub/a.rpf: scanning "), str("index_game first message, log:\n", log));
+    check::that(count_with(log, "Indexed 4 entries in 1 archives.") == 1, str("index_game summary, log:\n", log));
+    check::that(file_exists(path_in(index_dir, "sub_a.rpf.rfx")), "index_game wrote the cache");
+    check::eq(ix.archives.len, 1, "index_game one archive");
+    check::eq(ix.entries.len, 4, "index_game entries");
+    if ix.entries.len == 4 {
+        let dr = ix.entries[0];
+        check::that(index::name(ix, dr) == "xa_tower_big_01" && dr.tag == "dr", "drawable named by itself");
+        check::that(dr.kind == carve::Kind.Resource && dr.sub == "2b" && dr.category == index::Category.OtherModels, "drawable kind and category");
+        check::eq(dr.offset, 0x400, "drawable offset");
+        check::eq(dr.size, 0x400, "drawable size");
+        check::that(index::archive_path(ix, dr) == "sub/a.rpf", "archive path");
+        check::eq(index::streams_of(ix, dr).len, 1, "drawable streams");
+
+        let mp = ix.entries[1];
+        check::that(index::name(ix, mp) == "xa_tower_big_2000" && mp.tag == "mp", str("placement named after its models: ", index::name(ix, mp)));
+        check::that(mp.category == index::Category.MapPlacements, "placement category");
+        check::that(near(mp.bounds.x, 20.0) && near(mp.bounds.y, 30.0) && near(mp.bounds.z, 30.0) && near(mp.bounds.w, 14.142136), "placement bounds");
+
+        let at = ix.entries[2];
+        check::that(index::name(ix, at) == "archetypes_4000" && at.tag == "at" && at.category == index::Category.Resources, "archetype defs named");
+        let defs = index::archetypes_of(ix, at);
+        check::that(defs.len == 2 && defs[0].name == 0x11111111, "archetype defs kept");
+
+        let xml = ix.entries[3];
+        check::that(index::name(ix, xml) == "xml_6000" && xml.tag.len == 0 && xml.kind == carve::Kind.Xml, "synthetic name");
+        check::that(xml.category == index::Category.Configs, "xml category");
+        var data: u8[>..] = [];
+        check::that(carve::read_all(rpf, index::to_carved(xml), ix.streams, data) && starts_with(data, "<?xml"), "entry reads back");
+    }
+
+    var first: index::Entry[>..] = [];
+    for e in ix.entries { first.push(e); }
+    log.clear();
+    index::index_game(ix, game, index_dir) { msg => log.append(msg); log.push('\n'); };
+    check::that(log == "Indexed 4 entries in 1 archives.\n", str("second index_game hits the cache, log:\n", log));
+    check::that(ix.entries.len == 4 && ix.entries == first, "cached entries equal the indexed ones");
+    if ix.entries.len == 4 { check::that(index::name(ix, ix.entries[1]) == "xa_tower_big_2000", "cached placement name"); }
+
+    var cached = index::Index { .. };
+    index::load_cached(cached, game, index_dir);
+    check::that(cached.entries == first, "load_cached gives the same entries");
+
+    assert(write_file(path_in(index_dir, "sub_a.rpf.rfx"), "RFIX garbage"));
+    log.clear();
+    index::index_game(ix, game, index_dir) { msg => log.append(msg); log.push('\n'); };
+    check::that(count_with(log, "scanning") > 0 && ix.entries.len == 4, "corrupt cache is re-indexed");
+    log.clear();
+    index::index_game(ix, game, index_dir) { msg => log.append(msg); log.push('\n'); };
+    check::that(count_with(log, "scanning") == 0, "rewritten cache hits again");
+
+    assert(append_file(rpf, "0123456789abcdef"));
+    log.clear();
+    index::index_game(ix, game, index_dir) { msg => log.append(msg); log.push('\n'); };
+    check::that(count_with(log, "scanning") > 0 && ix.entries.len == 4, "changed archive is re-indexed");
+
+    index::load_cached(cached, path_in(TMP, "no_game"), index_dir);
+    check::eq(cached.entries.len, 0, "load_cached without a game is empty");
+
+    var dir: u8[>..] = [];
+    index::default_index_dir(dir);
+    check::that(ends_with(dir, "Forge/index") || ends_with(dir, "Forge\\index"), str("default index dir: ", dir));
+}
+
+fn ::test_world() {
+    world_test::remove_tree(world_test::TMP);
+    assert(make_dir(world_test::TMP));
+    world_test::test_grid();
+    world_test::test_placement();
+    world_test::test_categorizer();
+    world_test::test_archetypes();
+    world_test::test_tint_and_lod();
+    world_test::test_cache();
+    world_test::test_index_game();
+    world_test::remove_tree(world_test::TMP);
+}

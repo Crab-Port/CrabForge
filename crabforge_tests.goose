@@ -6,6 +6,7 @@ import tests.carve_test;
 import tests.awc_test;
 import tests.shaders_test;
 import tests.ttpf_test;
+import tests.world_test;
 
 fn main() {
     test_zlib();
@@ -14,5 +15,6 @@ fn main() {
     test_awc();
     test_shaders();
     test_ttpf();
+    test_world();
     check::finish();
 }
