@@ -1,6 +1,10 @@
 /* RAGEFORGE - First-Run & Index Scan Prompt Dialog */
 
+using System.Diagnostics;
 using Avalonia.Controls;
+using Avalonia.Media;
+using Avalonia.Platform.Storage;
+using RageForge.Gui.Models;
 
 namespace RageForge.Gui.Views;
 
@@ -20,7 +24,7 @@ public partial class IndexPromptDialog : Window
         LaterButton.Click += (_, _) => Close(IndexPromptChoice.Later);
     }
 
-    public static IndexPromptDialog ForFirstLaunch()
+    public static IndexPromptDialog ForFirstLaunch(bool simulateMissingBink = false)
     {
         var dlg = new IndexPromptDialog
         {
@@ -37,10 +41,11 @@ public partial class IndexPromptDialog : Window
         dlg.PrimaryButton.Content = "Select Folder & Scan";
         dlg.SecondaryButton.Click += (_, _) => dlg.Close(IndexPromptChoice.SelectFolderOnly);
         dlg.PrimaryButton.Click += (_, _) => dlg.Close(IndexPromptChoice.SelectFolderAndScan);
+        dlg.InitBinkSection(simulateMissingBink);
         return dlg;
     }
 
-    public static IndexPromptDialog ForUnindexedFolder(int archiveCount)
+    public static IndexPromptDialog ForUnindexedFolder(int archiveCount, bool simulateMissingBink = false)
     {
         var dlg = new IndexPromptDialog
         {
@@ -55,6 +60,83 @@ public partial class IndexPromptDialog : Window
         dlg.SecondaryButton.IsVisible = false;
         dlg.PrimaryButton.Content = "Build Index Now";
         dlg.PrimaryButton.Click += (_, _) => dlg.Close(IndexPromptChoice.BuildIndexNow);
+        dlg.InitBinkSection(simulateMissingBink);
         return dlg;
+    }
+
+    private void InitBinkSection(bool simulateMissingBink)
+    {
+        var found = simulateMissingBink ? null : ToolPaths.FindRadVideo();
+        if (found is not null)
+        {
+            BinkCard.IsVisible = false;
+            return;
+        }
+
+        BinkCard.IsVisible = true;
+        UpdateBinkStatus(null);
+
+        BinkDownloadButton.Click += (_, _) =>
+        {
+            try
+            {
+                Process.Start(new ProcessStartInfo(ToolPaths.RadVideoDownloadUrl) { UseShellExecute = true })?.Dispose();
+            }
+            catch (Exception ex)
+            {
+                BinkStatusText.Text = $"[!] Could not open browser: {ex.Message}";
+                BinkStatusText.Foreground = Brush.Parse("#FFEF4444");
+            }
+        };
+
+        BinkLocateButton.Click += async (_, _) =>
+        {
+            var files = await StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions
+            {
+                Title = "Select radvideo64.exe",
+                AllowMultiple = false,
+                FileTypeFilter =
+                [
+                    new FilePickerFileType("RAD Video Tools") { Patterns = ["radvideo64.exe", "*.exe"] },
+                ],
+            });
+            if (files.Count == 0) return;
+            if (files[0].TryGetLocalPath() is not { } path)
+            {
+                BinkStatusText.Text = "[!] Pick an executable on a local or mapped drive.";
+                BinkStatusText.Foreground = Brush.Parse("#FFEF4444");
+                return;
+            }
+            ToolPaths.SetRadVideoPath(path);
+            UpdateBinkStatus(path);
+        };
+
+        BinkRescanButton.Click += async (_, _) =>
+        {
+            BinkRescanButton.IsEnabled = false;
+            try
+            {
+                var scanned = await Task.Run(ToolPaths.FindRadVideo);
+                UpdateBinkStatus(scanned);
+            }
+            finally
+            {
+                BinkRescanButton.IsEnabled = true;
+            }
+        };
+    }
+
+    private void UpdateBinkStatus(string? foundPath)
+    {
+        if (!string.IsNullOrEmpty(foundPath))
+        {
+            BinkStatusText.Text = $"[OK] Found: {foundPath}";
+            BinkStatusText.Foreground = Brush.Parse("#FF22C55E");
+        }
+        else
+        {
+            BinkStatusText.Text = "[!] RAD Video Tools (Bink 2) not found";
+            BinkStatusText.Foreground = Brush.Parse("#FFF59E0B");
+        }
     }
 }

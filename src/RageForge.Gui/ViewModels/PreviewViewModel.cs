@@ -45,6 +45,31 @@ public sealed record AudioTrack(int Index, DecodedAudio Audio)
     public string Display => $"Track {Index:D2}    {Audio.Channels} ch    {Audio.SampleRate / 1000.0:0.#} kHz    {Audio.Seconds:F1} s";
 }
 
+public sealed partial class MeshLayerItem : ObservableObject
+{
+    private readonly Action _onChanged;
+
+    public MeshLayerItem(int index, int triangles, string shaderLabel, int textureSlotCount, bool hasTexture, Action onChanged)
+    {
+        Index = index;
+        Label = $"#{index + 1} · {triangles:N0} tris";
+        Subtitle = $"{shaderLabel} · {(hasTexture ? "textured" : "untextured")}";
+        TextureSlotCount = textureSlotCount;
+        _onChanged = onChanged;
+    }
+
+    public int Index { get; }
+    public string Label { get; }
+    public string Subtitle { get; }
+    public int TextureSlotCount { get; }
+    public bool HasTextureSlots => TextureSlotCount > 0;
+
+    [ObservableProperty] private bool _isVisible = true;
+    [ObservableProperty] private string _textureSlotText = "Default";
+
+    partial void OnIsVisibleChanged(bool value) => _onChanged();
+}
+
 public sealed partial class PreviewViewModel : ViewModelBase, IDisposable
 {
     private const int MaxListed = 50000;
@@ -433,6 +458,100 @@ public sealed partial class PreviewViewModel : ViewModelBase, IDisposable
     [ObservableProperty] private string _shaderFilter = string.Empty;
     [ObservableProperty] private IReadOnlyList<DecodedMesh>? _meshes;
     [ObservableProperty] private RageForge.Core.World.Scene? _scene;
+
+    private IndexEntry? _modelEntry;
+    private List<DecodedMesh>? _allMeshes;
+    private List<DecodedTexture?>? _originalTextures;
+    private List<ulong[]>? _meshSlotHashes;
+    private readonly Dictionary<int, int> _meshSlotIndex = new();
+    private bool _suppressMeshFilter;
+
+    public ObservableCollection<MeshLayerItem> MeshLayers { get; } = [];
+
+    [ObservableProperty] private bool _isMeshPanelOpen;
+    [ObservableProperty] private bool _texturedMeshesOnly;
+
+    public string MeshPanelButtonText => _allMeshes is { Count: > 0 } ? $"Meshes ({_allMeshes.Count})" : "Meshes";
+
+    partial void OnTexturedMeshesOnlyChanged(bool value) => ApplyMeshFilter();
+
+    [RelayCommand]
+    private void ShowAllMeshes()
+    {
+        _suppressMeshFilter = true;
+        try
+        {
+            TexturedMeshesOnly = false;
+            foreach (var layer in MeshLayers)
+                layer.IsVisible = true;
+        }
+        finally
+        {
+            _suppressMeshFilter = false;
+        }
+        ApplyMeshFilter();
+    }
+
+    [RelayCommand]
+    private void HideAllMeshes()
+    {
+        _suppressMeshFilter = true;
+        try
+        {
+            foreach (var layer in MeshLayers)
+                layer.IsVisible = false;
+        }
+        finally
+        {
+            _suppressMeshFilter = false;
+        }
+        ApplyMeshFilter();
+    }
+
+    public async Task CycleMeshTextureAsync(MeshLayerItem? item)
+    {
+        if (item is null || _allMeshes is null || _originalTextures is null || _meshSlotHashes is null)
+            return;
+        int idx = item.Index;
+        if (idx < 0 || idx >= _allMeshes.Count)
+            return;
+
+        var hashes = _meshSlotHashes[idx];
+        var mesh = _allMeshes[idx];
+        int current = _meshSlotIndex.TryGetValue(idx, out var s) ? s : -1;
+        // Cycle: -1 (Default) -> 0..hashes.Length-1 (Slot i) -> hashes.Length (None) -> -1
+        int next = hashes.Length == 0
+            ? (current == -1 ? 0 : -1)
+            : (current >= hashes.Length ? -1 : current + 1);
+        _meshSlotIndex[idx] = next;
+
+        if (next == -1)
+        {
+            mesh.Texture = _originalTextures[idx];
+            item.TextureSlotText = "Default";
+        }
+        else if (next >= hashes.Length)
+        {
+            mesh.Texture = null;
+            item.TextureSlotText = "None";
+        }
+        else
+        {
+            item.TextureSlotText = $"#{next + 1}/{hashes.Length}";
+            var hash = hashes[next];
+            try
+            {
+                var catalog = await _catalog();
+                mesh.Texture = await Task.Run(() => catalog.Decode(hash));
+            }
+            catch
+            {
+                mesh.Texture = null;
+            }
+        }
+
+        ApplyMeshFilter();
+    }
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(IsGpuModel), nameof(IsSoftwareModel))]
@@ -1432,14 +1551,71 @@ public sealed partial class PreviewViewModel : ViewModelBase, IDisposable
 
     private void ShowModel(IndexEntry e, List<DecodedMesh> meshes)
     {
-        _meshList = meshes;
-        Meshes = meshes;
+        _modelEntry = e;
+        _allMeshes = meshes;
+        _originalTextures = meshes.Select(m => m.Texture).ToList();
+        _meshSlotHashes = meshes.Select(m =>
+            m.TextureHashes.Concat(m.TextureParams.Select(p => p.Hash))
+                .Where(h => h != 0)
+                .Distinct()
+                .ToArray()).ToList();
+        _meshSlotIndex.Clear();
+
+        _suppressMeshFilter = true;
+        try
+        {
+            MeshLayers.Clear();
+            for (int i = 0; i < meshes.Count; i++)
+            {
+                var m = meshes[i];
+                int tris = m.Indices.Count / 3;
+                string shaderLabel = m.Shader != 0 ? $"0x{m.Shader:X8}" : "default";
+                MeshLayers.Add(new MeshLayerItem(
+                    i,
+                    tris,
+                    shaderLabel,
+                    _meshSlotHashes[i].Length,
+                    m.Texture is not null,
+                    ApplyMeshFilter));
+            }
+        }
+        finally
+        {
+            _suppressMeshFilter = false;
+        }
+
+        OnPropertyChanged(nameof(MeshPanelButtonText));
         Mode = PreviewMode.Model;
+        ApplyMeshFilter();
+    }
+
+    private void ApplyMeshFilter()
+    {
+        if (_suppressMeshFilter || _allMeshes is null || _modelEntry is not { } e)
+            return;
+
+        var visible = new List<DecodedMesh>(_allMeshes.Count);
+        for (int i = 0; i < _allMeshes.Count; i++)
+        {
+            if (i < MeshLayers.Count && !MeshLayers[i].IsVisible)
+                continue;
+            var m = _allMeshes[i];
+            if (TexturedMeshesOnly && m.Texture is null)
+                continue;
+            visible.Add(m);
+        }
+
+        _meshList = visible;
+        Meshes = visible;
         RequestRender();
-        long verts = meshes.Sum(m => (long)m.Positions.Count);
-        long tris = meshes.Sum(m => (long)m.Indices.Count / 3);
-        int textured = meshes.Count(m => m.Texture is not null);
-        Info = $"{Categorizer.Label(e.Category)}    {meshes.Count} meshes ({textured} textured)    {verts:N0} vertices    {tris:N0} triangles";
+
+        long verts = visible.Sum(m => (long)m.Positions.Count);
+        long tris = visible.Sum(m => (long)m.Indices.Count / 3);
+        int textured = visible.Count(m => m.Texture is not null);
+        string meshCountText = visible.Count == _allMeshes.Count
+            ? $"{visible.Count} meshes ({textured} textured)"
+            : $"{visible.Count}/{_allMeshes.Count} meshes ({textured} textured)";
+        Info = $"{Categorizer.Label(e.Category)}    {meshCountText}    {verts:N0} vertices    {tris:N0} triangles";
     }
 
     public void Rotate(float dYaw, float dPitch)

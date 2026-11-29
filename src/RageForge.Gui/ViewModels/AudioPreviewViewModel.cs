@@ -60,6 +60,7 @@ public sealed partial class AudioPreviewViewModel : ViewModelBase, IDisposable
     [NotifyPropertyChangedFor(nameof(CanStop))]
     private bool _isPlaying;
     [ObservableProperty] private bool _autoPlay;
+    [ObservableProperty] private bool _autoPlayOnSelect;
     [ObservableProperty] private RowItem? _currentRow;
 
     [ObservableProperty]
@@ -275,6 +276,8 @@ public sealed partial class AudioPreviewViewModel : ViewModelBase, IDisposable
                 Tracks.Add(new AudioTrack(i, tracks[i]));
             SelectedTrack = Tracks.FirstOrDefault();
             Info = $"{tracks.Count} track(s)    {RowItem.FormatSize(e.Size)}";
+            if (AutoPlayOnSelect && SelectedTrack is not null)
+                Play();
         }
         catch (OperationCanceledException)
         {

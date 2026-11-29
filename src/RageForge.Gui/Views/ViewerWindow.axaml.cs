@@ -132,6 +132,12 @@ public partial class ViewerWindow : Window
 
     private PreviewViewModel? Vm => DataContext as PreviewViewModel;
 
+    private async void OnCycleMeshTextureClick(object? sender, RoutedEventArgs e)
+    {
+        if (Vm is not { } vm || sender is not Button { Tag: MeshLayerItem item }) return;
+        await vm.CycleMeshTextureAsync(item);
+    }
+
     private async void OnWindowKeyDown(object? sender, KeyEventArgs e)
     {
         if (e.Key == Key.Escape)

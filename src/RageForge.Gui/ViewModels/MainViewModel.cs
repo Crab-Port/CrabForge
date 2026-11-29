@@ -56,6 +56,7 @@ public sealed partial class MainViewModel : ViewModelBase, IDisposable
         AudioPreview = new AudioPreviewViewModel(() => FolderPath, FavoritesStore, s => Status = s);
         _favoritesRoot.Count = FavoritesStore.Count;
         FavoritesStore.Changed += OnFavoritesChanged;
+        TagVisibility.Changed += OnTagVisibilityChanged;
         try
         {
             if (File.Exists(SettingsPath))
@@ -76,6 +77,8 @@ public sealed partial class MainViewModel : ViewModelBase, IDisposable
     }
 
     public FavoritesStore FavoritesStore { get; } = new();
+
+    public TagVisibilitySettings TagVisibility { get; } = TagVisibilitySettings.Shared;
 
     public ObservableCollection<TreeNode> Roots { get; }
 
@@ -138,8 +141,11 @@ public sealed partial class MainViewModel : ViewModelBase, IDisposable
         Favorites.Refresh();
     }
 
+    private bool _suppressFavoritesRefresh;
+
     private void OnFavoritesChanged()
     {
+        if (_suppressFavoritesRefresh) return;
         Avalonia.Threading.Dispatcher.UIThread.Post(() =>
         {
             _favoritesRoot.Count = FavoritesStore.Count;
@@ -150,17 +156,29 @@ public sealed partial class MainViewModel : ViewModelBase, IDisposable
         });
     }
 
-    public void ApplyNotesToTree()
+    private void OnTagVisibilityChanged()
     {
-        foreach (var root in Roots)
-            ApplyNotesRecursive(root);
+        Avalonia.Threading.Dispatcher.UIThread.Post(() =>
+        {
+            ApplyNotesToTree();
+            Favorites.Refresh();
+            if (IsExplorerMode)
+                Refresh();
+        });
     }
 
-    private void ApplyNotesRecursive(TreeNode node)
+    public void ApplyNotesToTree()
     {
-        node.Note = FavoritesStore.GetNote(node.Path);
+        bool showNotes = TagVisibility.ShowCustomNames && TagVisibility.IsCategoryEnabled(TagVisibilitySettings.FoldersCategoryKey);
+        foreach (var root in Roots)
+            ApplyNotesRecursive(root, showNotes);
+    }
+
+    private void ApplyNotesRecursive(TreeNode node, bool showNotes)
+    {
+        node.Note = showNotes ? FavoritesStore.GetNote(node.Path) : null;
         foreach (var child in node.Children)
-            ApplyNotesRecursive(child);
+            ApplyNotesRecursive(child, showNotes);
     }
 
     public void SetNodeNote(TreeNode node, string? note)
@@ -1209,12 +1227,64 @@ public sealed partial class MainViewModel : ViewModelBase, IDisposable
         return (folderRows, total);
     }
 
+    public static string? CategoryKeyOf(RowItem row) =>
+        row.Entry is { } e ? e.Category.ToString()
+        : row.Texture is not null ? TagVisibilitySettings.TexturesCategoryKey
+        : row.IsFolder ? TagVisibilitySettings.FoldersCategoryKey
+        : null;
+
+    public HashSet<string>? GetKeysForCategory(string? categoryKey)
+    {
+        if (string.IsNullOrEmpty(categoryKey))
+            return null;
+
+        var keys = new HashSet<string>(StringComparer.Ordinal);
+        if (categoryKey.Equals(TagVisibilitySettings.TexturesCategoryKey, StringComparison.OrdinalIgnoreCase))
+        {
+            foreach (var store in _stores)
+                foreach (var t in store.Textures)
+                    keys.Add(FavoritesStore.KeyOf(store, t, FolderPath));
+            return keys;
+        }
+
+        if (categoryKey.Equals(TagVisibilitySettings.FoldersCategoryKey, StringComparison.OrdinalIgnoreCase))
+        {
+            void CollectFolders(TreeNode n)
+            {
+                keys.Add(n.Path);
+                foreach (var c in n.Children)
+                    CollectFolders(c);
+            }
+            foreach (var root in Roots)
+                CollectFolders(root);
+            return keys;
+        }
+
+        if (Enum.TryParse<AssetCategory>(categoryKey, ignoreCase: true, out var cat))
+        {
+            foreach (var e in _all)
+                if (e.Category == cat)
+                    keys.Add(FavoritesStore.KeyOf(e));
+        }
+        return keys;
+    }
+
     private RowItem AnnotateFavorite(RowItem row)
     {
-        var annotated = FavoritesStore.TryGet(row.FavoriteKey) is { } fav ? row.WithFavorite(fav)
-            : FavoritesStore.GetLabel(row.FavoriteKey) is { } lbl ? row.WithCustomLabel(lbl)
-            : row;
-        return FavoritesStore.GetColor(annotated.FavoriteKey) is { } col ? annotated.WithTagColor(col) : annotated;
+        var catKey = CategoryKeyOf(row);
+        bool catEnabled = catKey is null || TagVisibility.IsCategoryEnabled(catKey);
+        bool showNames = TagVisibility.ShowCustomNames && catEnabled;
+        bool showColors = TagVisibility.ShowColorTags && catEnabled;
+
+        var annotated = row;
+        if (FavoritesStore.TryGet(row.FavoriteKey) is { } fav)
+            annotated = row.WithFavorite(showNames ? fav : fav with { Label = row.Name });
+        else if (showNames && FavoritesStore.GetLabel(row.FavoriteKey) is { } lbl)
+            annotated = row.WithCustomLabel(lbl);
+
+        return showColors && FavoritesStore.GetColor(annotated.FavoriteKey) is { } col
+            ? annotated.WithTagColor(col)
+            : annotated;
     }
 
     public void Open(RowItem? row, IReadOnlyList<RowItem>? siblingSource = null)
@@ -1245,60 +1315,214 @@ public sealed partial class MainViewModel : ViewModelBase, IDisposable
         var key = FavoritesStore.KeyOf(row, FolderPath);
         if (string.IsNullOrEmpty(key)) return;
         var clean = string.IsNullOrWhiteSpace(label) || label.Trim().Equals(row.Name, StringComparison.Ordinal) ? null : label.Trim();
-        FavoritesStore.SetLabel(key, clean);
+        if (clean is not null)
+        {
+            int next = FavoritesStore.NextNumberForBase(clean, new HashSet<string>(StringComparer.Ordinal) { key });
+            if (next > 1)
+                clean = $"{clean} ({next})";
+        }
+        ApplyLabelsAndColorsCore([row], [(key, clean)], null, touchedFolders: false);
         Status = clean is null ? $"Cleared custom name for {row.Name}" : $"Renamed {row.Name} -> {clean}";
     }
 
     public void BatchSetCustomLabels(IReadOnlyList<RowItem> rows, string? baseName)
     {
         if (rows.Count == 0) return;
-        var ordered = rows
-            .OrderBy(r => Rows.IndexOf(r))
-            .ToList();
-        var cleanBase = string.IsNullOrWhiteSpace(baseName) ? null : baseName.Trim();
-
-        var pairs = new List<(string Key, string? Label)>(ordered.Count);
-        int n = 0;
-        foreach (var row in ordered)
+        _suppressFavoritesRefresh = true;
+        try
         {
-            if (row.Folder is { } folder)
-            {
-                n++;
-                var folderLabel = cleanBase is null ? null : $"{cleanBase} ({n})";
-                FavoritesStore.SetNote(folder.Path, folderLabel);
-                folder.Note = FavoritesStore.GetNote(folder.Path);
-                continue;
-            }
-            var key = FavoritesStore.KeyOf(row, FolderPath);
-            if (string.IsNullOrEmpty(key)) continue;
-            n++;
-            pairs.Add((key, cleanBase is null ? null : $"{cleanBase} ({n})"));
+            var (pairs, count, start, cleanBase, touchedFolders) = BuildRenameUpdates(rows, baseName, forceNumberSingle: false);
+            if (count == 0) return;
+            ApplyLabelsAndColorsCore(rows, pairs, null, touchedFolders);
+            Status = cleanBase is null
+                ? $"Cleared custom names for {count:N0} items."
+                : count == 1 && start == 1
+                    ? $"Renamed -> {cleanBase}"
+                    : $"Renamed {count:N0} items as '{cleanBase} ({start}..{start + count - 1})'.";
         }
-
-        if (pairs.Count > 0)
-            FavoritesStore.SetLabelsBatch(pairs);
-
-        Status = cleanBase is null
-            ? $"Cleared custom names for {n:N0} items."
-            : $"Renamed {n:N0} items as '{cleanBase} (1..{n})'.";
+        finally
+        {
+            _suppressFavoritesRefresh = false;
+        }
     }
 
     public void BatchSetColor(IReadOnlyList<RowItem> rows, string? hexColor)
     {
         if (rows.Count == 0) return;
         var clean = string.IsNullOrWhiteSpace(hexColor) ? null : hexColor.Trim();
-        var pairs = new List<(string Key, string? HexColor)>(rows.Count);
-        foreach (var row in rows)
-        {
-            var key = row.Folder is { } folder ? folder.Path : FavoritesStore.KeyOf(row, FolderPath);
-            if (!string.IsNullOrEmpty(key))
-                pairs.Add((key, clean));
-        }
+        var (pairs, touchedFolders) = BuildColorUpdates(rows, clean);
         if (pairs.Count == 0) return;
-        FavoritesStore.SetColorsBatch(pairs);
+        ApplyLabelsAndColorsCore(rows, null, pairs, touchedFolders);
         Status = clean is null
             ? $"Cleared color on {pairs.Count:N0} item(s)."
             : $"Applied color to {pairs.Count:N0} item(s).";
+    }
+
+    public void ApplyPreset(IReadOnlyList<RowItem> rows, TagPreset preset)
+    {
+        if (rows.Count == 0) return;
+        _suppressFavoritesRefresh = true;
+        try
+        {
+            List<(string Key, string? Label)>? labelPairs = null;
+            List<(string Key, string? HexColor)>? colorPairs = null;
+            bool touchedFolders = false;
+
+            if (!string.IsNullOrWhiteSpace(preset.RenamePattern))
+            {
+                var (pairs, _, _, _, folders) = BuildRenameUpdates(rows, preset.RenamePattern, forceNumberSingle: false);
+                labelPairs = pairs;
+                touchedFolders |= folders;
+            }
+            if (preset.ColorHex == PresetStore.ClearColorToken)
+            {
+                var (pairs, folders) = BuildColorUpdates(rows, null);
+                colorPairs = pairs;
+                touchedFolders |= folders;
+            }
+            else if (!string.IsNullOrEmpty(preset.ColorHex))
+            {
+                var (pairs, folders) = BuildColorUpdates(rows, preset.ColorHex);
+                colorPairs = pairs;
+                touchedFolders |= folders;
+            }
+
+            ApplyLabelsAndColorsCore(rows, labelPairs, colorPairs, touchedFolders);
+            Status = $"Applied preset '{preset.Name}' to {rows.Count} item(s).";
+        }
+        finally
+        {
+            _suppressFavoritesRefresh = false;
+        }
+    }
+
+    private (List<(string Key, string? Label)> Pairs, int Count, int Start, string? CleanBase, bool TouchedFolders)
+        BuildRenameUpdates(IReadOnlyList<RowItem> rows, string? baseName, bool forceNumberSingle)
+    {
+        var ordered = rows.OrderBy(r => Rows.IndexOf(r)).ToList();
+        var cleanBase = string.IsNullOrWhiteSpace(baseName) ? null : baseName.Trim();
+
+        var excludeKeys = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var row in ordered)
+        {
+            var key = row.Folder is { } folder ? folder.Path : FavoritesStore.KeyOf(row, FolderPath);
+            if (!string.IsNullOrEmpty(key))
+                excludeKeys.Add(key);
+        }
+
+        int start = cleanBase is null ? 1 : FavoritesStore.NextNumberForBase(cleanBase, excludeKeys);
+        var pairs = new List<(string Key, string? Label)>(ordered.Count);
+        int count = 0;
+        bool touchedFolders = false;
+
+        foreach (var row in ordered)
+        {
+            int num = start + count;
+            string? targetLabel = cleanBase is null
+                ? null
+                : (ordered.Count == 1 && !forceNumberSingle && num == 1 ? cleanBase : $"{cleanBase} ({num})");
+
+            if (row.Folder is { } folder)
+            {
+                count++;
+                touchedFolders = true;
+                FavoritesStore.SetNote(folder.Path, targetLabel);
+                folder.Note = TagVisibility.ShowCustomNames && TagVisibility.IsCategoryEnabled(TagVisibilitySettings.FoldersCategoryKey)
+                    ? FavoritesStore.GetNote(folder.Path)
+                    : null;
+                continue;
+            }
+            var key = FavoritesStore.KeyOf(row, FolderPath);
+            if (string.IsNullOrEmpty(key)) continue;
+            count++;
+            pairs.Add((key, targetLabel));
+        }
+
+        return (pairs, count, start, cleanBase, touchedFolders);
+    }
+
+    private (List<(string Key, string? HexColor)> Pairs, bool TouchedFolders) BuildColorUpdates(IReadOnlyList<RowItem> rows, string? cleanHex)
+    {
+        var pairs = new List<(string Key, string? HexColor)>(rows.Count);
+        bool touchedFolders = false;
+        foreach (var row in rows)
+        {
+            var key = row.Folder is { } folder ? folder.Path : FavoritesStore.KeyOf(row, FolderPath);
+            if (row.Folder is not null) touchedFolders = true;
+            if (!string.IsNullOrEmpty(key))
+                pairs.Add((key, cleanHex));
+        }
+        return (pairs, touchedFolders);
+    }
+
+    private void ApplyLabelsAndColorsCore(
+        IReadOnlyList<RowItem> targetRows,
+        IReadOnlyList<(string Key, string? Label)>? labelPairs,
+        IReadOnlyList<(string Key, string? HexColor)>? colorPairs,
+        bool touchedFolders)
+    {
+        var affectedKeys = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var row in targetRows)
+        {
+            var key = row.Folder is { } folder ? folder.Path : FavoritesStore.KeyOf(row, FolderPath);
+            if (!string.IsNullOrEmpty(key))
+                affectedKeys.Add(key);
+        }
+
+        _suppressFavoritesRefresh = true;
+        try
+        {
+            FavoritesStore.SetLabelsAndColorsBatch(labelPairs, colorPairs);
+        }
+        finally
+        {
+            _suppressFavoritesRefresh = false;
+        }
+
+        _favoritesRoot.Count = FavoritesStore.Count;
+        RefreshRowTagsInPlace(affectedKeys, touchedFolders);
+    }
+
+    private void RefreshRowTagsInPlace(IReadOnlySet<string> affectedKeys, bool touchedFolders)
+    {
+        if (affectedKeys.Count == 0) return;
+
+        void UpdateRow(RowItem row)
+        {
+            var key = row.Folder is { } f ? f.Path : row.FavoriteKey;
+            if (string.IsNullOrEmpty(key) || !affectedKeys.Contains(key))
+                return;
+
+            var catKey = CategoryKeyOf(row);
+            bool catEnabled = catKey is null || TagVisibility.IsCategoryEnabled(catKey);
+            bool showNames = TagVisibility.ShowCustomNames && catEnabled;
+            bool showColors = TagVisibility.ShowColorTags && catEnabled;
+
+            if (row.Folder is { } folder)
+            {
+                row.FavoriteLabel = showNames ? FavoritesStore.GetNote(folder.Path) : null;
+            }
+            else if (FavoritesStore.TryGet(key) is { } fav)
+            {
+                row.IsFavorite = true;
+                row.FavoriteLabel = showNames ? fav.Label : null;
+            }
+            else
+            {
+                row.FavoriteLabel = showNames ? FavoritesStore.GetLabel(key) : null;
+            }
+
+            row.TagColor = showColors ? FavoritesStore.GetColor(key) : null;
+        }
+
+        foreach (var r in Rows)
+            UpdateRow(r);
+        foreach (var r in _unfilteredRows)
+            UpdateRow(r);
+        if (touchedFolders)
+            ApplyNotesToTree();
+        if (IsFavoritesMode)
+            Favorites.Refresh();
     }
 
     public void SetFavorite(RowItem row, string label)
@@ -1619,6 +1843,7 @@ public sealed partial class MainViewModel : ViewModelBase, IDisposable
     public void Dispose()
     {
         FavoritesStore.Changed -= OnFavoritesChanged;
+        TagVisibility.Changed -= OnTagVisibilityChanged;
         Thumbnails.Dispose();
         AudioPreview.Dispose();
         World.Dispose();

@@ -49,6 +49,9 @@
                               VerticalAlignment="Center" ToolTip.Tip="Keep current camera rotation &amp; zoom when switching 3D assets" />
                     <CheckBox IsVisible="{Binding IsModel}" Name="WireframeCheck" Content="Wireframe" Margin="4,0"
                               VerticalAlignment="Center" ToolTip.Tip="Toggle wireframe mesh view" />
+                    <ToggleButton IsVisible="{Binding IsModel}" Classes="pill" IsChecked="{Binding IsMeshPanelOpen}"
+                                  Content="{Binding MeshPanelButtonText}" Margin="4,0"
+                                  ToolTip.Tip="Filter sub-meshes and cycle texture slots" />
 
                     <Button Classes="tool" IsVisible="{Binding IsImage}" Command="{Binding ResetImageZoomCommand}" ToolTip.Tip="Reset zoom (double-click)">
                         <StackPanel Orientation="Horizontal" Spacing="6">
@@ -127,15 +130,57 @@
             <ProgressBar IsVisible="{Binding IsLoading}" IsIndeterminate="True" Width="200" Height="4" MinHeight="4"
                          HorizontalAlignment="Center" VerticalAlignment="Center" />
 
-            <Panel IsVisible="{Binding IsModel}" Background="{DynamicResource RfViewport}">
-                <c:ModelViewport Name="Gpu" Meshes="{Binding Meshes}" Scene="{Binding Scene}" IsVisible="{Binding !UseSoftware}" />
-                <Border Name="Viewport" IsVisible="{Binding UseSoftware}" Background="Transparent" ClipToBounds="True">
-                    <Image Source="{Binding Image}" Stretch="Uniform" IsHitTestVisible="False" />
+            <Grid IsVisible="{Binding IsModel}" ColumnDefinitions="Auto,*">
+                <Border Grid.Column="0" Width="265" IsVisible="{Binding IsMeshPanelOpen}"
+                        Background="{DynamicResource RfSurface}" BorderBrush="{DynamicResource RfBorder}"
+                        BorderThickness="0,0,1,0" Padding="8">
+                    <DockPanel>
+                        <StackPanel DockPanel.Dock="Top" Spacing="6" Margin="0,0,0,8">
+                            <DockPanel>
+                                <TextBlock DockPanel.Dock="Left" Text="Sub-Meshes" FontWeight="SemiBold" VerticalAlignment="Center" />
+                                <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Spacing="4" HorizontalAlignment="Right">
+                                    <Button Classes="compact" Content="All" Command="{Binding ShowAllMeshesCommand}" />
+                                    <Button Classes="compact" Content="None" Command="{Binding HideAllMeshesCommand}" />
+                                </StackPanel>
+                            </DockPanel>
+                            <CheckBox IsChecked="{Binding TexturedMeshesOnly}" Content="Textured meshes only" FontSize="12" />
+                        </StackPanel>
+                        <ScrollViewer VerticalScrollBarVisibility="Auto">
+                            <ItemsControl ItemsSource="{Binding MeshLayers}">
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate DataType="vm:MeshLayerItem">
+                                        <Border Background="{DynamicResource RfCard}" BorderBrush="{DynamicResource RfBorder}"
+                                                BorderThickness="1" CornerRadius="4" Padding="6,4" Margin="0,0,0,4">
+                                            <Grid ColumnDefinitions="*,Auto">
+                                                <CheckBox Grid.Column="0" IsChecked="{Binding IsVisible}" VerticalAlignment="Center">
+                                                    <StackPanel>
+                                                        <TextBlock Text="{Binding Label}" FontSize="12" FontWeight="SemiBold" />
+                                                        <TextBlock Text="{Binding Subtitle}" FontSize="10"
+                                                                   Foreground="{DynamicResource RfSubtle}" TextTrimming="CharacterEllipsis" />
+                                                    </StackPanel>
+                                                </CheckBox>
+                                                <Button Grid.Column="1" Classes="compact" Content="{Binding TextureSlotText}"
+                                                        Tag="{Binding}" Click="OnCycleMeshTextureClick"
+                                                        VerticalAlignment="Center" Margin="4,0,0,0"
+                                                        ToolTip.Tip="Cycle texture slots / maps for this sub-mesh" />
+                                            </Grid>
+                                        </Border>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                        </ScrollViewer>
+                    </DockPanel>
                 </Border>
-                <TextBlock Text="Left drag: rotate · Right drag: pan · Wheel: zoom · Double-click: reset" Foreground="#80FFFFFF"
-                           FontSize="11" Margin="10,8" HorizontalAlignment="Left" VerticalAlignment="Bottom"
-                           IsHitTestVisible="False" />
-            </Panel>
+                <Panel Grid.Column="1" Background="{DynamicResource RfViewport}">
+                    <c:ModelViewport Name="Gpu" Meshes="{Binding Meshes}" Scene="{Binding Scene}" IsVisible="{Binding !UseSoftware}" />
+                    <Border Name="Viewport" IsVisible="{Binding UseSoftware}" Background="Transparent" ClipToBounds="True">
+                        <Image Source="{Binding Image}" Stretch="Uniform" IsHitTestVisible="False" />
+                    </Border>
+                    <TextBlock Text="Left drag: rotate · Right drag: pan · Wheel: zoom · Double-click: reset" Foreground="#80FFFFFF"
+                               FontSize="11" Margin="10,8" HorizontalAlignment="Left" VerticalAlignment="Bottom"
+                               IsHitTestVisible="False" />
+                </Panel>
+            </Grid>
 
             <Grid IsVisible="{Binding IsImage}" ColumnDefinitions="Auto,Auto,*">
                 <ListBox Name="DictList" Grid.Column="0" Width="320" IsVisible="{Binding HasDictionary}" ItemsSource="{Binding DictTextures}"

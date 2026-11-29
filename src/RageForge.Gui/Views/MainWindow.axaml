@@ -32,6 +32,7 @@
                 <Separator />
                 <MenuItem Header="Re_name..." Name="MenuRename" InputGesture="F2" />
                 <MenuItem Header="Set _Color" Name="MenuColor" />
+                <MenuItem Header="Apply _Preset" Name="MenuPresets" />
                 <MenuItem Header="Add / _Rename Favorite..." Name="MenuFavorite" InputGesture="Ctrl+D" HotKey="Ctrl+D" />
                 <MenuItem Header="Re_move from Favorites" Name="MenuUnfavorite" />
                 <Separator />
@@ -49,6 +50,7 @@
                     <Separator />
                     <MenuItem Header="_Reset Columns" Command="{Binding ResetColumnsCommand}" />
                 </MenuItem>
+                <MenuItem Header="Custom _Tags" Name="MenuTagVisibility" />
                 <Separator />
                 <MenuItem Header="_Time of Day">
                     <MenuItem Header="_Dawn" ToggleType="Radio" GroupName="TimeOfDay" IsChecked="{Binding World.IsDawn, Mode=OneWay}"
@@ -73,11 +75,16 @@
             <MenuItem Header="_Tools">
                 <MenuItem Header="Export All _Textures..." Name="MenuExportTextures" />
                 <MenuItem Header="Load _Hash Names..." Name="MenuLoadHashNames" />
+                <MenuItem Header="Setup _RAD Video Tools (Bink)..." Name="MenuRadVideoSetup" />
+                <Separator />
+                <MenuItem Header="Export _Labels &amp; Colors..." Name="MenuExportTagPack" />
+                <MenuItem Header="Import _Labels &amp; Colors..." Name="MenuImportTagPack" />
                 <Separator />
                 <MenuItem Header="Clear _Thumbnail Cache" Name="MenuClearThumbCache" />
             </MenuItem>
             <MenuItem Header="_Settings">
                 <MenuItem Header="_Keybindings..." Name="MenuKeybindings" />
+                <MenuItem Header="Rename &amp; Color _Presets..." Name="MenuManagePresets" />
                 <MenuItem Header="_Changelog..." Name="MenuChangelog" />
                 <Separator />
                 <MenuItem Header="{Binding CheckForUpdateMenuText}" Command="{Binding CheckForUpdateManualCommand}" />
@@ -482,6 +489,7 @@
                                     <Separator />
                                     <MenuItem Header="Rename..." Name="CtxRename" />
                                     <MenuItem Header="Set Color" Name="CtxColor" />
+                                    <MenuItem Header="Apply Preset" Name="CtxPresets" />
                                     <MenuItem Header="Add / Rename Favorite..." Name="CtxFavorite" />
                                     <MenuItem Header="Remove from Favorites" Name="CtxUnfavorite" />
                                     <Separator />
@@ -643,7 +651,12 @@
                                     <TextBlock Text="Stop" VerticalAlignment="Center" />
                                 </StackPanel>
                             </Button>
-                            <CheckBox IsChecked="{Binding AutoPlay}" Content="Auto-Play" Margin="8,0,0,0" VerticalAlignment="Center"
+                        </StackPanel>
+
+                        <StackPanel Orientation="Horizontal" Spacing="12">
+                            <CheckBox IsChecked="{Binding AutoPlayOnSelect}" Content="Auto-Start" VerticalAlignment="Center"
+                                      ToolTip.Tip="Automatically start playing when selecting an audio archive" />
+                            <CheckBox IsChecked="{Binding AutoPlay}" Content="Auto-Play" VerticalAlignment="Center"
                                       ToolTip.Tip="Automatically play the next track in this audio archive when the current track finishes" />
                         </StackPanel>
 

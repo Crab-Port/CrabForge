@@ -1,0 +1,57 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:v="using:RageForge.Gui.Views"
+        x:Class="RageForge.Gui.Views.TagPackDialog"
+        Icon="/Assets/rageforge.ico"
+        Width="470" SizeToContent="Height" CanResize="False"
+        WindowStartupLocation="CenterOwner"
+        Title="Labels &amp; Colors">
+
+    <Border Background="{DynamicResource RfSurface}" Padding="20,18">
+        <StackPanel Spacing="12">
+            <StackPanel Spacing="2">
+                <TextBlock Name="HeadlineText" FontSize="16" FontWeight="SemiBold" />
+                <TextBlock Name="SubtitleText" Foreground="{DynamicResource RfSubtle}" FontSize="12" TextWrapping="Wrap" />
+            </StackPanel>
+
+            <Border Background="{DynamicResource RfCard}" BorderBrush="{DynamicResource RfBorder}"
+                    BorderThickness="1" CornerRadius="6" Padding="12">
+                <StackPanel Spacing="8">
+                    <TextBlock Text="Include" FontWeight="SemiBold" FontSize="12" Foreground="{DynamicResource RfSubtle}" />
+                    <CheckBox Name="ChkLabels" Content="Custom Labels" IsChecked="True" />
+                    <CheckBox Name="ChkColors" Content="Color Tags" IsChecked="True" />
+                    <CheckBox Name="ChkNotes" Content="Folder Notes" IsChecked="True" />
+                    <CheckBox Name="ChkPresets" Content="Rename &amp; Color Presets (with keybinds)" IsChecked="True" />
+                </StackPanel>
+            </Border>
+
+            <Border Name="CategoryPanel" IsVisible="False" Background="{DynamicResource RfCard}"
+                    BorderBrush="{DynamicResource RfBorder}" BorderThickness="1" CornerRadius="6" Padding="12">
+                <StackPanel Spacing="6">
+                    <TextBlock Text="Category Filter" FontWeight="SemiBold" FontSize="12" Foreground="{DynamicResource RfSubtle}" />
+                    <ComboBox Name="CategoryCombo" HorizontalAlignment="Stretch">
+                        <ComboBox.ItemTemplate>
+                            <DataTemplate x:DataType="v:TagPackCategoryOption">
+                                <TextBlock Text="{Binding Label}" />
+                            </DataTemplate>
+                        </ComboBox.ItemTemplate>
+                    </ComboBox>
+                </StackPanel>
+            </Border>
+
+            <Border Name="MergePanel" IsVisible="False" Background="{DynamicResource RfCard}"
+                    BorderBrush="{DynamicResource RfBorder}" BorderThickness="1" CornerRadius="6" Padding="12">
+                <StackPanel Spacing="6">
+                    <TextBlock Text="Conflict Handling" FontWeight="SemiBold" FontSize="12" Foreground="{DynamicResource RfSubtle}" />
+                    <RadioButton Name="RbMerge" GroupName="ConflictMode" Content="Merge (keep my existing tags)" IsChecked="True" />
+                    <RadioButton Name="RbOverwrite" GroupName="ConflictMode" Content="Overwrite existing tags with imported values" />
+                </StackPanel>
+            </Border>
+
+            <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="8" Margin="0,4,0,0">
+                <Button Name="CancelButton" Classes="dialog" Content="Cancel" IsCancel="True" />
+                <Button Name="ConfirmButton" Classes="accent dialog" Content="Export..." IsDefault="True" />
+            </StackPanel>
+        </StackPanel>
+    </Border>
+</Window>

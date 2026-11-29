@@ -39,6 +39,10 @@ public partial class MainWindow : Window
         CtxRename.Click += async (_, _) => await RenameSelectedAsync();
         PopulateColorMenu(MenuColor);
         PopulateColorMenu(CtxColor);
+        PopulatePresetsMenus();
+        PresetStore.Shared.Changed += () => Avalonia.Threading.Dispatcher.UIThread.Post(PopulatePresetsMenus);
+        PopulateTagVisibilityMenu();
+        TagVisibilitySettings.Shared.Changed += () => Avalonia.Threading.Dispatcher.UIThread.Post(PopulateTagVisibilityMenu);
         MenuFavorite.Click += async (_, _) => await FavoriteRowAsync(ActiveSelectedRow());
         CtxFavorite.Click += async (_, _) => await FavoriteRowAsync(List.SelectedItem as RowItem);
         MenuUnfavorite.Click += (_, _) => UnfavoriteRow(ActiveSelectedRow());
@@ -133,6 +137,9 @@ public partial class MainWindow : Window
         CtxProperties.Click += (_, _) => Properties();
         MenuExportTextures.Click += async (_, _) => await ExportTexturesAsync();
         MenuLoadHashNames.Click += async (_, _) => await LoadHashNamesAsync();
+        MenuRadVideoSetup.Click += async (_, _) => await new RadVideoSetupDialog().ShowDialog(this);
+        MenuExportTagPack.Click += async (_, _) => await ExportTagPackAsync();
+        MenuImportTagPack.Click += async (_, _) => await ImportTagPackAsync();
         MenuClearThumbCache.Click += (_, _) =>
         {
             if (Vm is not { } vm) return;
@@ -142,6 +149,7 @@ public partial class MainWindow : Window
                 : "Thumbnail cache is already empty.";
         };
         MenuKeybindings.Click += async (_, _) => await new KeybindingsDialog().ShowDialog(this);
+        MenuManagePresets.Click += async (_, _) => await new PresetsDialog().ShowDialog(this);
         MenuChangelog.Click += async (_, _) => await new ChangelogDialog().ShowDialog(this);
         PedExportButton.Click += async (_, _) => await ExportPedAsync();
         CtxOpenWorld.Click += (_, _) => Vm?.OpenInWorld(List.SelectedItem as RowItem);
@@ -228,6 +236,9 @@ public partial class MainWindow : Window
                 ChangelogStore.MarkSeen(current);
                 await new ChangelogDialog().ShowDialog(this);
             }
+
+            if (Environment.GetCommandLineArgs().Contains("--test-bink-prompt", StringComparer.OrdinalIgnoreCase))
+                await IndexPromptDialog.ForFirstLaunch(simulateMissingBink: true).ShowDialog<IndexPromptChoice?>(this);
         };
         Closed += (_, _) => Vm?.Dispose();
     }
@@ -277,6 +288,13 @@ public partial class MainWindow : Window
 
     private void OnWindowKeyDown(object? sender, KeyEventArgs e)
     {
+        if (e.Source is not TextBox && Vm is { } presetVm && (presetVm.IsExplorerMode || presetVm.IsFavoritesMode)
+            && PresetStore.Shared.FindByKey(e) is { } matchedPreset)
+        {
+            ApplyPresetToSelected(matchedPreset);
+            e.Handled = true;
+            return;
+        }
         if (Vm is { } mode && e.KeyModifiers.HasFlag(KeyModifiers.Control) && e.Key is Key.D1 or Key.D2 or Key.D3 or Key.D4)
         {
             if (e.Key == Key.D1) mode.IsExplorerMode = true;
@@ -727,20 +745,9 @@ public partial class MainWindow : Window
             vm.SetNodeNote(node, null);
     }
 
-    private static readonly (string Name, string Hex)[] TagColorPresets =
-    [
-        ("Red", "#EF4444"),
-        ("Orange", "#F59E0B"),
-        ("Yellow", "#EAB308"),
-        ("Green", "#22C55E"),
-        ("Blue", "#3B82F6"),
-        ("Purple", "#A855F7"),
-        ("Pink", "#EC4899"),
-    ];
-
     private void PopulateColorMenu(MenuItem parent)
     {
-        foreach (var (name, hex) in TagColorPresets)
+        foreach (var (name, hex) in PresetStore.ColorOptions)
         {
             var colorHex = hex;
             var mi = new MenuItem
@@ -763,16 +770,220 @@ public partial class MainWindow : Window
         parent.Items.Add(clear);
     }
 
-    private void ApplyColorToSelected(string? hexColor)
+    private void PopulatePresetsMenus()
     {
-        if (Vm is not { } vm) return;
+        PopulatePresetsMenu(MenuPresets);
+        PopulatePresetsMenu(CtxPresets);
+    }
+
+    private void PopulatePresetsMenu(MenuItem parent)
+    {
+        parent.Items.Clear();
+        var presets = PresetStore.Shared.Presets;
+        if (presets.Count == 0)
+        {
+            parent.Items.Add(new MenuItem { Header = "(No presets yet)", IsEnabled = false });
+        }
+        else
+        {
+            foreach (var preset in presets)
+            {
+                var captured = preset;
+                var header = string.IsNullOrWhiteSpace(preset.Keybind)
+                    ? preset.Name
+                    : $"{preset.Name}  [{preset.Keybind}]";
+                var mi = new MenuItem { Header = header };
+                if (!string.IsNullOrWhiteSpace(preset.ColorHex) && preset.ColorHex != PresetStore.ClearColorToken)
+                {
+                    mi.Icon = new Border
+                    {
+                        Width = 10,
+                        Height = 10,
+                        CornerRadius = new CornerRadius(2),
+                        Background = new SolidColorBrush(Color.Parse(preset.ColorHex)),
+                    };
+                }
+                mi.Click += (_, _) => ApplyPresetToSelected(captured);
+                parent.Items.Add(mi);
+            }
+        }
+        parent.Items.Add(new Separator());
+        var manage = new MenuItem { Header = "Manage Presets..." };
+        manage.Click += async (_, _) => await new PresetsDialog().ShowDialog(this);
+        parent.Items.Add(manage);
+    }
+
+    private System.Collections.Generic.List<RowItem> SelectedActionRows()
+    {
+        if (Vm is not { } vm) return [];
         System.Collections.Generic.List<RowItem> rows = vm.IsExplorerMode && !vm.IsGalleryView
             ? (List.SelectedItems?.OfType<RowItem>().ToList() ?? [])
             : (ActiveSelectedRow() is { } r ? [r] : []);
         if (rows.Count == 0 && ActiveSelectedRow() is { } fallback)
             rows.Add(fallback);
+        return rows;
+    }
+
+    private void ApplyColorToSelected(string? hexColor)
+    {
+        if (Vm is not { } vm) return;
+        var rows = SelectedActionRows();
         if (rows.Count > 0)
             vm.BatchSetColor(rows, hexColor);
+    }
+
+    private void ApplyPresetToSelected(TagPreset preset)
+    {
+        if (Vm is not { } vm) return;
+        var rows = SelectedActionRows();
+        if (rows.Count == 0)
+        {
+            vm.Status = $"Select one or more items first to apply '{preset.Name}'.";
+            return;
+        }
+        vm.ApplyPreset(rows, preset);
+    }
+
+    private void PopulateTagVisibilityMenu()
+    {
+        var settings = TagVisibilitySettings.Shared;
+        MenuTagVisibility.Items.Clear();
+
+        var showNames = new MenuItem
+        {
+            Header = "Show Custom _Names",
+            ToggleType = MenuItemToggleType.CheckBox,
+            IsChecked = settings.ShowCustomNames,
+        };
+        showNames.Click += (_, _) => settings.ShowCustomNames = showNames.IsChecked;
+        MenuTagVisibility.Items.Add(showNames);
+
+        var showColors = new MenuItem
+        {
+            Header = "Show _Color Tags",
+            ToggleType = MenuItemToggleType.CheckBox,
+            IsChecked = settings.ShowColorTags,
+        };
+        showColors.Click += (_, _) => settings.ShowColorTags = showColors.IsChecked;
+        MenuTagVisibility.Items.Add(showColors);
+
+        MenuTagVisibility.Items.Add(new Separator());
+
+        var enableAll = new MenuItem { Header = "Enable All Categories" };
+        enableAll.Click += (_, _) => settings.SetAllCategoriesEnabled(true);
+        MenuTagVisibility.Items.Add(enableAll);
+
+        var disableAll = new MenuItem { Header = "Disable All Categories" };
+        disableAll.Click += (_, _) => settings.SetAllCategoriesEnabled(false);
+        MenuTagVisibility.Items.Add(disableAll);
+
+        MenuTagVisibility.Items.Add(new Separator());
+
+        foreach (var (key, label) in TagVisibilitySettings.AllCategoryOptions)
+        {
+            var catKey = key;
+            var mi = new MenuItem
+            {
+                Header = label,
+                ToggleType = MenuItemToggleType.CheckBox,
+                IsChecked = settings.IsCategoryEnabled(catKey),
+            };
+            mi.Click += (_, _) => settings.SetCategoryEnabled(catKey, mi.IsChecked);
+            MenuTagVisibility.Items.Add(mi);
+        }
+    }
+
+    private async Task ExportTagPackAsync()
+    {
+        if (Vm is not { } vm) return;
+        var dlg = TagPackDialog.ForExport(vm.FavoritesStore, PresetStore.Shared);
+        var opts = await dlg.ShowDialog<TagPackExportOptions?>(this);
+        if (opts is null) return;
+
+        IReadOnlySet<string>? allowedKeys = vm.GetKeysForCategory(opts.CategoryKey);
+        var pack = TagPackService.BuildExport(
+            vm.FavoritesStore,
+            PresetStore.Shared,
+            opts.IncludeLabels,
+            opts.IncludeColors,
+            opts.IncludeNotes,
+            opts.IncludePresets,
+            allowedKeys,
+            opts.CategoryKey is null ? null : opts.CategoryLabel);
+
+        int total = (pack.Labels?.Count ?? 0) + (pack.Colors?.Count ?? 0) + (pack.Notes?.Count ?? 0) + (pack.Presets?.Count ?? 0);
+        if (total == 0)
+        {
+            vm.Status = "Nothing matching the selected options to export.";
+            return;
+        }
+
+        var suggested = opts.CategoryKey is null
+            ? "rageforge-tags.json"
+            : $"rageforge-tags-{opts.CategoryKey.ToLowerInvariant()}.json";
+
+        var file = await StorageProvider.SaveFilePickerAsync(new FilePickerSaveOptions
+        {
+            Title = "Export Labels & Colors",
+            SuggestedFileName = suggested,
+            DefaultExtension = "json",
+            FileTypeChoices = [new FilePickerFileType("JSON Tag Pack") { Patterns = ["*.json"] }],
+        });
+        if (file?.TryGetLocalPath() is not { } path) return;
+
+        try
+        {
+            TagPackService.SaveToFile(path, pack);
+            vm.Status = $"Exported {pack.Labels?.Count ?? 0} label(s), {pack.Colors?.Count ?? 0} color(s), {pack.Notes?.Count ?? 0} note(s), {pack.Presets?.Count ?? 0} preset(s).";
+        }
+        catch (Exception ex)
+        {
+            vm.Status = $"Export failed: {ex.Message}";
+        }
+    }
+
+    private async Task ImportTagPackAsync()
+    {
+        if (Vm is not { } vm) return;
+        var files = await StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions
+        {
+            Title = "Import Labels & Colors",
+            AllowMultiple = false,
+            FileTypeFilter = [new FilePickerFileType("JSON Tag Pack") { Patterns = ["*.json"] }],
+        });
+        if (files.Count == 0 || files[0].TryGetLocalPath() is not { } path) return;
+
+        TagPack? pack;
+        try
+        {
+            pack = TagPackService.LoadFromFile(path);
+        }
+        catch (Exception ex)
+        {
+            vm.Status = $"Could not read tag pack: {ex.Message}";
+            return;
+        }
+        if (pack is null)
+        {
+            vm.Status = "Selected file is not a valid RageForge tag pack.";
+            return;
+        }
+
+        var dlg = TagPackDialog.ForImport(pack, Path.GetFileName(path));
+        var opts = await dlg.ShowDialog<TagPackImportOptions?>(this);
+        if (opts is null) return;
+
+        var (l, c, n, p) = TagPackService.ApplyImport(
+            pack,
+            vm.FavoritesStore,
+            PresetStore.Shared,
+            opts.OverwriteExisting,
+            opts.ImportLabels,
+            opts.ImportColors,
+            opts.ImportNotes,
+            opts.ImportPresets);
+
+        vm.Status = $"Imported {l} label(s), {c} color(s), {n} note(s), {p} preset(s).";
     }
 
     private async Task RenameSelectedAsync()

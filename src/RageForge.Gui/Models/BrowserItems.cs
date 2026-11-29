@@ -85,10 +85,14 @@ public sealed partial class RowItem : ObservableObject
     public TtpfStore? Store { get; init; }
     public TtpfTexture? Texture { get; init; }
     public string? FavoriteKey { get; init; }
-    public bool IsFavorite { get; init; }
-    public string? FavoriteLabel { get; init; }
+    [ObservableProperty] private bool _isFavorite;
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(DisplayName))]
+    private string? _favoriteLabel;
     public string? ResolvedName { get; init; }
-    public string? TagColor { get; init; }
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasTagColor), nameof(TagAccentBrush), nameof(TagRowBrush))]
+    private string? _tagColor;
     public int RowNumber { get; set; }
     public string RowNumberText => RowNumber > 0 ? RowNumber.ToString() : string.Empty;
 

@@ -14,8 +14,19 @@ public static class ChangelogStore
     public static IReadOnlyList<ChangelogRelease> Releases { get; } =
     [
         new(
-            "v0.8.3.3",
+            "v0.8.3.4",
             "Current Release",
+            "Presets, Tag Packs, 3D Mesh Filter & Audio Auto-Start",
+            [
+                "Added Rename & Color Presets with configurable keybinds (Settings > Rename & Color Presets..., Edit > Apply Preset, and right-click menu) with instant in-place updates.",
+                "Made custom rename numbering globally consistent across all archives — repeated names automatically continue from the highest existing (N).",
+                "Added portable Tag Pack export/import (Tools > Export/Import Labels & Colors...) and global/per-category tag visibility toggles (View > Custom Tags).",
+                "Added 3D Viewer Sub-Mesh filter panel (Meshes toggle) to show/hide individual sub-meshes and cycle through texture slots.",
+                "Added Audio Auto-Start checkbox next to Auto-Play to automatically play audio archives on selection, plus automatic RAD Video Tools (Bink 2) detection with setup/download links.",
+            ]),
+        new(
+            "v0.8.3.3",
+            "Previous Release",
             "Silent Updater & Update Check Cooldown",
             [
                 "Check for Updates now immediately scans fresh release info and enforces a 15-second cooldown while scanning/waiting.",

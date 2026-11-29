@@ -2,7 +2,7 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         x:Class="RageForge.Gui.Views.IndexPromptDialog"
         Icon="/Assets/rageforge.ico"
-        Width="480" SizeToContent="Height" CanResize="False"
+        Width="520" SizeToContent="Height" CanResize="False"
         WindowStartupLocation="CenterOwner"
         Title="Welcome to RageForge">
 
@@ -21,6 +21,20 @@
             <Border Background="{DynamicResource RfChrome}" BorderBrush="{DynamicResource RfBorder}"
                     BorderThickness="1" CornerRadius="4" Padding="12,9">
                 <TextBlock Name="HintText" TextWrapping="Wrap" FontSize="12" LineHeight="18" />
+            </Border>
+
+            <Border Name="BinkCard" IsVisible="False" Background="{DynamicResource RfCard}"
+                    BorderBrush="{DynamicResource RfBorder}" BorderThickness="1" CornerRadius="4" Padding="12,10">
+                <StackPanel Spacing="6">
+                    <TextBlock Name="BinkStatusText" FontSize="12" FontWeight="SemiBold" TextWrapping="Wrap" />
+                    <TextBlock Name="BinkInfoText" FontSize="11" Foreground="{DynamicResource RfSubtle}" TextWrapping="Wrap"
+                               Text="Required for .bk2 / .bik video preview (cannot be bundled for licensing reasons)." />
+                    <StackPanel Orientation="Horizontal" Spacing="6" Margin="0,4,0,0">
+                        <Button Name="BinkDownloadButton" Classes="compact" Content="Download RAD Video Tools" />
+                        <Button Name="BinkLocateButton" Classes="compact" Content="Locate radvideo64.exe..." />
+                        <Button Name="BinkRescanButton" Classes="compact" Content="Rescan" />
+                    </StackPanel>
+                </StackPanel>
             </Border>
 
             <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="8" Margin="0,6,0,0">

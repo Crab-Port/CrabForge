@@ -128,6 +128,47 @@ public sealed class FavoritesStore
         lock (_gate) return _labels.GetValueOrDefault(key);
     }
 
+    public int NextNumberForBase(string baseName, IReadOnlySet<string>? excludeKeys = null)
+    {
+        var cleanBase = baseName.Trim();
+        if (string.IsNullOrEmpty(cleanBase)) return 1;
+
+        var prefix = cleanBase + " (";
+        int max = 0;
+
+        void Consider(string key, string? label)
+        {
+            if (excludeKeys is not null && excludeKeys.Contains(key))
+                return;
+            if (string.IsNullOrWhiteSpace(label))
+                return;
+            var trimmed = label.Trim();
+            if (trimmed.Equals(cleanBase, StringComparison.OrdinalIgnoreCase))
+            {
+                if (max < 1) max = 1;
+                return;
+            }
+            if (trimmed.StartsWith(prefix, StringComparison.OrdinalIgnoreCase) && trimmed.EndsWith(')'))
+            {
+                var numSpan = trimmed.AsSpan(prefix.Length, trimmed.Length - prefix.Length - 1);
+                if (int.TryParse(numSpan, out int n) && n > max)
+                    max = n;
+            }
+        }
+
+        lock (_gate)
+        {
+            foreach (var kv in _labels)
+                Consider(kv.Key, kv.Value);
+            foreach (var kv in _items)
+                Consider(kv.Key, kv.Value.Label);
+            foreach (var kv in _notes)
+                Consider(kv.Key, kv.Value);
+        }
+
+        return max + 1;
+    }
+
     public void SetLabel(string? key, string? label)
     {
         if (string.IsNullOrEmpty(key)) return;
@@ -187,22 +228,146 @@ public sealed class FavoritesStore
         lock (_gate) return _colors.GetValueOrDefault(key);
     }
 
-    public void SetColorsBatch(IEnumerable<(string Key, string? HexColor)> updates)
+    public Dictionary<string, string> GetAllLabelsSnapshot()
     {
+        lock (_gate) return new Dictionary<string, string>(_labels, StringComparer.Ordinal);
+    }
+
+    public Dictionary<string, string> GetAllColorsSnapshot()
+    {
+        lock (_gate) return new Dictionary<string, string>(_colors, StringComparer.Ordinal);
+    }
+
+    public Dictionary<string, string> GetAllNotesSnapshot()
+    {
+        lock (_gate) return new Dictionary<string, string>(_notes, StringComparer.Ordinal);
+    }
+
+    public (int Labels, int Colors, int Notes) ImportTags(
+        IReadOnlyDictionary<string, string>? labels,
+        IReadOnlyDictionary<string, string>? colors,
+        IReadOnlyDictionary<string, string>? notes,
+        bool overwriteExisting)
+    {
+        int addedLabels = 0, addedColors = 0, addedNotes = 0;
+        bool favsChanged = false;
+
         lock (_gate)
         {
-            foreach (var (key, hexColor) in updates)
+            if (labels is { Count: > 0 })
             {
-                if (string.IsNullOrEmpty(key)) continue;
-                var clean = hexColor?.Trim();
-                if (string.IsNullOrEmpty(clean))
-                    _colors.Remove(key);
-                else
-                    _colors[key] = clean;
+                foreach (var (k, v) in labels)
+                {
+                    if (string.IsNullOrWhiteSpace(k) || string.IsNullOrWhiteSpace(v) || Path.IsPathRooted(k))
+                        continue;
+                    if (!overwriteExisting && _labels.ContainsKey(k))
+                        continue;
+                    var clean = v.Trim();
+                    _labels[k] = clean;
+                    addedLabels++;
+                    if (_items.TryGetValue(k, out var fav))
+                    {
+                        _items[k] = fav with { Label = clean };
+                        favsChanged = true;
+                    }
+                }
+                if (addedLabels > 0) SaveLabelsLocked();
+                if (favsChanged) SaveLocked();
             }
-            SaveColorsLocked();
+
+            if (colors is { Count: > 0 })
+            {
+                foreach (var (k, v) in colors)
+                {
+                    if (string.IsNullOrWhiteSpace(k) || string.IsNullOrWhiteSpace(v) || Path.IsPathRooted(k))
+                        continue;
+                    if (!overwriteExisting && _colors.ContainsKey(k))
+                        continue;
+                    _colors[k] = v.Trim();
+                    addedColors++;
+                }
+                if (addedColors > 0) SaveColorsLocked();
+            }
+
+            if (notes is { Count: > 0 })
+            {
+                foreach (var (k, v) in notes)
+                {
+                    if (string.IsNullOrWhiteSpace(k) || string.IsNullOrWhiteSpace(v) || Path.IsPathRooted(k))
+                        continue;
+                    if (!overwriteExisting && _notes.ContainsKey(k))
+                        continue;
+                    _notes[k] = v.Trim();
+                    addedNotes++;
+                }
+                if (addedNotes > 0) SaveNotesLocked();
+            }
         }
-        Changed?.Invoke();
+
+        if (addedLabels > 0 || addedColors > 0 || addedNotes > 0)
+            Changed?.Invoke();
+
+        return (addedLabels, addedColors, addedNotes);
+    }
+
+    public void SetColorsBatch(IEnumerable<(string Key, string? HexColor)> updates)
+        => SetLabelsAndColorsBatch(null, updates);
+
+    public void SetLabelsAndColorsBatch(
+        IEnumerable<(string Key, string? Label)>? labelUpdates,
+        IEnumerable<(string Key, string? HexColor)>? colorUpdates)
+    {
+        bool labelsChanged = false;
+        bool favsChanged = false;
+        bool colorsChanged = false;
+
+        lock (_gate)
+        {
+            if (labelUpdates is not null)
+            {
+                foreach (var (key, label) in labelUpdates)
+                {
+                    if (string.IsNullOrEmpty(key)) continue;
+                    var clean = label?.Trim();
+                    if (string.IsNullOrEmpty(clean))
+                    {
+                        labelsChanged |= _labels.Remove(key);
+                    }
+                    else
+                    {
+                        _labels[key] = clean;
+                        labelsChanged = true;
+                        if (_items.TryGetValue(key, out var fav))
+                        {
+                            _items[key] = fav with { Label = clean };
+                            favsChanged = true;
+                        }
+                    }
+                }
+                if (favsChanged) SaveLocked();
+                if (labelsChanged) SaveLabelsLocked();
+            }
+
+            if (colorUpdates is not null)
+            {
+                foreach (var (key, hexColor) in colorUpdates)
+                {
+                    if (string.IsNullOrEmpty(key)) continue;
+                    var clean = hexColor?.Trim();
+                    if (string.IsNullOrEmpty(clean))
+                        colorsChanged |= _colors.Remove(key);
+                    else
+                    {
+                        _colors[key] = clean;
+                        colorsChanged = true;
+                    }
+                }
+                if (colorsChanged) SaveColorsLocked();
+            }
+        }
+
+        if (labelsChanged || favsChanged || colorsChanged)
+            Changed?.Invoke();
     }
 
     private void Load()
