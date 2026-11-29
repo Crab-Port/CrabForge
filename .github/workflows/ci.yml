@@ -2,9 +2,9 @@ name: CI
 
 on:
   push:
-    branches: [ legacy ]
+    branches: [ main, legacy ]
   pull_request:
-    branches: [ legacy ]
+    branches: [ main, legacy ]
 
 jobs:
   build:

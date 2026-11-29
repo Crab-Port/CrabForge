@@ -2,7 +2,7 @@
 
 Independent open-source research, visualization, and extraction toolkit for next-generation RAGE engine archives (`RPF9` archives and `TTPF` texture stores). GUI + CLI, Windows x64.
 
-> **Legacy C# edition.** This `legacy` branch keeps the C# (.NET 10 and Avalonia) edition of CrabForge, version 0.9.x. The current CrabForge, written in Goose for Linux and Windows, is on [`main`](https://github.com/Crab-Port/CrabForge). This edition's updater installs only its own (`v0.9.x`) releases, and a git checkout of it updates from this branch (`update.cmd` or Settings > Install Update). A checkout made before the switch is still on `main`: run `git fetch origin` and `git switch legacy` once.
+> **Two editions.** This is the main CrabForge, the C# edition (.NET 10 and Avalonia, Windows). A port to Goose that runs natively on Linux and Windows is in development on the [`goose-port`](https://github.com/Crab-Port/CrabForge/tree/goose-port) branch, with its own `goose-v` releases. Both editions read and write the same index caches and settings. This edition's updater installs only its own `v` releases, and a git checkout updates from the branch it is on (`update.cmd` or Settings > Install Update).
 
 > **Disclaimer:** This repository contains **source code only**. It contains **no copyrighted game files, game assets, encryption keys, or proprietary third-party binaries**. All tests use synthetic data. Users are solely responsible for ensuring they only inspect lawfully accessible local files.
 
@@ -80,7 +80,7 @@ RageForge opens archives read-only and never modifies original files. It stores 
 Requires the .NET 10 SDK.
 
 ```
-git clone -b legacy https://github.com/Crab-Port/CrabForge.git
+git clone https://github.com/Crab-Port/CrabForge.git
 cd CrabForge
 dotnet build RageForge.slnx -c Release
 dotnet test -c Release

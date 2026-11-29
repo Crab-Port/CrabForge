@@ -37,9 +37,6 @@ jobs:
       - name: Create release
         uses: softprops/action-gh-release@v2
         with:
-          # GitHub's "Latest" release belongs to the Goose edition (main); the
-          # legacy updater lists every release and finds this one anyway.
-          make_latest: false
           files: |
             CrabForge-gui-win-x64.zip
             CrabForge-cli-win-x64.zip
