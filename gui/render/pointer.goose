@@ -30,6 +30,24 @@ struct Pointer {
     blocked: bool,
 }
 
+// The keys that fly the camera, by gfx's names (ModelViewport's set).
+let MOVE_KEYS = ["W", "Z", "Up", "S", "Down", "D", "Right", "A", "Q", "Left", "E", "Space", "C"];
+
+// A key's bit in a view's taken_keys, 0 for one that does not fly it.
+fn taken_bit(name: const u8[:]) -> u32 {
+    for k, i in MOVE_KEYS { if k == name { return (1 as u32) << i; } }
+    return 0;
+}
+
+// The movement from the keys held (down[i] for MOVE_KEYS[i]), less the ones
+// `taken` claims for something else: the viewer steps files with its bound
+// keys, which in the C# never reached the viewport.
+fn moves_from(down: const bool[:], taken: u32) -> Keys {
+    fn held(i: i64) -> bool { i < down.len && down[i] && ((taken >> i) & 1) == 0 }
+    return Keys { forward: held(0) || held(1) || held(2), back: held(3) || held(4), right: held(5) || held(6),
+                  left: held(7) || held(8) || held(9), up: held(10) || held(11), down: held(12), fast: false, slow: false };
+}
+
 fn inside(r: ui::Rect, p: float2) -> bool { p.x >= r.x && p.y >= r.y && p.x < r.x + r.w && p.y < r.y + r.h }
 
 // A press over the view (at r) starts a drag and gives it the keyboard; a

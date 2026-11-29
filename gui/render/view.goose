@@ -20,18 +20,14 @@ namespace render;
 fn ctrl_held() -> bool { gfx::key_down("Left Ctrl") || gfx::key_down("Right Ctrl") }
 fn alt_held() -> bool { gfx::key_down("Left Alt") || gfx::key_down("Right Alt") }
 
-fn held_keys() -> Keys {
+fn held_keys(v: View) -> Keys {
     if alt_held() || (ctrl_held() && (gfx::key_down("S") || gfx::key_down("E"))) { return Keys { slow: ctrl_held(), .. }; }
-    return Keys {
-        forward: gfx::key_down("W") || gfx::key_down("Z") || gfx::key_down("Up"),
-        back: gfx::key_down("S") || gfx::key_down("Down"),
-        right: gfx::key_down("D") || gfx::key_down("Right"),
-        left: gfx::key_down("A") || gfx::key_down("Q") || gfx::key_down("Left"),
-        up: gfx::key_down("E") || gfx::key_down("Space"),
-        down: gfx::key_down("C"),
-        fast: gfx::key_down("Left Shift") || gfx::key_down("Right Shift"),
-        slow: ctrl_held(),
-    };
+    var down: bool[13] = [false; 13];
+    for k, i in MOVE_KEYS { down[i] = gfx::key_down(k); }
+    var keys = moves_from(down, v.taken_keys);
+    keys.fast = gfx::key_down("Left Shift") || gfx::key_down("Right Shift");
+    keys.slow = ctrl_held();
+    return keys;
 }
 
 fn pointer_now(scale: f32) -> Pointer {
@@ -56,7 +52,7 @@ fn pointer_now(scale: f32) -> Pointer {
 fn take_input(ctx: ui::Context, v: View&, r: ui::Rect, scale: f32, dt: f32) {
     pointer_input(v.pointer, v.cam, r, pointer_now(scale));
     if v.pointer.focused && !ui::wants_keyboard(ctx) && !gate::keys_blocked() && gfx::focused() {
-        apply_movement(v.cam, held_keys(), dt, speed_scale());
+        apply_movement(v.cam, held_keys(v), dt, speed_scale());
     }
 }
 

@@ -133,6 +133,9 @@ struct View {
     chunks: i64 = 0,
     has_single: bool = false,
     pointer: PointerState = PointerState {},
+    // Movement keys (bits of render::taken_bit) the window holding the view
+    // uses for something else, so they do not fly its camera.
+    taken_keys: u32 = 0,
     last_frame: f64 = 0.0,
     last_eye: float3 = float3 { 0.0, 0.0, 0.0 },
     // The eye while streaming, in game space, and its height over the
