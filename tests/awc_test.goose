@@ -498,6 +498,14 @@ fn test_opus_decode() {
         check::that(best_correlation(tone, a.samples) > 0.9, "opus decoded tone matches");
         check::that(awc::seconds(a) == 0.5, "opus decoded seconds");
     }
+    let none = awc::decode_until(file) { true };
+    var cancelled = 0;
+    for a in none { cancelled++; }
+    check::eq(cancelled, 0, "opus decode cancelled before the first stream");
+    let all = awc::decode_until(file) { false };
+    var kept = 0;
+    for a in all { kept++; }
+    check::eq(kept, count, "opus decode not cancelled keeps every stream");
     check::eq(count, 1, "opus one stream decoded");
 }
 

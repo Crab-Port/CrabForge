@@ -35,10 +35,18 @@ fn seconds(a: const DecodedAudio&) -> f64 { a.samples.len / ((a.channels * a.sam
 fn rate_or(declared: i64) -> i32 { if valid_rate(declared) { declared as i32 } else { SAMPLE_RATE } }
 
 fn decode(data: const u8[:]) -> DecodedAudio[>..] {
+    return decode_until(data) { false };
+}
+
+// decode, asking `cancelled()` before each stream (the C#'s CancellationToken
+// check): a worker answers it by polling a cancel queue. A cancelled decode
+// returns the streams finished so far.
+fn decode_until<F>(data: const u8[:]) -> DecodedAudio[>..] {
     var result: DecodedAudio[>..] = [];
     let awc, ok = parse(data, data.len);
     if !ok { return result; }
     for stream in awc.streams.len {
+        if F() { break; }
         let stream_id = if stream < awc.stream_ids.len { awc.stream_ids[stream] } else { 0 };
         var body = Chunk { .. };
         var format = Chunk { .. };
