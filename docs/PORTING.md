@@ -102,3 +102,38 @@ Namespaces, one per C# folder: `rpf9`, `carve`, `ttpf`, `imaging`, `awc`
 * `core/hashing/joaat.goose`: `hashing::joaat(text) -> u32`.
 * `core/awc/*`, `core/shaders/*`, `core/video/bk2.goose`, `core/ttpf/*`,
   `core/imaging/*`: see the signatures at the top of each file.
+
+## GUI (Avalonia -> goose_gfx `gfx` + `ui`)
+
+The GUI is immediate mode: Nuklear widgets (`import ui;`) drawn through
+SDL3's GPU API (`import gfx;`); 3D through gfx pipelines with GLSL from
+`embed_shader`; sound through `import audio;` (PCM voices). API references:
+`~/projects/crabforge/goose/build/pkg/src/gfx/v2/{gfx,ui,audio}.goose` and
+`docs/{gfx,ui,audio}.md` there, `stdlib.md` sections gfx/ui/audio, and the
+samples `27_gfx_cube`, `29_ui_todo`, `30_mini_minecraft`, `31_mini_doom` in
+`~/projects/crabforge/goose/samples/`.
+
+* Root: `crabforge_gui.goose`; main window: `gui/app.goose` (menu bar, mode
+  strip, status bar, dispatch to pages); shared state: `gui/game.goose`
+  (`game::ix` the index, `game::root`, `game::set_status`, background
+  indexing, `game::generation` bumped when the index changes);
+  `gui/theme.goose` (`theme::pal` colours from the original App.axaml,
+  `theme::Fonts`); `gui/icons.goose` (Lucide glyphs merged into the text
+  font: write `str(icons::FOLDER, "  ", "Name")` in any label);
+  `gui/settings.goose` (`settings::load/save(name)` for the JSON stores, with
+  the RageForge-folder fallback).
+* Each page/feature keeps its own state as globals in its own namespace (the
+  GUI is single-threaded), so agents never edit the same struct.
+* The GUI uses threads (background work in `thread_fn` workers talking
+  through `qput`/`qpoll`), so it must be built AOT:
+  `goose build crabforge_gui.goose -o /tmp/cfg && /tmp/cfg`. Headless check:
+  `GOOSE_GFX_HEADLESS=1 /tmp/cfg --frames 5 --screenshot /tmp/shot.png`, then
+  look at the PNG. Workers cannot touch non-flat globals or call gfx/ui/audio.
+* Subprocesses (radvideo64, ffmpeg, git, curl, opening a URL or folder):
+  `platform::spawn/wait/run/kill` in `core/platform.goose`.
+* Design: port the original layout and behaviour (read the .axaml and the
+  view models), keep its palette and density. User rules that are hard
+  requirements: no emoji (Lucide glyphs only), no decorative badges or
+  labels that carry no information, no gradients/glassmorphism, no filler
+  copy, no em dashes in UI text. Every label carries real information.
+* Synthetic data only for tests and screenshots; no game files exist here.
