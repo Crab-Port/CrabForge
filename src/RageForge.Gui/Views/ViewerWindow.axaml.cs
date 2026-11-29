@@ -157,7 +157,8 @@ public partial class ViewerWindow : Window
             await EditFavoriteAsync();
             return;
         }
-        if (e.Key == Key.F2 && Vm is { CanFavorite: true })
+        if ((e.Key == Key.F2 || (e.Key == Key.R && e.KeyModifiers == KeyModifiers.None && e.Source is not TextBox { IsReadOnly: false }))
+            && Vm is { CanFavorite: true })
         {
             e.Handled = true;
             await RenameCurrentAsync();

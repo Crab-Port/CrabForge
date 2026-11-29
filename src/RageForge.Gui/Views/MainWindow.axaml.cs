@@ -23,6 +23,9 @@ public partial class MainWindow : Window
     private bool _isScrubbingAudio;
     private double _audioPaneWidth = 340;
 
+    private readonly System.Collections.Generic.List<int> _findMatchIndices = [];
+    private int _findMatchPos = -1;
+
     public MainWindow()
     {
         InitializeComponent();
@@ -31,6 +34,27 @@ public partial class MainWindow : Window
         MenuExit.Click += (_, _) => Close();
         MenuOpen.Click += (_, _) => Vm?.Open(Vm.SelectedRow);
         CtxOpen.Click += (_, _) => Vm?.Open(List.SelectedItem as RowItem);
+        MenuRevealInArchive.Click += async (_, _) => await RevealSelectedInArchiveAsync();
+        CtxRevealInArchive.Click += async (_, _) => await RevealSelectedInArchiveAsync();
+        MenuFindInList.Click += (_, _) => OpenFindInListBar();
+        FindInListToggleButton.Click += (_, _) => OpenFindInListBar();
+        FindInListCloseButton.Click += (_, _) => CloseFindInListBar();
+        FindInListNextButton.Click += (_, _) => JumpToFindMatch(1);
+        FindInListPrevButton.Click += (_, _) => JumpToFindMatch(-1);
+        FindInListBox.TextChanged += (_, _) => UpdateFindMatches(jumpToNearest: true);
+        FindInListBox.KeyDown += (_, e) =>
+        {
+            if (e.Key == Key.Enter)
+            {
+                JumpToFindMatch(e.KeyModifiers.HasFlag(KeyModifiers.Shift) ? -1 : 1);
+                e.Handled = true;
+            }
+            else if (e.Key == Key.Escape)
+            {
+                CloseFindInListBar();
+                e.Handled = true;
+            }
+        };
         MenuExtract.Click += async (_, _) => await ExtractAsync();
         CtxExtract.Click += async (_, _) => await ExtractAsync();
         MenuBatchExport.Click += async (_, _) => await BatchExportConvertedAsync();
@@ -225,6 +249,8 @@ public partial class MainWindow : Window
             {
                 if (e.PropertyName is nameof(MainViewModel.GalleryTileSize) or nameof(MainViewModel.IsGalleryView))
                     UpdateGalleryColumns();
+                else if (e.PropertyName == nameof(MainViewModel.Rows) && FindInListBar.IsVisible)
+                    UpdateFindMatches(jumpToNearest: false);
             };
             UpdateGalleryColumns();
         };
@@ -316,6 +342,30 @@ public partial class MainWindow : Window
                 SearchBox.Focus();
                 SearchBox.SelectAll();
             }
+            e.Handled = true;
+            return;
+        }
+        if (e.Key == Key.G && e.KeyModifiers.HasFlag(KeyModifiers.Control) && Vm?.IsExplorerMode == true)
+        {
+            OpenFindInListBar();
+            e.Handled = true;
+            return;
+        }
+        if (e.Key == Key.F3 && Vm?.IsExplorerMode == true && !string.IsNullOrWhiteSpace(FindInListBox.Text))
+        {
+            if (!FindInListBar.IsVisible)
+                OpenFindInListBar();
+            JumpToFindMatch(e.KeyModifiers.HasFlag(KeyModifiers.Shift) ? -1 : 1);
+            e.Handled = true;
+            return;
+        }
+        if (e.Source is not TextBox && e.Key == Key.R && e.KeyModifiers == KeyModifiers.None
+            && Vm is { } renameVm && (renameVm.IsExplorerMode || renameVm.IsFavoritesMode))
+        {
+            if (IsInside(e.Source, Tree) && Tree.SelectedItem is TreeNode treeNode)
+                _ = EditTreeNoteAsync(treeNode);
+            else
+                _ = RenameSelectedAsync();
             e.Handled = true;
             return;
         }
@@ -984,6 +1034,121 @@ public partial class MainWindow : Window
             opts.ImportPresets);
 
         vm.Status = $"Imported {l} label(s), {c} color(s), {n} note(s), {p} preset(s).";
+    }
+
+    private void OpenFindInListBar()
+    {
+        if (Vm is not { IsExplorerMode: true }) return;
+        FindInListBar.IsVisible = true;
+        UpdateFindMatches(jumpToNearest: false);
+        FindInListBox.Focus();
+        FindInListBox.SelectAll();
+    }
+
+    private void CloseFindInListBar()
+    {
+        FindInListBar.IsVisible = false;
+        _findMatchIndices.Clear();
+        _findMatchPos = -1;
+        FindInListStatus.Text = string.Empty;
+        if (Vm is { IsGalleryView: false })
+            List.Focus();
+    }
+
+    private void UpdateFindMatches(bool jumpToNearest)
+    {
+        _findMatchIndices.Clear();
+        _findMatchPos = -1;
+
+        var needle = FindInListBox.Text?.Trim();
+        if (Vm is not { } vm || string.IsNullOrEmpty(needle))
+        {
+            FindInListStatus.Text = string.Empty;
+            return;
+        }
+
+        var rows = vm.Rows;
+        for (int i = 0; i < rows.Count; i++)
+        {
+            var r = rows[i];
+            if (r.DisplayName.Contains(needle, StringComparison.OrdinalIgnoreCase)
+                || r.Name.Contains(needle, StringComparison.OrdinalIgnoreCase)
+                || (!string.IsNullOrEmpty(r.ResolvedName) && r.ResolvedName.Contains(needle, StringComparison.OrdinalIgnoreCase))
+                || (!string.IsNullOrEmpty(r.Offset) && r.Offset.Contains(needle, StringComparison.OrdinalIgnoreCase)))
+            {
+                _findMatchIndices.Add(i);
+            }
+        }
+
+        if (_findMatchIndices.Count == 0)
+        {
+            FindInListStatus.Text = "0 matches";
+            return;
+        }
+
+        if (jumpToNearest)
+        {
+            int curRow = Math.Max(0, List.SelectedIndex);
+            int hit = _findMatchIndices.FindIndex(idx => idx >= curRow);
+            _findMatchPos = hit >= 0 ? hit : 0;
+            SelectFindMatchAt(_findMatchPos);
+        }
+        else
+        {
+            FindInListStatus.Text = $"{_findMatchIndices.Count:N0} match(es)";
+        }
+    }
+
+    private void JumpToFindMatch(int delta)
+    {
+        if (_findMatchIndices.Count == 0)
+        {
+            UpdateFindMatches(jumpToNearest: true);
+            return;
+        }
+        _findMatchPos = (_findMatchPos + delta) % _findMatchIndices.Count;
+        if (_findMatchPos < 0) _findMatchPos += _findMatchIndices.Count;
+        SelectFindMatchAt(_findMatchPos);
+    }
+
+    private void SelectFindMatchAt(int matchPos)
+    {
+        if (Vm is not { } vm || matchPos < 0 || matchPos >= _findMatchIndices.Count)
+            return;
+
+        int rowIdx = _findMatchIndices[matchPos];
+        if (rowIdx < 0 || rowIdx >= vm.Rows.Count)
+            return;
+
+        var row = vm.Rows[rowIdx];
+        ScrollToRow(row, rowIdx);
+        FindInListStatus.Text = $"{matchPos + 1:N0} / {_findMatchIndices.Count:N0}";
+    }
+
+    private void ScrollToRow(RowItem row, int rowIdx = -1)
+    {
+        if (Vm is not { } vm) return;
+        vm.SelectedRow = row;
+        if (vm.IsGalleryView)
+        {
+            int idx = rowIdx >= 0 ? rowIdx : vm.Rows.IndexOf(row);
+            int gIdx = idx >= 0 ? idx / Math.Max(1, vm.GalleryColumns) : -1;
+            if (gIdx >= 0 && gIdx < vm.GalleryRows.Count)
+                GalleryList.ScrollIntoView(vm.GalleryRows[gIdx]);
+        }
+        else
+        {
+            List.SelectedItem = row;
+            List.ScrollIntoView(row);
+        }
+    }
+
+    private async Task RevealSelectedInArchiveAsync()
+    {
+        if (Vm is not { } vm) return;
+        var row = ActiveSelectedRow();
+        if (await vm.RevealInArchiveAsync(row) is { } revealed)
+            ScrollToRow(revealed);
     }
 
     private async Task RenameSelectedAsync()

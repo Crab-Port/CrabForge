@@ -1017,6 +1017,11 @@ public sealed partial class MainViewModel : ViewModelBase, IDisposable
 
     public void Navigate(TreeNode node, bool record = true)
     {
+        Navigate(node, record, autoRefresh: true);
+    }
+
+    public void Navigate(TreeNode node, bool record, bool autoRefresh)
+    {
         if (record && CurrentNode is { } cur && cur != node)
         {
             _back.Push(cur);
@@ -1044,7 +1049,58 @@ public sealed partial class MainViewModel : ViewModelBase, IDisposable
             IsGalleryView = true;
         else if (node.Category is AssetCategory.Audio or AssetCategory.Video or AssetCategory.Configs or AssetCategory.UiText or AssetCategory.Shaders)
             IsGalleryView = false;
-        Refresh();
+        if (autoRefresh)
+            Refresh();
+    }
+
+    public async Task<RowItem?> RevealInArchiveAsync(RowItem? row)
+    {
+        if (row is null || (row.Entry is null && row.Store is null))
+            return null;
+
+        TreeNode? FindNode(TreeNode root, Func<TreeNode, bool> predicate)
+        {
+            if (predicate(root)) return root;
+            foreach (var c in root.Children)
+                if (FindNode(c, predicate) is { } match)
+                    return match;
+            return null;
+        }
+
+        TreeNode? target = null;
+        if (row.Entry is { } entry)
+        {
+            var arcNode = FindNode(_archivesRoot, n => n.Kind == NodeKind.Archive && string.Equals(n.Archive, entry.Archive, StringComparison.OrdinalIgnoreCase));
+            if (arcNode is not null)
+            {
+                target = arcNode.Children.FirstOrDefault(c => c.Kind == NodeKind.ArchiveCategory && c.Category == entry.Category)
+                    ?? arcNode;
+            }
+        }
+        else if (row.Store is { } store)
+        {
+            target = FindNode(_archivesRoot, n => n.Kind == NodeKind.TextureStore && string.Equals(n.Store?.Path, store.Path, StringComparison.OrdinalIgnoreCase));
+        }
+
+        if (target is null)
+        {
+            Status = "Could not locate this item in the archive tree.";
+            return null;
+        }
+
+        IsExplorerMode = true;
+        Navigate(target, record: true, autoRefresh: false);
+        await RefreshRowsAsync(debounce: false);
+
+        var targetKey = row.FavoriteKey ?? FavoritesStore.KeyOf(row, FolderPath);
+        var match = Rows.FirstOrDefault(r => string.Equals(r.FavoriteKey, targetKey, StringComparison.Ordinal))
+            ?? (row.Entry is { } e ? Rows.FirstOrDefault(r => r.Entry == e) : null);
+        if (match is not null)
+        {
+            SelectedRow = match;
+            Status = $"Revealed in {target.Archive ?? target.Name} (showing all {Rows.Count:N0} items).";
+        }
+        return match;
     }
 
     private void UpdateHistory()

@@ -14,8 +14,18 @@ public static class ChangelogStore
     public static IReadOnlyList<ChangelogRelease> Releases { get; } =
     [
         new(
-            "v0.8.3.4",
+            "v0.8.3.5",
             "Current Release",
+            "Find in List, Reveal in Archive, Rename Hotkey & Audio Fix",
+            [
+                "Added non-filtering Find in List (Ctrl+G, F3 / Shift+F3) to jump directly between matching files while keeping all surrounding archive rows visible.",
+                "Added Reveal in Archive (right-click menu & Edit menu) to jump from any search/filtered result to its exact place inside the unfiltered archive.",
+                "Added R hotkey for quick single and batch renaming (F2 continues to work as well).",
+                "Fixed intermittent audio auto-play stops when stepping up/down tracks inside an archive.",
+            ]),
+        new(
+            "v0.8.3.4",
+            "Previous Release",
             "Presets, Tag Packs, 3D Mesh Filter & Audio Auto-Start",
             [
                 "Added Rename & Color Presets with configurable keybinds (Settings > Rename & Color Presets..., Edit > Apply Preset, and right-click menu) with instant in-place updates.",

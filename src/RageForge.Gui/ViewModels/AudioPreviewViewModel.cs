@@ -27,6 +27,8 @@ public sealed partial class AudioPreviewViewModel : ViewModelBase, IDisposable
     private CancellationTokenSource? _loadCts;
     private bool _loadingVolume;
     private bool _disposed;
+    private int _playGeneration;
+    private bool _suppressTrackAutoPlay;
 
     public AudioPreviewViewModel(Func<string> gameRoot, FavoritesStore favorites, Action<string> status)
     {
@@ -36,7 +38,11 @@ public sealed partial class AudioPreviewViewModel : ViewModelBase, IDisposable
         LoadSavedVolume();
         _favorites.Changed += OnFavoritesChanged;
         ToolPaths.Changed += OnToolPathsChanged;
-        _player.Stopped += () => Avalonia.Threading.Dispatcher.UIThread.Post(OnPlaybackFinished);
+        _player.Stopped += () =>
+        {
+            int gen = Volatile.Read(ref _playGeneration);
+            Avalonia.Threading.Dispatcher.UIThread.Post(() => OnPlaybackFinished(gen));
+        };
         _timer = new Avalonia.Threading.DispatcherTimer { Interval = TimeSpan.FromMilliseconds(33) };
         _timer.Tick += (_, _) =>
         {
@@ -119,6 +125,8 @@ public sealed partial class AudioPreviewViewModel : ViewModelBase, IDisposable
         DurationSeconds = a.SampleRate > 0 && a.Channels > 0
             ? (double)a.Samples.Length / (a.SampleRate * a.Channels)
             : 0;
+        if (!_suppressTrackAutoPlay && (IsPlaying || AutoPlayOnSelect))
+            Play();
     }
 
     [ObservableProperty]
@@ -250,6 +258,7 @@ public sealed partial class AudioPreviewViewModel : ViewModelBase, IDisposable
         var cts = _loadCts = new CancellationTokenSource();
         var ct = cts.Token;
 
+        Interlocked.Increment(ref _playGeneration);
         _timer.Stop();
         _player.Stop();
         IsPlaying = false;
@@ -257,7 +266,15 @@ public sealed partial class AudioPreviewViewModel : ViewModelBase, IDisposable
         DurationSeconds = 0;
         IsLoading = true;
         Tracks.Clear();
-        SelectedTrack = null;
+        _suppressTrackAutoPlay = true;
+        try
+        {
+            SelectedTrack = null;
+        }
+        finally
+        {
+            _suppressTrackAutoPlay = false;
+        }
         Info = "Decoding audio...";
 
         try
@@ -274,7 +291,15 @@ public sealed partial class AudioPreviewViewModel : ViewModelBase, IDisposable
 
             for (int i = 0; i < tracks.Count; i++)
                 Tracks.Add(new AudioTrack(i, tracks[i]));
-            SelectedTrack = Tracks.FirstOrDefault();
+            _suppressTrackAutoPlay = true;
+            try
+            {
+                SelectedTrack = Tracks.FirstOrDefault();
+            }
+            finally
+            {
+                _suppressTrackAutoPlay = false;
+            }
             Info = $"{tracks.Count} track(s)    {RowItem.FormatSize(e.Size)}";
             if (AutoPlayOnSelect && SelectedTrack is not null)
                 Play();
@@ -298,6 +323,7 @@ public sealed partial class AudioPreviewViewModel : ViewModelBase, IDisposable
     public void Play()
     {
         if (SelectedTrack is not { } t) return;
+        Interlocked.Increment(ref _playGeneration);
         try
         {
             TimeSpan? startAt = PositionSeconds > 0.05 && PositionSeconds < DurationSeconds - 0.05
@@ -317,6 +343,7 @@ public sealed partial class AudioPreviewViewModel : ViewModelBase, IDisposable
     public void Pause()
     {
         if (!IsPlaying) return;
+        Interlocked.Increment(ref _playGeneration);
         PositionSeconds = Math.Clamp(_player.PlaybackPositionSeconds ?? _player.Position.TotalSeconds, 0, Math.Max(0, DurationSeconds));
         _timer.Stop();
         _player.Stop();
@@ -326,6 +353,7 @@ public sealed partial class AudioPreviewViewModel : ViewModelBase, IDisposable
     [RelayCommand]
     public void Stop()
     {
+        Interlocked.Increment(ref _playGeneration);
         _timer.Stop();
         _player.Stop();
         IsPlaying = false;
@@ -363,8 +391,10 @@ public sealed partial class AudioPreviewViewModel : ViewModelBase, IDisposable
         else Play();
     }
 
-    private void OnPlaybackFinished()
+    private void OnPlaybackFinished(int gen)
     {
+        if (gen != Volatile.Read(ref _playGeneration) || _player.IsPlaying)
+            return;
         _timer.Stop();
         IsPlaying = false;
         PositionSeconds = 0;
@@ -373,7 +403,15 @@ public sealed partial class AudioPreviewViewModel : ViewModelBase, IDisposable
         int next = cur + 1;
         if (next >= 0 && next < Tracks.Count)
         {
-            SelectedTrack = Tracks[next];
+            _suppressTrackAutoPlay = true;
+            try
+            {
+                SelectedTrack = Tracks[next];
+            }
+            finally
+            {
+                _suppressTrackAutoPlay = false;
+            }
             Play();
         }
     }
@@ -384,9 +422,20 @@ public sealed partial class AudioPreviewViewModel : ViewModelBase, IDisposable
         int cur = SelectedTrack is null ? 0 : Tracks.IndexOf(SelectedTrack);
         int next = Math.Clamp(cur + delta, 0, Tracks.Count - 1);
         if (next == cur) return true;
-        bool shouldPlay = IsPlaying;
-        SelectedTrack = Tracks[next];
-        if (shouldPlay) Play();
+        bool shouldPlay = IsPlaying || AutoPlayOnSelect;
+        _suppressTrackAutoPlay = true;
+        try
+        {
+            SelectedTrack = Tracks[next];
+        }
+        finally
+        {
+            _suppressTrackAutoPlay = false;
+        }
+        if (shouldPlay)
+            Play();
+        else
+            Stop();
         return true;
     }
 
