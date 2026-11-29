@@ -7,6 +7,7 @@
   const mqlLight = window.matchMedia("(prefers-color-scheme: light)");
   const mqlReduced = window.matchMedia("(prefers-reduced-motion: reduce)");
   const viewports = [];
+  let jellyHero = null;
 
   function announce(msg) {
     const region = document.getElementById("live-region");
@@ -37,6 +38,7 @@
       if (moon) moon.style.display = current === "light" ? "block" : "none";
     });
     viewports.forEach((vp) => vp.renderOnce());
+    if (jellyHero) jellyHero.renderOnce(0);
     document.querySelectorAll("[data-waveform]").forEach((el) => {
       if (typeof el._redraw === "function") el._redraw();
     });
@@ -303,6 +305,37 @@
 
       render();
     });
+  }
+
+  // ---- Full-Viewport WebGPU Jelly "Crab Forge" Hero ----
+  function initJellyHero() {
+    const canvas = document.querySelector("[data-jelly-canvas]");
+    if (!canvas || typeof window.CrabJellyHero !== "function") return;
+
+    const backendEl = document.querySelector("[data-jelly-backend]");
+    const pauseBtn = document.querySelector("[data-jelly-pause]");
+
+    jellyHero = new window.CrabJellyHero(canvas, {
+      onBackend(b) {
+        if (backendEl) {
+          backendEl.textContent = b === "webgpu" ? "WebGPU Compute" : "Canvas 2D";
+        }
+      },
+      onPausedChange(paused) {
+        if (pauseBtn) {
+          pauseBtn.setAttribute("aria-pressed", paused ? "true" : "false");
+          pauseBtn.textContent = paused ? "Resume" : "Pause";
+        }
+      },
+    });
+
+    if (pauseBtn) {
+      pauseBtn.setAttribute("aria-pressed", jellyHero.paused ? "true" : "false");
+      pauseBtn.textContent = jellyHero.paused ? "Resume" : "Pause";
+      pauseBtn.addEventListener("click", () => {
+        jellyHero.setPaused(!jellyHero.paused);
+      });
+    }
   }
 
   // ---- Home Hero Workbench ----
@@ -896,6 +929,7 @@
     initMobileMenu();
     initCopyButtons();
     initTextureInspectors();
+    initJellyHero();
     initHomeWorkbench();
     initFeatureViewports();
     initSortableTables();

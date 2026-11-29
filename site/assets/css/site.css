@@ -417,9 +417,109 @@ pre code {
   border: 1px solid var(--border);
 }
 
+/* Full-viewport WebGPU Jelly Landing Stage (Home) */
+.jelly-stage {
+  position: relative;
+  width: 100%;
+  height: calc(100svh - var(--header-h));
+  min-height: 520px;
+  max-height: 940px;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  background-color: var(--bg-surface);
+  border-bottom: 1px solid var(--border);
+  overflow: hidden;
+}
+
+.jelly-canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  cursor: pointer;
+  touch-action: pan-y;
+}
+
+.jelly-dock {
+  position: relative;
+  z-index: 2;
+  padding-bottom: var(--space-8);
+  pointer-events: none;
+}
+
+.jelly-dock-inner {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: var(--space-4) var(--space-6);
+}
+
+.jelly-lead {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  max-width: 560px;
+  pointer-events: auto;
+}
+
+.jelly-summary {
+  font-size: var(--text-base);
+  line-height: 1.5;
+  color: var(--text-subtle);
+}
+
+.jelly-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3);
+}
+
+.jelly-meta {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  pointer-events: auto;
+}
+
+.jelly-backend {
+  font-size: 0.75rem;
+  color: var(--text-subtle);
+}
+
+.scroll-cue {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 38px;
+  padding: 0 12px;
+  color: var(--text-secondary);
+  text-decoration: none;
+  font-size: var(--text-sm);
+  font-weight: 500;
+  border-radius: var(--radius-sm);
+  transition: color var(--dur-fast) var(--ease-out), background-color var(--dur-fast) var(--ease-out);
+}
+
+.scroll-cue:hover {
+  color: var(--text-primary);
+  background-color: var(--bg-row-hover);
+}
+
+@keyframes cueNudge {
+  0%, 100% { transform: translateY(0); }
+  50% { transform: translateY(3px); }
+}
+
+.scroll-cue .icon {
+  animation: cueNudge 2.4s ease-in-out infinite;
+}
+
 /* Home Hero */
 .hero {
-  padding-top: 36px;
+  padding-top: var(--space-16);
   padding-bottom: var(--space-16);
 }
 
