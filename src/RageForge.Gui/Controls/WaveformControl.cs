@@ -86,11 +86,12 @@ public sealed class WaveformControl : Control
         {
             int start = (int)(b * framesPerBin);
             int end = Math.Min(frames, Math.Max(start + 1, (int)((b + 1) * framesPerBin)));
+            int step = Math.Max(1, (end - start) / 64);
             float min = 1f, max = -1f;
             double sumSq = 0;
             int n = 0;
 
-            for (int f = start; f < end; f++)
+            for (int f = start; f < end; f += step)
             {
                 float mono = 0;
                 int offset = f * ch;

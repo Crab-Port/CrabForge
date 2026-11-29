@@ -290,7 +290,7 @@ public sealed partial class AudioPreviewViewModel : ViewModelBase, IDisposable
             {
                 var data = RageResource.ReadAll(path, e.ToCarved());
                 ct.ThrowIfCancellationRequested();
-                return AwcDecoder.Decode(data);
+                return AwcDecoder.Decode(data, ct);
             }, ct);
             if (ct.IsCancellationRequested || _disposed || !ReferenceEquals(CurrentRow, row)) return;
 

@@ -793,6 +793,7 @@ public partial class MainWindow : Window
             {
                 List.ScrollIntoView(target);
             }
+            break;
         }
     }
 

@@ -1221,7 +1221,6 @@ public sealed partial class RadioViewModel : ViewModelBase, IDisposable
             {
                 _catalogTracksByStation[station.DisplayName] = tracks;
                 station.TrackCount = tracks.Count;
-                ApplyStationFilter();
                 return tracks;
             }
         }
@@ -2355,7 +2354,7 @@ public sealed partial class RadioViewModel : ViewModelBase, IDisposable
                     : 0;
         }
 
-        ApplyStationFilter();
+        SortStationsInPlace();
     }
 
     private static List<RadioStationItem> OrderStations(IEnumerable<RadioStationItem> stations) =>
@@ -2363,6 +2362,20 @@ public sealed partial class RadioViewModel : ViewModelBase, IDisposable
             .OrderBy(s => s.HasLinks ? 0 : 1)
             .ThenBy(s => s.DisplayName, StringComparer.OrdinalIgnoreCase)
             .ToList();
+
+    private void SortStationsInPlace()
+    {
+        if (Stations.Count < 2)
+            return;
+
+        var ordered = OrderStations(Stations);
+        for (int target = 0; target < ordered.Count; target++)
+        {
+            int current = Stations.IndexOf(ordered[target]);
+            if (current >= 0 && current != target)
+                Stations.Move(current, target);
+        }
+    }
 
     public void ApplyStationFilter()
     {
