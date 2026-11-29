@@ -1,5 +1,5 @@
 // Key names: the stores keep Avalonia's Key names (keybindings.json and
-// presets.json come from RageForge), gfx asks for SDL's scancode names.
+// presets.json come from the C# edition), gfx asks for SDL's scancode names.
 
 import std;
 import gui.stores.textmap;

@@ -246,7 +246,7 @@ fn test_glb(s: model::MeshSet&) {
     eq_text(err, "", "model glb json parses");
     guard root else { return; }
     let gen, gen_ok = json::as_string(json::member(json::member(root, "asset"), "generator"));
-    eq_text(gen, "RageForge", "model glb generator");
+    eq_text(gen, "CrabForge", "model glb generator");
     var buffer_bytes = -1;
     each_of(root, "buffers") { b => let v, ok = json::as_i64(json::member(b, "byteLength")); buffer_bytes = v; };
     check::that(bin_len - buffer_bytes >= 0 && bin_len - buffer_bytes < 4, "model glb buffer length is the bin chunk unpadded");

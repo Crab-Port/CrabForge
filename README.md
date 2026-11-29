@@ -1,6 +1,4 @@
-<p align="center"><img src="gui/logo.png" alt="CrabForge" width="160"></p>
-
-# CrabForge
+<p align="center"><img src="packaging/github-social-preview.png" alt="CrabForge, RAGE engine archive toolkit" width="100%"></p>
 
 Independent open-source research, visualization and extraction toolkit for next-generation RAGE engine archives (`RPF9` archives and `TTPF` texture stores). GUI and CLI for Linux and Windows, written in [Goose](https://github.com/aardappel/goose).
 
@@ -97,12 +95,27 @@ bash cli/test_cli.sh                           # the CLI end to end on a synthet
 
 `docs/PORTING.md` describes the code layout, the conventions and the Goose traps met during the port.
 
-## Credits and lineage
+## Credits
 
-- **[nullbrik/RageForge](https://github.com/nullbrik/RageForge) (`v0.7.271126`):** upstream base. RPF9 carving and TTPF decoding core, 3D World streaming viewer, 3D Peds assembler, Xbox BCPack BC1 support, RDNA2 shader disassembler, unit test suite and the update check.
-- **[zsy-miao/RageForge](https://github.com/zsy-miao/RageForge) (`v0.4.1`):** restored export and extraction layer. PNG writer, glTF (`.glb`) export, scene export, WAV writing, GUI raw and batch texture export, and the CLI export commands.
-- **[SKBwastaken/RageForge](https://github.com/SKBwastaken/RageForge) and [Crab-Port/CrabForge](https://github.com/Crab-Port/CrabForge):** the in-app Bink 2 player and video export, volume and mute, viewer navigation, image zoom, Peds export, favorites and archive notes, the Audio and Radio tabs, and the CrabForge rebrand.
-- **Goose edition:** the port of all of the above to Goose.
+CrabForge is the work of several people, in this order:
+
+- **[nullbrik](https://github.com/nullbrik)**, [nullbrik/RageForge](https://github.com/nullbrik/RageForge) (`v0.7.271126`): the original RageForge. RPF9 carving and TTPF decoding, the 3D World streaming viewer, the 3D Peds assembler, Xbox BCPack BC1 support, the RDNA2 shader disassembler, the unit test suite and the update check.
+- **[zsy-miao](https://github.com/zsy-miao)**, [zsy-miao/RageForge](https://github.com/zsy-miao/RageForge) (`v0.4.1`): the restored export and extraction layer. PNG writer, glTF (`.glb`) export, scene export, WAV writing, raw and batch texture export, and the CLI export commands.
+- **[SKBwastaken](https://github.com/SKBwastaken)** and **[akitm](https://github.com/akitm)**, [Crab-Port/CrabForge](https://github.com/Crab-Port/CrabForge) (formerly SKBwastaken/RageForge), up to `v0.9.1`: CrabForge itself. The in-app Bink 2 player and video export, volume and mute, viewer navigation, image zoom, Peds export, favorites and archive notes, the gallery, presets and tag packs, the Audio and Radio tabs, the updater, and the CrabForge name and crab icon.
+- **[Dvckie](https://github.com/Dvckie)**: the idea for the gallery view.
+- **[vermingov](https://github.com/vermingov)**: the Goose edition, `1.0.0` onwards.
+
+Built with:
+
+- **[Goose](https://github.com/aardappel/goose)** by Wouter van Oortmerssen: the language and compiler, and its `gfx`, `ui` and `audio` packages.
+- **[SDL](https://www.libsdl.org/)** (Sam Lantinga and contributors): windows, input, GPU, audio and file dialogs.
+- **[Nuklear](https://github.com/Immediate-Mode-UI/Nuklear)** (Micha Mettke and contributors), with Sean Barrett's **stb** libraries: the widgets.
+- **[Opus](https://opus-codec.org/)** (Xiph.Org Foundation and contributors): AWC audio decoding.
+- **[BCnEncoder.NET](https://github.com/Nominom/BCnEncoder.NET)** by Nomi Lakkala: the BC1 to BC7 and BC6H decoders are ported from it.
+- **[silicon-rans](https://github.com/microsoft/silicon-rans)** (Microsoft): the BCPack rANS model tables.
+- **[Inter](https://rsms.me/inter/)** (The Inter Project Authors), **[JetBrains Mono](https://www.jetbrains.com/lp/mono/)** (JetBrains) and **[Lucide](https://lucide.dev/)** icons: the fonts and glyphs.
+
+Used when installed, never bundled: RAD Video Tools (Epic Games Tools) for Bink playback, FFmpeg for video encoding, and Wine to run RAD Video Tools on Linux. Licence texts are in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md); the C# edition's own dependencies are credited on the `legacy` branch.
 
 ## License
 

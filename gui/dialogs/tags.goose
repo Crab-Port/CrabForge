@@ -1,5 +1,5 @@
 // View > Custom Tags: whether custom names and color tags show, overall
-// and per category. RageForge had this as a submenu; Nuklear menus do not
+// and per category. The C# edition had this as a submenu; Nuklear menus do not
 // nest, so it is a dialog of check boxes.
 
 import std;

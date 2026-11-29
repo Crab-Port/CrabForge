@@ -1,5 +1,5 @@
-// The GUI's JSON stores: each written and read back, and RageForge-format
-// files read as RageForge wrote them.
+// The GUI's JSON stores: each written and read back, and files in the C#
+// edition's format read as it wrote them.
 
 import std;
 import os;

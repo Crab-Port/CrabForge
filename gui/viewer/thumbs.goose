@@ -2,7 +2,8 @@
 // PNG entries and texture dictionaries decoded at 192 px by four workers,
 // cached as textures (400 at most) and as PNGs in the settings folder's
 // thumbs/ (256 MiB at most, oldest first out), named by the SHA-256 of the
-// same keys RageForge used, so its cache keeps working.
+// same keys the C# edition used, so its cache (in the old RageForge
+// folder) keeps working.
 
 import std;
 import os;

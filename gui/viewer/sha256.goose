@@ -1,4 +1,4 @@
-// SHA-256 (FIPS 180-4), for the thumbnail cache's file names: RageForge
+// SHA-256 (FIPS 180-4), for the thumbnail cache's file names: the C# edition
 // named each cached thumbnail after the hash of its key, so existing caches
 // keep working.
 

@@ -47,7 +47,7 @@ let HIGHLIGHTS = [
     "Added 3D Viewer Sub-Mesh filter panel (Meshes toggle) to show/hide individual sub-meshes and cycle through texture slots.",
     "Added Audio Auto-Start checkbox next to Auto-Play to automatically play audio archives on selection, plus automatic RAD Video Tools (Bink 2) detection with setup/download links.",
     "Check for Updates now immediately scans fresh release info and enforces a 15-second cooldown while scanning/waiting.",
-    "Applying a staged update now runs completely silently without opening a visible Command Prompt window before restarting RageForge.",
+    "Applying a staged update now runs completely silently without opening a visible Command Prompt window before restarting the app.",
     "Added interactive audio waveform display (peak + RMS envelope with live playhead and click/drag scrubbing) in both the Explorer preview pane and standalone Audio Viewer.",
     "Added batch rename for multi-selected items (Shift+Click / Ctrl+Click, F2 or Rename...) with automatic (1), (2), (3) numbering.",
     "Added persistent color tagging for single or multiple items via Edit > Set Color and the right-click menu in both List and Gallery views.",

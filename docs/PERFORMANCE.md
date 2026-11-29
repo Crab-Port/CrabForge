@@ -1,0 +1,278 @@
+# Performance: the Goose CLI against the C# CLI
+
+The CrabForge CLI in Goose and the C# CLI it was ported from (CrabForge
+v0.9.1 on .NET 10, now the `legacy` branch) ran the same commands on the same synthetic data, and produced the same
+output in every case measured. The Goose CLI is faster at every command
+except one: inflating a single large file, where the C# is about 1.3x faster
+(see [Where the C# wins](#where-the-c-wins)). It also uses less memory
+throughout.
+
+`cli/bench.sh` times whole CLI commands ([Results](#results)).
+`tools/bench` times the index operations on their own, at 1M and 3M entries
+([The index on its own](#the-index-on-its-own)). `cli/parity.sh` checks that
+the two CLIs behave the same ([Parity](#parity)).
+
+## What was compared
+
+| | Goose CLI | C# CLI (`legacy` branch) |
+|---|---|---|
+| Source | this repository at 0f8cb52 (parity re-checked at 94cd23c) | v0.9.1 (04d3cd1) |
+| Build | `goose build crabforge.goose`: goose 96bc6e2 (runtime ce832afee04f), generated C built by gcc 16.2.1 at `-O2` for baseline x86-64 (no `-march`) | `dotnet build -c Release`: framework-dependent, JIT; .NET SDK 10.0.404, runtime 10.0.15, `System.GC.ConserveMemory=5` from its runtimeconfig |
+| Inflate | its own (`core/zlib.goose`) everywhere | SharpZipLib's managed `Inflater` in the carver, `System.IO.Compression` (zlib-ng) for resources and TTPF chunks |
+| PNG writer | its own (`core/deflate.goose`): one fixed-Huffman block, greedy matches | `ZLibStream` at `CompressionLevel.Optimal` (zlib-ng) |
+
+**Machine.** AMD Ryzen 7 PRO 7735U (8 cores, 16 threads, Zen 3+, up to
+4.8 GHz), 30 GiB RAM, Samsung MZVL8512HDLU NVMe. CachyOS Linux 7.3.4 (BORE
+scheduler), amd-pstate EPP `balance_performance`. The machine was not idle:
+other work kept the load average between 5 and 12 during the runs. The CLIs
+took turns on every command so that this load fell on both alike.
+
+## Method
+
+`cli/bench.sh [gigabytes]` (default 2.5):
+
+- **The game.** `cli/fixture.py bench` writes it once under
+  `~/.cache/crabforge-bench/cli`: on disk, because `/tmp` is RAM on some
+  machines. It is 2.95 GB in 8 files:
+  - 4 archives (2.5 GB, 7,594 index entries). About 55% of the entries are
+    resources: 8-128 KiB system pages and 96 KiB-1 MiB graphics pages, each
+    page cut into 64 KiB zlib streams. The rest are drawables with geometry
+    and embedded textures, texture dictionaries, map blocks, XML, text and
+    binaries, Opus AWC banks, Bink 2 blobs, and junk between files.
+  - One 256 MiB text file stored as 4096 zlib streams.
+  - Three TTPF stores: `big.ttpf` (160 textures of every format and tile
+    mode, up to 2048x2048, 156 MB), `rgba8.ttpf` (24 RGBA8 textures,
+    1024x1024) and `bc7.ttpf` (24 BC7 textures, 2048x2048).
+- **A game-sized index.** 1,000,000 entries over 300 archive stubs and their
+  RFIX caches, written by the index benchmark's generator (`tools/bench`).
+- **Runs.** Every file is read once before timing, so all runs see a warm OS
+  file cache. Each command then runs 3 times per CLI, the CLIs taking turns,
+  and the table gives medians. Before each `index` run the CLI's index caches
+  are deleted.
+- **Measurements.** Wall time, CPU time (user + system) and peak RSS come
+  from a small fork/exec/`wait4` helper the script builds. These are the
+  numbers GNU `time -v` prints; GNU time is not installed here.
+- **Output.** The two CLIs' stdout is compared on every command (the "Same"
+  column). Only the `index` summary line is left out, since it contains the
+  elapsed minutes.
+
+## Results
+
+Medians of 3 runs. Speedup is C# wall time divided by Goose wall time, so
+above 1 means the Goose CLI is faster.
+
+| Command | Goose wall | C# wall | Speedup | Goose CPU | C# CPU | Goose peak RSS | C# peak RSS | Same |
+|---|---:|---:|---:|---:|---:|---:|---:|:---:|
+| index (cold cache, 2.5 GB) | 7.72 s | 15.75 s | 2.04x | 16.20 s | 32.78 s | 103 MB | 379 MB | yes |
+| categories | 0.01 s | 0.14 s | 18x | 0.01 s | 0.13 s | 5 MB | 43 MB | yes |
+| search (all names with "_0") | 0.03 s | 0.15 s | 6.0x | 0.02 s | 0.14 s | 5 MB | 43 MB | yes |
+| show (a drawable) | 0.01 s | 0.36 s | 27x | 0.01 s | 0.34 s | 5 MB | 46 MB | yes |
+| show (a texture dictionary) | 0.01 s | 0.17 s | 19x | 0.01 s | 0.16 s | 5 MB | 43 MB | yes |
+| peds | 0.01 s | 0.17 s | 20x | 0.01 s | 0.15 s | 5 MB | 45 MB | yes |
+| export-all TextureDicts | 0.31 s | 0.89 s | 2.9x | 0.28 s | 0.90 s | 6 MB | 58 MB | yes |
+| export-all Props | 2.21 s | 2.84 s | 1.29x | 2.06 s | 3.07 s | 8 MB | 66 MB | yes |
+| ttpf dump (big store, mixed) | 16.79 s | 22.85 s | 1.36x | 15.70 s | 21.61 s | 162 MB | 259 MB | yes |
+| ttpf dump (24 RGBA8 1024x1024) | 6.28 s | 8.63 s | 1.37x | 5.95 s | 8.31 s | 27 MB | 70 MB | yes |
+| ttpf dump (24 BC7 2048x2048) | 19.46 s | 21.29 s | 1.09x | 18.56 s | 20.72 s | 74 MB | 172 MB | yes |
+| show (256 MiB text: inflate) | 0.62 s | 0.49 s | **0.79x** | 0.60 s | 0.49 s | 262 MB | 303 MB | yes |
+| export (256 MiB text) | 0.87 s | 0.63 s | **0.72x** | 0.81 s | 0.64 s | 263 MB | 304 MB | yes |
+| 1M index: categories | 0.20 s | 2.05 s | 10x | 0.20 s | 2.27 s | 238 MB | 397 MB | yes |
+| 1M index: search "_LOD" | 0.25 s | 2.15 s | 8.7x | 0.24 s | 2.37 s | 254 MB | 387 MB | yes |
+| 1M index: list Props 20 | 0.20 s | 2.17 s | 11x | 0.19 s | 2.42 s | 238 MB | 388 MB | yes |
+| 1M index: peds | 0.34 s | 2.77 s | 8.2x | 0.33 s | 3.05 s | 254 MB | 427 MB | yes |
+
+Absolute times moved by up to 40% between runs, because of the background
+load. The ratios did not move much. On a run of the same data at a higher
+load average (11-12):
+- index took 5.91 s against 13.01 s (2.20x);
+- the 256 MiB inflate took 1.09 s against 0.86 s (0.79x);
+- the mixed `ttpf dump` took 13.54 s against 17.46 s (1.29x).
+
+## The index on its own
+
+`tools/bench/run.sh` (README beside it) times the index operations without
+the rest of the CLI. The Goose side is `crabforge_bench.goose`, built AOT.
+The C# side is a .NET 10 console project kept outside the repository
+(`/tmp/cf_cs_bench`, with a copy in `~/.cache/crabforge-bench/cs`). It calls
+the C# Core (`RageForge.Core`, v0.9.1) directly:
+- `GameIndexer.LoadCached`;
+- the CLI's `Find`, copied verbatim apart from its message;
+- the CLI's search, `Where(Contains OrdinalIgnoreCase).ToList()`;
+- the `categories` command's `GroupBy`;
+- `ModelLookup.Build` and `PedLibrary.Build`.
+
+**Data.** The games are written directly as RFIX v9 caches beside small
+`.rpf` stubs, whose length and modification time match what the caches name,
+so both loaders accept them. There are two sizes, 1M and 3M entries, over 300
+archives each. Entries have realistic names, tags and categories, 1-8 streams
+each, drawable dictionary children, archetype definitions and ped pieces. The
+generator is seeded, so a given size always gives the same game.
+
+**Queries.** 1000 lookups: 40% display names, 50% bare names in upper case,
+10% misses. Six searches: "prop_", "_LOD", "zentorno", "a", "xyz_not_there"
+and "Bench_0".
+
+**Runs.** Each operation runs in a fresh process, 3 times inside that
+process, and each cell takes 3 such processes. A cell reads: median time of
+the first (cold) run; in brackets, the best warm run; then the cold run's peak
+RSS (VmHWM). Cold includes page faults, and on the C# side the JIT (Tiered
+PGO on, the .NET default).
+
+**Same answers.**
+- Lookups: the number found, plus the joaat sum of the found display names.
+  The C#'s list is put in the Goose archive order first, because `Find`
+  answers with the first match.
+- Searches: the match counts. Categories: the count per category.
+  ModelLookup: the model and archetype counts. Peds: the character and piece
+  counts.
+
+Every row matched. A separate check compared all 1000 Goose lookups on the
+1M game with the C#'s three linear passes: 0 mismatches.
+
+**What the rows mean.**
+- "load + ModelLookup + PedLibrary" is `index::load_game` on the Goose side:
+  the index from the RFIX caches, and the lookup and peds from the
+  derived-tables snapshot, which is written on the first run. On the C# side
+  it is `LoadCached` + `ModelLookup.Build` + `PedLibrary.Build`.
+- The C# lookup is the CLI's linear `Find`; the C# has no lookup table. The
+  Goose CLI's first lookups scan too. From the third on, it builds hash tables
+  once and answers in O(1), so its cold lookup time includes building them.
+
+1,000,000 entries:
+
+| Operation | C# | Goose | Same result |
+|---|---|---|:---:|
+| load index (RFIX caches) | 3247 ms (2340), 385 MB | 729 ms (292), 233 MB | yes |
+| load index + ModelLookup + PedLibrary | 4848 ms (3066), 503 MB | 816 ms (362), 341 MB | yes |
+| query tables (first lookup) | - | 395 ms (236), 288 MB | - |
+| exact lookup x1000 | 54279 ms, 408 MB | 475 ms (1), 288 MB | yes |
+| substring search x6 | 572 ms (509), 406 MB | 140 ms (74), 248 MB | yes |
+| category counts | 99 ms (83), 415 MB | 27 ms (26), 233 MB | yes |
+| ModelLookup build | 755 ms (620), 480 MB | 363 ms (210), 353 MB | yes |
+| PedLibrary build | 1243 ms (711), 446 MB | 225 ms (176), 249 MB | yes |
+
+3,000,000 entries:
+
+| Operation | C# | Goose | Same result |
+|---|---|---|:---:|
+| load index (RFIX caches) | 9363 ms (5936), 1063 MB | 1934 ms (658), 694 MB | yes |
+| load index + ModelLookup + PedLibrary | 10056 ms (7937), 1339 MB | 1772 ms (693), 898 MB | yes |
+| query tables (first lookup) | - | 908 ms (730), 820 MB | - |
+| exact lookup x1000 | 126285 ms, 1135 MB | 1059 ms (1), 820 MB | yes |
+| substring search x6 | 1504 ms (1417), 1149 MB | 469 ms (203), 740 MB | yes |
+| category counts | 226 ms (219), 1180 MB | 84 ms (66), 694 MB | yes |
+| ModelLookup build | 1883 ms (1654), 1338 MB | 1097 ms (673), 1091 MB | yes |
+| PedLibrary build | 2351 ms (1556), 1226 MB | 692 ms (587), 746 MB | yes |
+
+These runs were noisier than the CLI ones: load average 6-7, swap nearly full,
+other builds running. The ratios held across several runs. On a quiet run, the
+1M Goose loads took about 230-250 ms cold.
+
+Where the differences come from:
+- **Load.** A Goose entry is a fixed 100-byte record. Names, streams,
+  children and archetypes live in shared pools. The cache parser reads fields
+  in place and builds each entry once, so there is one allocation per pool,
+  instead of 3-4 objects per entry.
+- **Lookup.** Two open-addressing tables: one by display name, one by name
+  with the first model's row. Each slot holds a 32-bit hash tag beside the
+  row. The tables add 55 MB at 1M and 126 MB at 3M.
+- **Search.** One pass over a lowercased copy of the names pool, with a SIMD
+  two-byte prefilter (`find_pair`). A hit maps to its row by galloping
+  forward from the previous hit.
+- **Closest race.** ModelLookup at 3M, about 1.7x: on both sides it is hash
+  table inserts with random memory access.
+- **Snapshot.** A snapshot of the whole index measured no faster than the
+  optimized cache parser, since `from_bytes` verifies every element. It also
+  took 248 MB of disk at 1M and 684 MB at 3M. So the snapshot keeps only the
+  derived ModelLookup and PedLibrary (20 MB at 1M).
+
+## Where the Goose CLI wins, and why
+
+- **Starting up.** The Goose CLI is a native executable: about 10 ms and
+  5 MB of RSS before it does any work. The C# CLI starts the .NET runtime and
+  JIT-compiles what it runs, which costs 110-350 ms and about 43 MB. Commands
+  that only read the index (categories, search, show, peds on a small game)
+  are mostly this difference.
+- **Loading a large index.** At 1M entries, `categories`, `search`, `list`
+  and `peds` are 8-11x faster and use 60% of the memory. The Goose index is a
+  few flat arrays (fixed-size entries plus shared runs of text and streams),
+  read straight from the RFIX caches. The C# builds an object per entry,
+  with strings for its name, archive, sub-type and tag and arrays for its
+  streams, children and archetypes, and pays allocation and GC for them.
+  [The index on its own](#the-index-on-its-own) breaks this down per
+  operation.
+- **Indexing.** Both CLIs use the same algorithm. They scan each archive in
+  256 MiB segments on several threads, inflate every zlib stream they meet,
+  then name the resources in parallel. The C# carver inflates with
+  SharpZipLib's managed `Inflater`; the Goose one uses its own inflater, which
+  decodes through lookup tables. The Goose CLI needs half the CPU time and a
+  quarter of the memory.
+- **Writing PNGs.** The Goose PNG writer emits one fixed-Huffman DEFLATE
+  block of greedy matches (hash chains of length 32). This is faster than
+  zlib-ng at `CompressionLevel.Optimal`: `ttpf dump` of RGBA8 textures,
+  which is untiling plus PNG writing, is 1.37x faster. The cost is file size;
+  see below. On BC7 the block decoders dominate, and the two CLIs are within
+  10%.
+
+## Where the C# wins
+
+- **Inflating one large file.** `show` and `export` of the 256 MiB text spend
+  nearly all their time inflating 4096 zlib streams. The C# does this with
+  `System.IO.Compression`, which in .NET 9 and later is zlib-ng: native C
+  with SIMD match copies and SIMD Adler-32. It is 1.27x faster for `show`
+  and 1.38x faster for `export`. `perf` on the Goose CLI's `show` splits its
+  time as:
+  - 60% in the DEFLATE symbol loop (`zlib::codes`);
+  - 15% in Adler-32, a scalar loop of 8 bytes per step;
+  - 14% in `memcpy` calls, one per match, most of them a few bytes long;
+  - 5% in page faults.
+
+  Copying short matches inline instead of calling `memcpy`, and a block-wise
+  Adler-32 (byte sums and weighted sums over blocks of up to 4 KiB, which C
+  compilers vectorize), go after the second and third items. A build for
+  this CPU (`--cc` set to a compiler wrapper adding `-march=native`) gains
+  only 5% on this path, so the compiler flags are not the cause. The carver
+  is not affected: the C# carver inflates with SharpZipLib, which is slower
+  than the Goose inflater (see index above).
+- **PNG size.** The C#'s PNGs are smaller. They use dynamic Huffman codes
+  and zlib-ng's more thorough match search, where the Goose writer uses
+  fixed codes and greedy matching:
+
+  | Store | Goose PNG bytes | C# PNG bytes | Goose larger by |
+  |---|---:|---:|---:|
+  | `rgba8.ttpf` | 99.6 MB | 91.3 MB | 9% |
+  | `big.ttpf` | 173.9 MB | 149.9 MB | 16% |
+  | `bc7.ttpf` | 337.6 MB | 284.3 MB | 19% |
+
+  The pixels are identical: `cli/parity.sh` decodes both CLIs' PNGs and
+  compares the pixels.
+
+## Parity
+
+`cli/parity.sh` runs every CLI command on both CLIs over five synthetic
+games: the fixed folder of `cli/test_cli.sh`, plus four randomized games from
+`cli/fixture.py random` (seeds 1-4, seed 4 at double size). The randomized
+games contain:
+- drawables, including dictionary children;
+- texture dictionaries, map blocks, interiors and archetypes;
+- human, world-ped and animal drawables;
+- XML, text, binaries, Opus AWC, Bink 2 and PS09 shader caches;
+- TTPF stores of every format;
+- junk, truncated streams, and broken or empty archives.
+
+For each command the script compares stdout, stderr, the exit code and the
+exported files. Exported files must be byte-identical, except PNGs, which
+must have the same header and pixels. It also checks that the two CLIs'
+index caches are byte-identical and that each CLI reads the other's.
+
+The latest run made 2,882 comparisons with 0 mismatches. In 95 cases the C#
+died of an unhandled exception:
+- 49 × `export-area` with nothing to export;
+- 24 × `ttpf` with a broken store;
+- 22 × `shaders <archive> -1`.
+
+In each of these the port prints the exception's message and exits 1.
+
+Both CLIs run with `LC_ALL=C`. The C# formats numbers by the user's locale
+(for example "0,0 min" under a Danish locale), while the port always prints
+them the invariant way.

@@ -1,5 +1,5 @@
 // CrabForge probes, the developer research tool: goose build crabforge_probe.goose -o /tmp/probe
-// One command per C# `args is [...]` pattern in tools/RageForge.Probe/Program.cs,
+// One command per C# `args is [...]` pattern in tools/RageForge.Probe/Program.cs (legacy branch),
 // tried in the same order; anything else prints the usage text.
 
 import std;

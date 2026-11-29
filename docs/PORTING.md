@@ -1,4 +1,4 @@
-# Porting RageForge (C#) to CrabForge (Goose)
+# Porting CrabForge from C# to Goose
 
 The C# edition is on the `legacy` branch: `src/`, `tests/RageForge.Core.Tests/`
 and `tools/RageForge.Probe/` there were the reference for this port. Port behaviour exactly: same

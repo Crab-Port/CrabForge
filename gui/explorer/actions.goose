@@ -575,7 +575,7 @@ fn export_tag_pack() {
                        if all { cat_label[0..0] } else { cat_label[..] }) { k => all || allowed_keys.contains(stores::fnv64(k)) };
     if stores::pack_total() == 0 { status("Nothing matching the selected options to export."); return; }
     var name: u8[>..] = [];
-    name.append("rageforge-tags");
+    name.append("crabforge-tags");
     if !all { name.push('-'); for c in cat { name.push(stores::ascii_lower(c)); } }
     name.append(".json");
     begin_pick(PICK_TAG_EXPORT, no_rows, false, name, "json", true);
@@ -630,7 +630,7 @@ fn poll_actions() {
             }
         },
         PICK_TAG_IMPORT => {
-            if !stores::load_pack(path) { status("Selected file is not a valid RageForge tag pack."); }
+            if !stores::load_pack(path) { status("Selected file is not a valid CrabForge tag pack."); }
             else { dialogs::open_tag_import(file_name(path)); }
         },
         PICK_RAD_VIDEO => dialogs::rad_video_located(path),

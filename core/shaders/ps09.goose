@@ -1,6 +1,6 @@
 // PS09 pipeline cache: the driver's blob of compiled RDNA2 shaders.
 //
-// Layout, as far as RageForge reads it: a 0x80-byte header with the cache
+// Layout, as far as CrabForge reads it: a 0x80-byte header with the cache
 // id and driver strings and four table counts, then the graphics PSO table
 // (0x70 bytes each), the compute PSO table (0x18), the metadata index (8),
 // the shader table (offset, size), a metadata blob, and the code region.

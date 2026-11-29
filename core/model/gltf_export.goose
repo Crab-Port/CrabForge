@@ -267,7 +267,7 @@ fn glb_bytes(s: const MeshSet&, instances: const Instance[:], one_model: bool, o
     if !g.finite { return str(NOT_FINITE); }
 
     var json: u8[>..] = [];
-    json.append("{\"asset\":{\"version\":\"2.0\",\"generator\":\"RageForge\"},\"scene\":0,\"scenes\":[{\"nodes\":[");
+    json.append("{\"asset\":{\"version\":\"2.0\",\"generator\":\"CrabForge\"},\"scene\":0,\"scenes\":[{\"nodes\":[");
     for i in node_count { if i > 0 { json.push(','); } format(json, i); }
     format(json, "]}],\"nodes\":[", nodes, "],\"meshes\":[", g.meshes, "],\"accessors\":[", g.accessors,
            "],\"bufferViews\":[", g.views, "],\"buffers\":[{\"byteLength\":", g.bin.len, "}]");
