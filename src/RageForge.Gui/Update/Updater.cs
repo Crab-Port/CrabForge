@@ -17,7 +17,10 @@ public sealed record StagedUpdate(UpdateInfo Info, string ScriptPath);
 
 public static class Updater
 {
-    private const string Repository = "SKBwastaken/RageForge";
+    private const string Repository = "Crab-Port/CrabForge";
+    // This C# edition lives on the legacy branch; main is the Goose edition,
+    // which a C# checkout must never pull.
+    private const string Branch = "legacy";
     private const string ReleasesPage = "https://github.com/" + Repository + "/releases";
     private const string AssetName = "RageForge-gui-win-x64.zip";
 
@@ -60,19 +63,18 @@ public static class Updater
 
         try
         {
-            using var req = new HttpRequestMessage(HttpMethod.Get, $"https://api.github.com/repos/{Repository}/releases/latest");
+            // The list, not releases/latest: "latest" may be a Goose release.
+            using var req = new HttpRequestMessage(HttpMethod.Get, $"https://api.github.com/repos/{Repository}/releases?per_page=30");
             req.Headers.CacheControl = new System.Net.Http.Headers.CacheControlHeaderValue { NoCache = true };
             using var resp = await Http.SendAsync(req, ct);
             if (resp.IsSuccessStatusCode)
             {
                 await using var stream = await resp.Content.ReadAsStreamAsync(ct);
                 using var doc = await JsonDocument.ParseAsync(stream, cancellationToken: ct);
-                var root = doc.RootElement;
-
-                var tag = root.GetProperty("tag_name").GetString() ?? string.Empty;
-                if (Version.TryParse(tag.TrimStart('v', 'V'), out var latest))
+                if (PickRelease(doc.RootElement) is { } pick)
                 {
-                    latest = new Version(latest.Major, latest.Minor, Math.Max(0, latest.Build), Math.Max(0, latest.Revision));
+                    var (root, latest) = pick;
+                    var tag = root.GetProperty("tag_name").GetString() ?? string.Empty;
                     if (latest > CurrentVersion)
                     {
                         string? asset = null;
@@ -100,12 +102,33 @@ public static class Updater
         return null;
     }
 
+    // The newest published release of this edition. Goose releases (tags
+    // "goose-v...") do not parse as a version and are skipped, as are drafts
+    // and prereleases, which releases/latest never returned either.
+    public static (JsonElement Release, Version Version)? PickRelease(JsonElement releases)
+    {
+        (JsonElement Release, Version Version)? best = null;
+        if (releases.ValueKind != JsonValueKind.Array)
+            return null;
+        foreach (var r in releases.EnumerateArray())
+        {
+            if (r.TryGetProperty("draft", out var d) && d.ValueKind == JsonValueKind.True) continue;
+            if (r.TryGetProperty("prerelease", out var p) && p.ValueKind == JsonValueKind.True) continue;
+            var tag = r.TryGetProperty("tag_name", out var t) ? t.GetString() ?? string.Empty : string.Empty;
+            if (!Version.TryParse(tag.TrimStart('v', 'V'), out var v)) continue;
+            v = new Version(v.Major, v.Minor, Math.Max(0, v.Build), Math.Max(0, v.Revision));
+            if (best is null || v > best.Value.Version)
+                best = (r, v);
+        }
+        return best;
+    }
+
     private static async Task<int> CheckGitBehindCountAsync(string repoRoot, CancellationToken ct)
     {
         try
         {
             await RunHiddenAsync("git", $"-C \"{repoRoot}\" fetch origin --quiet", ct);
-            var (code, stdout) = await RunHiddenAsync("git", $"-C \"{repoRoot}\" rev-list --count HEAD..origin/main", ct);
+            var (code, stdout) = await RunHiddenAsync("git", $"-C \"{repoRoot}\" rev-list --count HEAD..origin/{Branch}", ct);
             return code == 0 && int.TryParse(stdout.Trim(), out var count) ? count : 0;
         }
         catch
@@ -132,7 +155,7 @@ public static class Updater
                 $"echo [%date% %time%] Starting git update >\"{log}\"\r\n" +
                 ":wait\r\n" +
                 $"tasklist /FI \"PID eq {Environment.ProcessId}\" | find \"{Environment.ProcessId}\" >nul && (ping -n 2 127.0.0.1 >nul & goto wait)\r\n" +
-                $"git -C \"{repoRoot}\" pull --ff-only >>\"{log}\" 2>&1\r\n" +
+                $"git -C \"{repoRoot}\" pull --ff-only origin {Branch} >>\"{log}\" 2>&1\r\n" +
                 $"if errorlevel 1 (echo [!] Git pull failed. >>\"{log}\" & goto cleanup)\r\n" +
                 $"dotnet build \"{repoRoot}\\RageForge.slnx\" -c Release >>\"{log}\" 2>&1\r\n" +
                 $"if errorlevel 1 (echo [!] Build failed. >>\"{log}\" & goto cleanup)\r\n" +
