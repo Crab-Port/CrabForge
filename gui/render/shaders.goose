@@ -50,10 +50,17 @@ let MESH_INSTANCED_VS = embed_shader("vert", MESH_INPUTS, """
     layout(location = 6) in vec4 a_i1;
     layout(location = 7) in vec4 a_i2;
     layout(location = 8) in vec4 a_i3;
+    // The normal goes through the cofactor matrix of the instance's basis,
+    // transpose(inverse(basis)) times its determinant, signed so a mirrored
+    // basis keeps the normal's side: HLSL has no inverse(), and the
+    // fragment shader normalizes anyway.
     void main() {
         mat4 inst = mat4(a_i0, a_i1, a_i2, a_i3);
-        mat3 basis = mat3(a_i0.xyz, a_i1.xyz, a_i2.xyz);
-        emit(inst * vec4(a_pos, 1.0), transpose(inverse(basis)) * a_normal.xyz);
+        vec3 c0 = a_i0.xyz;
+        vec3 c1 = a_i1.xyz;
+        vec3 c2 = a_i2.xyz;
+        mat3 cofactor = mat3(cross(c1, c2), cross(c2, c0), cross(c0, c1));
+        emit(inst * vec4(a_pos, 1.0), cofactor * a_normal.xyz * sign(dot(c0, cross(c1, c2))));
     }
     """);
 

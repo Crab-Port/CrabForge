@@ -18,6 +18,8 @@ import gui.render.overlay;
 import os;
 import gui.render.speed;
 import gui.render.pointer;
+import gui.render.shaders;
+import core.bytes;
 import gui.stores.textmap;
 import gui.stores.view_speed;
 namespace gui_render_test;
@@ -244,6 +246,64 @@ fn pointer() {
     m.blocked = false;
     render::pointer_input(s, cam, r, m);
     check::that(!s.focused && !s.dragging, "a press beside the view takes its keyboard away");
+
+    var down: bool[13] = [false; 13];
+    down[0] = true;
+    check::that(render::moves_from(down, 0).forward, "W flies forward");
+    let taken = render::taken_bit("W") | render::taken_bit("S") | render::taken_bit("A") | render::taken_bit("D") |
+                render::taken_bit("Up") | render::taken_bit("Down") | render::taken_bit("Left") | render::taken_bit("Right");
+    check::that(!render::moves_from(down, taken).forward, "a W the viewer takes flies nothing");
+    down[1] = true;
+    check::that(render::moves_from(down, taken).forward, "Z still flies forward");
+    check::eq(render::taken_bit("PageUp"), 0, "PageUp is no movement key");
+    check::eq(render::taken_bit("Space"), 1 << 11, "Space is bit 11");
+}
+
+// The HLSL a shader blob holds (src/gfx_blob.h: its offset and size at 48
+// and 52). Direct3D compiles it only when a pipeline is made, on Windows.
+fn hlsl_of(blob: const u8[:]) -> const u8[:] {
+    let at = bytes::u32le(blob, 48) as i64;
+    let size = bytes::u32le(blob, 52) as i64;
+    return if bytes::fits(blob, at, size) { blob[at..at + size] } else { blob[0..0] };
+}
+
+// GLSL built-ins HLSL does not have: the transpiler maps most of them
+// (mix to lerp, fract to frac), and leaves a few, inverse() among them, as
+// they were, which FXC then refuses.
+let GLSL_ONLY = ["inverse", "inversesqrt", "fract", "mix", "dFdx", "dFdy", "texture", "textureLod", "texelFetch", "mod",
+                 "vec2", "vec3", "vec4", "mat2", "mat3", "mat4", "ivec2", "ivec3", "ivec4", "uvec2", "uvec3", "uvec4",
+                 "lessThan", "lessThanEqual", "greaterThan", "greaterThanEqual", "equal", "notEqual", "bitfieldExtract",
+                 "findLSB", "findMSB", "bitCount", "roundEven", "modf", "outerProduct", "matrixCompMult"];
+
+fn ident(c: u8) -> bool { ascii::is_alnum(c) || c == '_' }
+
+// The GLSL-only built-ins `hlsl` calls, by name.
+fn glsl_calls(hlsl: const u8[:]) -> u8[>..] {
+    var found: u8[>..] = [];
+    var i = 0;
+    while i < hlsl.len {
+        if !ident(hlsl[i]) || (i > 0 && ident(hlsl[i - 1])) { i++; continue; }
+        var j = i;
+        while j < hlsl.len && ident(hlsl[j]) { j++; }
+        if j < hlsl.len && hlsl[j] == '(' {
+            let name = hlsl[i..j];
+            for g in GLSL_ONLY { if name == g { format(found, name, " "); } }
+        }
+        i = j;
+    }
+    return found;
+}
+
+fn hlsl() {
+    let names = ["mesh vs", "instanced vs", "mesh fs", "sky vs", "sky fs", "water vs", "water fs", "grid vs", "grid fs"];
+    let blobs = [render::MESH_VS, render::MESH_INSTANCED_VS, render::MESH_FS, render::SKY_VS, render::SKY_FS,
+                 render::WATER_VS, render::WATER_FS, render::GRID_VS, render::GRID_FS];
+    for b, i in blobs {
+        let text = hlsl_of(b);
+        check::that(text.len > 0 && find(text, "main(") >= 0, str("the ", names[i], " shader has HLSL"));
+        let calls = glsl_calls(text);
+        check::that(calls.len == 0, str("the ", names[i], " HLSL calls no GLSL-only built-in: ", calls));
+    }
 }
 
 fn ::test_gui_render() {
@@ -256,4 +316,5 @@ fn ::test_gui_render() {
     gui_render_test::zoom_steps();
     gui_render_test::speeds();
     gui_render_test::pointer();
+    gui_render_test::hlsl();
 }

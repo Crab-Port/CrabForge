@@ -7,6 +7,7 @@ import tests.check;
 import gui.settings;
 import tests.gui_audio_test;
 import tests.gui_click_test;
+import tests.gui_render_gpu_test;
 
 fn main() {
     // Settings files these tests write go to scratch, never to the user's profile.
@@ -14,5 +15,6 @@ fn main() {
     make_dir(settings::base_override);
     test_gui_audio();
     test_gui_click();
+    test_gui_render_gpu();
     check::finish();
 }
