@@ -19,6 +19,7 @@ public sealed partial class RadioBankGroupNode : ObservableObject
 {
     public RadioBankKind? Kind { get; init; }
     public bool IsSongsView { get; init; }
+    public bool IsHostCandidatesView { get; init; }
     public required string Name { get; init; }
     public required string Description { get; init; }
     public required string Glyph { get; init; }
@@ -43,9 +44,15 @@ public sealed partial class RadioBankItem : ObservableObject
     [ObservableProperty] private bool _hasCustomTag;
 
     public bool HasTagColor => !ReferenceEquals(TagAccentBrush, Brushes.Transparent);
+    public bool HasCustomLabel => !string.IsNullOrWhiteSpace(CustomLabel);
 
     public string KindText => RadioMetadata.Label(Kind);
-    public string TypeText => Kind == RadioBankKind.Mix ? "2-Stream Mix" : "Music";
+    public string TypeText => Kind switch
+    {
+        RadioBankKind.Mix => "2-Stream Mix",
+        RadioBankKind.Host => Meta.Group == AudioGroup.LargeSfxBanks ? "Host / Large SFX" : "Host / Dialogue",
+        _ => "Music",
+    };
 
     public string TracksText => Meta.StreamCount > 0 ? Meta.StreamCount.ToString("N0") : "—";
 
@@ -219,7 +226,10 @@ public sealed partial class RadioViewModel : ViewModelBase, IDisposable
     private Dictionary<string, List<RadioSongItem>> _songsByBankKey = new(StringComparer.Ordinal);
     private Dictionary<string, List<RadioSongItem>> _songsByStation = new(StringComparer.OrdinalIgnoreCase);
     private Dictionary<string, List<RadioStationTrack>> _catalogTracksByStation = new(StringComparer.OrdinalIgnoreCase);
+    private Dictionary<string, List<RadioStationTrack>> _hostTracksByStation = new(StringComparer.OrdinalIgnoreCase);
+    private Dictionary<string, List<RadioStationTrack>> _stationTracksByStation = new(StringComparer.OrdinalIgnoreCase);
     private Dictionary<string, RadioCatalogStation> _catalogStationByDisplay = new(StringComparer.OrdinalIgnoreCase);
+    private Dictionary<string, IndexEntry> _audioEntryByKey = new(StringComparer.Ordinal);
     private Dictionary<uint, RadioSongItem> _songsByHashB = [];
     private Dictionary<(string Archive, ulong Offset), IndexEntry> _audioEntryByLocation = [];
     private Dictionary<(string Archive, ulong Offset, uint StreamId), (RowItem Row, int StreamIndex, ulong Size)?> _catalogRowCache = [];
@@ -233,6 +243,7 @@ public sealed partial class RadioViewModel : ViewModelBase, IDisposable
     private bool _metaLoaded;
     private bool _stationsLoaded;
     private bool _songsLoaded;
+    private bool _hostBanksLoaded;
     private bool _songsFromCache;
     private bool _forceSongRescan;
     private bool _suppressStationClear;
@@ -282,6 +293,14 @@ public sealed partial class RadioViewModel : ViewModelBase, IDisposable
         });
         Groups.Add(new RadioBankGroupNode
         {
+            Kind = RadioBankKind.Host,
+            IsHostCandidatesView = true,
+            Name = "Unassigned Host Banks",
+            Description = RadioMetadata.Description(RadioBankKind.Host),
+            Glyph = "\uE720",
+        });
+        Groups.Add(new RadioBankGroupNode
+        {
             Kind = null,
             IsSongsView = true,
             Name = "All Songs",
@@ -289,6 +308,14 @@ public sealed partial class RadioViewModel : ViewModelBase, IDisposable
             Glyph = "\uE8D6",
         });
         _selectedGroup = Groups[0];
+    }
+
+    private void ResetHostState()
+    {
+        _hostTracksByStation = new(StringComparer.OrdinalIgnoreCase);
+        _stationTracksByStation = new(StringComparer.OrdinalIgnoreCase);
+        _audioEntryByKey.Clear();
+        _hostBanksLoaded = false;
     }
 
     public IReadOnlyList<string> SortOptions { get; } =
@@ -312,6 +339,7 @@ public sealed partial class RadioViewModel : ViewModelBase, IDisposable
     [
         "All",
         "Songs Only",
+        "Host Lines",
         "Chatter & Ads",
     ];
     public ObservableCollection<RadioBankGroupNode> Groups { get; } = [];
@@ -319,7 +347,7 @@ public sealed partial class RadioViewModel : ViewModelBase, IDisposable
 
     [ObservableProperty] private ObservableCollection<RadioBankItem> _banks = [];
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(CanRenameSelectedBank))]
+    [NotifyPropertyChangedFor(nameof(CanRenameSelectedBank), nameof(CanLabelSelectedBankAsHost))]
     private RadioBankItem? _selectedBank;
 
     [ObservableProperty] private ObservableCollection<RadioSongItem> _songs = [];
@@ -400,7 +428,7 @@ public sealed partial class RadioViewModel : ViewModelBase, IDisposable
 
     [ObservableProperty] private ObservableCollection<RadioStationItem> _stations = [];
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(HasStationFilter), nameof(CanRenameSelectedBank))]
+    [NotifyPropertyChangedFor(nameof(HasStationFilter), nameof(CanRenameSelectedBank), nameof(CanLabelSelectedBankAsHost))]
     private RadioStationItem? _selectedStation;
 
     [ObservableProperty] private int _stationCount;
@@ -419,6 +447,7 @@ public sealed partial class RadioViewModel : ViewModelBase, IDisposable
 
     public bool HasStationFilter => SelectedStation is not null;
     public bool CanRenameSelectedBank => SelectedBank is not null && SelectedStation is not null;
+    public bool CanLabelSelectedBankAsHost => SelectedBank is not null && SelectedStation is not null;
 
     partial void OnSelectedGroupChanged(RadioBankGroupNode? value)
     {
@@ -437,7 +466,7 @@ public sealed partial class RadioViewModel : ViewModelBase, IDisposable
         }
 
         IsSongsMode = false;
-        if (!_suppressStationClear && SelectedStation is not null)
+        if (!_suppressStationClear && SelectedStation is not null && value?.IsHostCandidatesView != true)
         {
             SelectedStation = null;
             return;
@@ -516,7 +545,7 @@ public sealed partial class RadioViewModel : ViewModelBase, IDisposable
             _suppressStationClear = true;
             try
             {
-                SelectedGroup = Groups[3];
+                SelectedGroup = Groups[4];
             }
             finally
             {
@@ -861,6 +890,37 @@ public sealed partial class RadioViewModel : ViewModelBase, IDisposable
         _status($"Renamed {bank.Entry.Name} to {station.DisplayName}");
     }
 
+    [RelayCommand]
+    private void LabelSelectedBankAsHost()
+    {
+        if (SelectedBank is not { } bank || SelectedStation is not { } station)
+            return;
+
+        var key = bank.Row.FavoriteKey ?? FavoritesStore.KeyOf(bank.Entry);
+        _favorites.SetLabel(key, $"{station.DisplayName} Host Voice Lines");
+        RefreshTagsInPlace();
+        _status($"Labeled {bank.Entry.Name} as host lines for {station.DisplayName}");
+    }
+
+    [RelayCommand]
+    private void ShowStationPlaylist()
+    {
+        if (SelectedStation is null)
+            return;
+
+        _suppressStationClear = true;
+        try
+        {
+            if (SelectedGroup is not null && SelectedGroup != Groups[0])
+                SelectedGroup = Groups[0];
+        }
+        finally
+        {
+            _suppressStationClear = false;
+        }
+        RefreshSelectedStationPlaylist();
+    }
+
     partial void OnSearchChanged(string value)
     {
         _filterCts?.Cancel();
@@ -892,6 +952,7 @@ public sealed partial class RadioViewModel : ViewModelBase, IDisposable
             _catalogRowCache = [];
             _catalogTracksByStation = new(StringComparer.OrdinalIgnoreCase);
             _catalogStationByDisplay = new(StringComparer.OrdinalIgnoreCase);
+            ResetHostState();
             _stationsLoaded = false;
             _songsLoaded = false;
             _songsFromCache = false;
@@ -935,6 +996,7 @@ public sealed partial class RadioViewModel : ViewModelBase, IDisposable
             _catalogRowCache = [];
             _catalogTracksByStation = new(StringComparer.OrdinalIgnoreCase);
             _catalogStationByDisplay = new(StringComparer.OrdinalIgnoreCase);
+            ResetHostState();
             IsStationPlaylistMode = false;
             StationTracks = [];
             StationPlaylistInfo = string.Empty;
@@ -973,6 +1035,7 @@ public sealed partial class RadioViewModel : ViewModelBase, IDisposable
         _songsByBankKey = new(StringComparer.Ordinal);
         _songsByStation = new(StringComparer.OrdinalIgnoreCase);
         _catalogTracksByStation = new(StringComparer.OrdinalIgnoreCase);
+        _stationTracksByStation = new(StringComparer.OrdinalIgnoreCase);
         _stationTracksFull = [];
         StationTracks = [];
         StationPlaylistInfo = string.Empty;
@@ -992,25 +1055,28 @@ public sealed partial class RadioViewModel : ViewModelBase, IDisposable
     private void BuildAllBanks(IReadOnlyList<IndexEntry> allEntries)
     {
         var list = new List<RadioBankItem>();
+        _audioEntryByKey.Clear();
         foreach (var e in allEntries)
         {
             if (e.Category != AssetCategory.Audio)
                 continue;
 
+            string key = FavoritesStore.KeyOf(e);
+            _audioEntryByKey[key] = e;
             var row = RowItem.ForEntry(e);
-            var key = row.FavoriteKey!;
             var meta = _metaCache.TryGetValue(key, out var cached) && cached.Size == e.Size
                 ? cached
                 : new AudioEntryMeta(e.Size, AudioGroup.Unknown, 0, 0, 0, 0, 0, AwcFeatures.None);
 
-            if (RadioMetadata.Classify(e.Size, meta.StreamCount, meta.Group) is not { } kind)
+            var kind = RadioMetadata.Classify(e.Size, meta.StreamCount, meta.Group);
+            if (kind is null && !RadioMetadata.LooksLikeHostCandidate(meta.StreamCount, meta.Group))
                 continue;
 
             var item = new RadioBankItem
             {
                 Row = row,
                 Entry = e,
-                Kind = kind,
+                Kind = kind ?? RadioBankKind.Host,
                 Meta = meta,
             };
             item.SyncTags(_favorites, TagVisibilitySettings.Shared);
@@ -1025,7 +1091,7 @@ public sealed partial class RadioViewModel : ViewModelBase, IDisposable
         int missing = 0;
         foreach (var e in _index())
         {
-            if (e.Category != AssetCategory.Audio || e.Size < RadioMetadata.MinBankSize)
+            if (!NeedsRadioMeta(e))
                 continue;
             var key = FavoritesStore.KeyOf(e);
             if (!_metaCache.TryGetValue(key, out var cached) || cached.Size != e.Size)
@@ -1034,6 +1100,11 @@ public sealed partial class RadioViewModel : ViewModelBase, IDisposable
         return missing;
     }
 
+    private static bool NeedsRadioMeta(IndexEntry e) =>
+        e.Category == AssetCategory.Audio
+        && (e.Size >= RadioMetadata.MinBankSize
+            || Path.GetFileName(e.Archive).Equals("audio.rpf", StringComparison.OrdinalIgnoreCase));
+
     private async Task ScanMissingAsync(bool force)
     {
         var root = _gameRoot();
@@ -1041,7 +1112,7 @@ public sealed partial class RadioViewModel : ViewModelBase, IDisposable
             return;
 
         var entries = _index()
-            .Where(e => e.Category == AssetCategory.Audio && e.Size >= RadioMetadata.MinBankSize)
+            .Where(NeedsRadioMeta)
             .ToList();
         if (entries.Count == 0)
             return;
@@ -1059,7 +1130,7 @@ public sealed partial class RadioViewModel : ViewModelBase, IDisposable
 
         IsScanning = true;
         ScanProgress = 0;
-        ScanStatus = $"Scanning headers for {entries.Count:N0} large audio banks...";
+        ScanStatus = $"Scanning headers for {entries.Count:N0} radio candidate banks...";
         _status(ScanStatus);
 
         var progress = new Progress<(int Done, int Total)>(p =>
@@ -1098,18 +1169,39 @@ public sealed partial class RadioViewModel : ViewModelBase, IDisposable
 
     private void UpdateGroupCounts()
     {
-        int music = 0, mix = 0;
+        int music = 0, mix = 0, hosts = 0;
         foreach (var bank in _allBanks)
         {
-            if (bank.Kind == RadioBankKind.Mix) mix++;
-            else music++;
+            switch (bank.Kind)
+            {
+                case RadioBankKind.Mix:
+                    mix++;
+                    break;
+                case RadioBankKind.Host:
+                    if (IsUnassignedHostBank(bank))
+                        hosts++;
+                    break;
+                default:
+                    music++;
+                    break;
+            }
         }
 
         Groups[0].Count = _allBanks.Count;
         Groups[1].Count = music;
         Groups[2].Count = mix;
-        Groups[3].Count = SongsInCurrentScopeCount();
+        Groups[3].Count = hosts;
+        Groups[4].Count = SongsInCurrentScopeCount();
     }
+
+    private static bool IsUnassignedHostBank(RadioBankItem bank) =>
+        bank.Kind == RadioBankKind.Host
+        && !bank.HasCustomLabel
+        && RadioMetadata.LooksLikeHostAnchorShape(
+            bank.Entry.Size,
+            bank.Meta.StreamCount,
+            bank.Meta.Group,
+            bank.Meta.MaxTrackSeconds);
 
     private void RebuildSongIndexes()
     {
@@ -1188,6 +1280,7 @@ public sealed partial class RadioViewModel : ViewModelBase, IDisposable
     private void RebuildCatalogStationMap()
     {
         _catalogStationByDisplay = new Dictionary<string, RadioCatalogStation>(StringComparer.OrdinalIgnoreCase);
+        _stationTracksByStation = new Dictionary<string, List<RadioStationTrack>>(StringComparer.OrdinalIgnoreCase);
         if (_catalog is null || _allStations.Count == 0)
             return;
 
@@ -1212,19 +1305,38 @@ public sealed partial class RadioViewModel : ViewModelBase, IDisposable
 
     private IReadOnlyList<RadioStationTrack> EnsureCatalogStationTracks(RadioStationItem station)
     {
-        if (_catalogTracksByStation.TryGetValue(station.DisplayName, out var existing))
-            return existing;
+        if (_stationTracksByStation.TryGetValue(station.DisplayName, out var cached))
+            return cached;
+
+        var tracks = new List<RadioStationTrack>();
         if (_catalogStationByDisplay.TryGetValue(station.DisplayName, out var catalogStation))
         {
-            var tracks = BuildCatalogStationTracks(catalogStation);
-            if (tracks.Count > 0)
+            if (!_catalogTracksByStation.TryGetValue(station.DisplayName, out var catalogTracks))
             {
-                _catalogTracksByStation[station.DisplayName] = tracks;
-                station.TrackCount = tracks.Count;
-                return tracks;
+                catalogTracks = BuildCatalogStationTracks(catalogStation);
+                if (catalogTracks.Count > 0)
+                    _catalogTracksByStation[station.DisplayName] = catalogTracks;
             }
+            tracks.AddRange(catalogTracks);
         }
-        return [];
+
+        if (!_hostBanksLoaded)
+            RebuildHostBanks();
+        if (_hostTracksByStation.TryGetValue(station.DisplayName, out var hostTracks))
+            tracks.AddRange(hostTracks);
+
+        if (tracks.Count == 0)
+            return [];
+
+        for (int i = 0; i < tracks.Count; i++)
+        {
+            if (tracks[i].Number != i + 1)
+                tracks[i] = tracks[i] with { Number = i + 1 };
+        }
+
+        _stationTracksByStation[station.DisplayName] = tracks;
+        station.TrackCount = tracks.Count;
+        return tracks;
     }
 
     private void ApplyStationTrackView()
@@ -1241,6 +1353,7 @@ public sealed partial class RadioViewModel : ViewModelBase, IDisposable
         IEnumerable<RadioStationTrack> source = StationKindFilter switch
         {
             "Songs Only" => _stationTracksFull.Where(t => !t.IsChatter),
+            "Host Lines" => _stationTracksFull.Where(t => t.Kind == "Host"),
             "Chatter & Ads" => _stationTracksFull.Where(t => t.IsChatter),
             _ => _stationTracksFull,
         };
@@ -1519,7 +1632,7 @@ public sealed partial class RadioViewModel : ViewModelBase, IDisposable
         if (IsStationPlaylistMode)
             return StationTracks;
         if (SelectedStation is { } station
-            && _catalogTracksByStation.TryGetValue(station.DisplayName, out var tracks))
+            && _stationTracksByStation.TryGetValue(station.DisplayName, out var tracks))
             return tracks;
         return [];
     }
@@ -1564,6 +1677,7 @@ public sealed partial class RadioViewModel : ViewModelBase, IDisposable
         }
 
         var selectedKind = SelectedGroup?.Kind;
+        bool hostCandidatesView = SelectedGroup?.IsHostCandidatesView == true;
         var needle = Search.Trim();
         bool hasSearch = needle.Length > 0;
         bool onlyUntagged = OnlyUntagged;
@@ -1572,6 +1686,8 @@ public sealed partial class RadioViewModel : ViewModelBase, IDisposable
         foreach (var bank in _allBanks)
         {
             if (selectedKind is { } kind && bank.Kind != kind)
+                continue;
+            if (hostCandidatesView && !IsUnassignedHostBank(bank))
                 continue;
             if (onlyUntagged && bank.HasCustomTag)
                 continue;
@@ -1587,7 +1703,7 @@ public sealed partial class RadioViewModel : ViewModelBase, IDisposable
         }
 
         var station = SelectedStation;
-        if (station is not null)
+        if (!hostCandidatesView && station is not null)
         {
             filtered = filtered
                 .Where(b => string.Equals(b.CustomLabel, station.DisplayName, StringComparison.OrdinalIgnoreCase))
@@ -1609,7 +1725,18 @@ public sealed partial class RadioViewModel : ViewModelBase, IDisposable
             },
             _ => (a, b) => b.Entry.Size.CompareTo(a.Entry.Size),
         };
-        filtered.Sort(cmp);
+        if (hostCandidatesView)
+        {
+            filtered.Sort((a, b) =>
+            {
+                int c = string.Compare(a.Entry.Archive, b.Entry.Archive, StringComparison.OrdinalIgnoreCase);
+                return c != 0 ? c : a.Entry.Offset.CompareTo(b.Entry.Offset);
+            });
+        }
+        else
+        {
+            filtered.Sort(cmp);
+        }
 
         var prev = SelectedBank;
         var prevKey = prev?.Row.FavoriteKey;
@@ -1623,14 +1750,16 @@ public sealed partial class RadioViewModel : ViewModelBase, IDisposable
 
         if (restore is not null)
             SelectedBank = restore;
-        else if (station is not null && filtered.Count > 0)
+        else if (!hostCandidatesView && station is not null && filtered.Count > 0)
             SelectedBank = filtered[0];
         else if (SelectedBank is not null && !filtered.Contains(SelectedBank))
             SelectedBank = null;
 
-        StationFilterEmpty = station is not null && filtered.Count == 0;
+        StationFilterEmpty = !hostCandidatesView && station is not null && filtered.Count == 0;
         StationFilterHint = StationFilterEmpty ? $"No bank labeled '{station!.DisplayName}' yet" : string.Empty;
-        ListInfo = $"{filtered.Count:N0} banks";
+        ListInfo = hostCandidatesView
+            ? $"{filtered.Count:N0} unassigned host candidate(s)"
+            : $"{filtered.Count:N0} banks";
     }
 
     private const int HeaderProbeBytes = 1 << 20;
@@ -2242,6 +2371,7 @@ public sealed partial class RadioViewModel : ViewModelBase, IDisposable
                 RebuildSongIndexes();
             else
                 RebuildCatalogStationMap();
+            RebuildHostBanks();
             UpdateStationBankCounts();
             RefreshSelectedStationPlaylist();
             UpdateGroupCounts();
@@ -2347,14 +2477,99 @@ public sealed partial class RadioViewModel : ViewModelBase, IDisposable
         {
             station.BankCount = bankCounts.GetValueOrDefault(station.DisplayName);
             station.SongCount = songCounts.TryGetValue(station.DisplayName, out var ids) ? ids.Count : 0;
-            station.TrackCount = _catalogTracksByStation.TryGetValue(station.DisplayName, out var tracks)
-                ? tracks.Count
+            int catalogCount = _catalogTracksByStation.TryGetValue(station.DisplayName, out var tracked)
+                ? tracked.Count
                 : _catalogStationByDisplay.TryGetValue(station.DisplayName, out var catalogStation)
                     ? catalogStation.Members.Distinct().Count()
                     : 0;
+            int hostCount = _hostTracksByStation.TryGetValue(station.DisplayName, out var hosts)
+                ? hosts.Count
+                : 0;
+            station.TrackCount = _stationTracksByStation.TryGetValue(station.DisplayName, out var merged)
+                ? merged.Count
+                : catalogCount + hostCount;
         }
 
         SortStationsInPlace();
+    }
+
+    private void RebuildHostBanks()
+    {
+        _hostTracksByStation = new(StringComparer.OrdinalIgnoreCase);
+        _stationTracksByStation = new(StringComparer.OrdinalIgnoreCase);
+        _hostBanksLoaded = true;
+
+        if (_allStations.Count == 0)
+            return;
+        var labels = _favorites.GetAllLabelsSnapshot();
+        if (labels.Count == 0)
+            return;
+        string root = _gameRoot();
+        if (string.IsNullOrWhiteSpace(root))
+            return;
+
+        var stations = _allStations
+            .OrderByDescending(s => s.DisplayName.Length)
+            .ToList();
+
+        var hostTracksByStation = new Dictionary<string, List<RadioStationTrack>>(StringComparer.OrdinalIgnoreCase);
+        foreach (var (key, label) in labels)
+        {
+            if (!RadioMetadata.LooksLikeHostVoiceLabel(label))
+                continue;
+            if (!_audioEntryByKey.TryGetValue(key, out var entry))
+                continue;
+
+            var station = stations.FirstOrDefault(s => RadioMetadata.LabelTargetsStation(label, s.DisplayName));
+            if (station is null)
+                continue;
+
+            if (!hostTracksByStation.TryGetValue(station.DisplayName, out var tracks))
+            {
+                tracks = [];
+                hostTracksByStation[station.DisplayName] = tracks;
+            }
+            AppendHostTracks(root, entry, tracks);
+        }
+
+        _hostTracksByStation = hostTracksByStation;
+    }
+
+    private static void AppendHostTracks(string root, IndexEntry entry, List<RadioStationTrack> tracks)
+    {
+        byte[] header;
+        try
+        {
+            header = ReadHeader(root, entry, CancellationToken.None);
+        }
+        catch
+        {
+            return;
+        }
+
+        var infos = AwcFile.ReadStreamInfos(header);
+        if (infos.Length == 0)
+            return;
+
+        var row = RowItem.ForEntry(entry);
+        for (int i = 0; i < infos.Length; i++)
+        {
+            var info = infos[i];
+            if (info.Id == 0)
+                continue;
+            tracks.Add(new RadioStationTrack(
+                Number: tracks.Count + 1,
+                Title: $"Radio host VLs {i + 1:000}",
+                Artist: null,
+                Kind: "Host",
+                DurationMs: (int)Math.Round(info.Seconds * 1000.0),
+                SizeBytes: info.PayloadBytes > 0 ? (ulong)info.PayloadBytes : entry.Size,
+                Archive: entry.Archive,
+                BankRow: row,
+                StreamId: info.Id,
+                StreamIndex: i,
+                IsChatter: true));
+        }
     }
 
     private static List<RadioStationItem> OrderStations(IEnumerable<RadioStationItem> stations) =>
@@ -2400,18 +2615,18 @@ public sealed partial class RadioViewModel : ViewModelBase, IDisposable
 
     public void RefreshTagsInPlace()
     {
-        if (_allBanks.Count == 0)
-            return;
-
         var vis = TagVisibilitySettings.Shared;
         foreach (var bank in _allBanks)
             bank.SyncTags(_favorites, vis);
 
         if (_songsLoaded)
             RebuildSongIndexes();
+        RebuildHostBanks();
         UpdateStationBankCounts();
         UpdateGroupCounts();
         ApplyFilter();
+        if (SelectedStation is not null && IsStationPlaylistMode)
+            RefreshSelectedStationPlaylist();
         if (IsSongsMode)
             ApplySongFilter();
     }

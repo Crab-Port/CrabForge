@@ -266,11 +266,18 @@ public partial class MainWindow : Window
         RadioGroupList.AddHandler(PointerPressedEvent, (_, e) =>
         {
             SetAudioPaneActive(false, focusControl: false);
-            if (e.Source is Visual v && v.DataContext is RadioBankGroupNode && Vm?.Radio.SelectedStation is not null)
+            if (e.Source is Visual v && v.DataContext is RadioBankGroupNode group
+                && !group.IsHostCandidatesView
+                && Vm?.Radio.SelectedStation is not null)
                 Vm.Radio.ClearStationFilterCommand.Execute(null);
         }, RoutingStrategies.Tunnel);
         RadioGroupList.GotFocus += (_, _) => SetAudioPaneActive(false, focusControl: false);
         RadioStationList.AddHandler(PointerPressedEvent, (_, _) => SetAudioPaneActive(false, focusControl: false), RoutingStrategies.Tunnel);
+        RadioStationList.Tapped += (_, _) =>
+        {
+            if (Vm?.Radio is { SelectedStation: not null, IsStationPlaylistMode: false } radio)
+                radio.ShowStationPlaylistCommand.Execute(null);
+        };
         RadioStationList.GotFocus += (_, _) => SetAudioPaneActive(false, focusControl: false);
         RadioCtxOpen.Click += (_, _) =>
         {
@@ -280,6 +287,7 @@ public partial class MainWindow : Window
         RadioCtxRevealInArchive.Click += async (_, _) => await RevealSelectedInArchiveAsync();
         RadioCtxExportStation.Click += async (_, _) => await ExportRadioStationWavsAsync();
         RadioCtxRename.Click += async (_, _) => await RenameSelectedAsync();
+        RadioCtxLabelHost.Click += (_, _) => Vm?.Radio.LabelSelectedBankAsHostCommand.Execute(null);
         RadioCtxFavorite.Click += async (_, _) => await FavoriteRowAsync(ActiveSelectedRow());
         RadioCtxUnfavorite.Click += (_, _) => UnfavoriteRow(ActiveSelectedRow());
         RadioCtxCopyName.Click += async (_, _) =>
