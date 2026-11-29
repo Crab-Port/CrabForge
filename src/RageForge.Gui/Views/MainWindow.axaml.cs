@@ -63,6 +63,8 @@ public partial class MainWindow : Window
         CtxRename.Click += async (_, _) => await RenameSelectedAsync();
         PopulateColorMenu(MenuColor);
         PopulateColorMenu(CtxColor);
+        PopulateColorMenu(AudioCtxColor);
+        PopulateColorMenu(RadioCtxColor);
         PopulatePresetsMenus();
         PresetStore.Shared.Changed += () => Avalonia.Threading.Dispatcher.UIThread.Post(PopulatePresetsMenus);
         PopulateTagVisibilityMenu();
@@ -203,6 +205,143 @@ public partial class MainWindow : Window
         GalleryList.GotFocus += (_, _) => SetAudioPaneActive(false, focusControl: false);
         AudioPreviewPane.AddHandler(PointerPressedEvent, (_, _) => SetAudioPaneActive(true, focusControl: false), RoutingStrategies.Tunnel);
         AudioPreviewTrackList.GotFocus += (_, _) => SetAudioPaneActive(true, focusControl: false);
+        AudioLibraryList.DoubleTapped += (_, _) =>
+        {
+            if (AudioLibraryList.SelectedItem is AudioRowItem ai)
+                Vm?.Open(ai.Row);
+        };
+        AudioLibraryList.KeyDown += async (_, e) =>
+        {
+            if (e.Key == Key.Enter && AudioLibraryList.SelectedItem is AudioRowItem ai)
+            {
+                Vm?.Open(ai.Row);
+                e.Handled = true;
+            }
+            else if (e.Key == Key.F2)
+            {
+                await RenameSelectedAsync();
+                e.Handled = true;
+            }
+        };
+        AudioLibraryList.AddHandler(PointerPressedEvent, (_, _) => SetAudioPaneActive(false, focusControl: false), RoutingStrategies.Tunnel);
+        AudioLibraryList.GotFocus += (_, _) => SetAudioPaneActive(false, focusControl: false);
+        AudioCtxOpen.Click += (_, _) =>
+        {
+            if (AudioLibraryList.SelectedItem is AudioRowItem ai)
+                Vm?.Open(ai.Row);
+        };
+        AudioCtxRevealInArchive.Click += async (_, _) => await RevealSelectedInArchiveAsync();
+        AudioCtxExportWav.Click += async (_, _) => await ExportAudioPreviewWavAsync();
+        AudioCtxRename.Click += async (_, _) => await RenameSelectedAsync();
+        AudioCtxFavorite.Click += async (_, _) => await FavoriteRowAsync(ActiveSelectedRow());
+        AudioCtxUnfavorite.Click += (_, _) => UnfavoriteRow(ActiveSelectedRow());
+        AudioCtxCopyName.Click += async (_, _) =>
+        {
+            var names = AudioLibraryList.SelectedItems?.OfType<AudioRowItem>().Select(a => a.DisplayName).ToList() ?? [];
+            if (names.Count > 0 && Clipboard is not null)
+                await Clipboard.SetTextAsync(string.Join(Environment.NewLine, names));
+        };
+        AudioSearchBox.KeyDown += (_, e) =>
+        {
+            if (e.Key != Key.Down || Vm is not { AudioLibrary.Items.Count: > 0 } vm) return;
+            vm.AudioLibrary.SelectedItem ??= vm.AudioLibrary.Items[0];
+            SetAudioPaneActive(false, focusControl: true);
+            e.Handled = true;
+        };
+        RadioBankList.DoubleTapped += (_, _) =>
+        {
+            if (RadioBankList.SelectedItem is RadioBankItem bank)
+                Vm?.Open(bank.Row);
+        };
+        RadioBankList.KeyDown += async (_, e) =>
+        {
+            if (e.Key == Key.F2)
+            {
+                await RenameSelectedAsync();
+                e.Handled = true;
+            }
+        };
+        RadioBankList.AddHandler(PointerPressedEvent, (_, _) => SetAudioPaneActive(false, focusControl: false), RoutingStrategies.Tunnel);
+        RadioBankList.GotFocus += (_, _) => SetAudioPaneActive(false, focusControl: false);
+        RadioGroupList.AddHandler(PointerPressedEvent, (_, e) =>
+        {
+            SetAudioPaneActive(false, focusControl: false);
+            if (e.Source is Visual v && v.DataContext is RadioBankGroupNode && Vm?.Radio.SelectedStation is not null)
+                Vm.Radio.ClearStationFilterCommand.Execute(null);
+        }, RoutingStrategies.Tunnel);
+        RadioGroupList.GotFocus += (_, _) => SetAudioPaneActive(false, focusControl: false);
+        RadioStationList.AddHandler(PointerPressedEvent, (_, _) => SetAudioPaneActive(false, focusControl: false), RoutingStrategies.Tunnel);
+        RadioStationList.GotFocus += (_, _) => SetAudioPaneActive(false, focusControl: false);
+        RadioCtxOpen.Click += (_, _) =>
+        {
+            if (RadioBankList.SelectedItem is RadioBankItem bank)
+                Vm?.Open(bank.Row);
+        };
+        RadioCtxRevealInArchive.Click += async (_, _) => await RevealSelectedInArchiveAsync();
+        RadioCtxExportStation.Click += async (_, _) => await ExportRadioStationWavsAsync();
+        RadioCtxRename.Click += async (_, _) => await RenameSelectedAsync();
+        RadioCtxFavorite.Click += async (_, _) => await FavoriteRowAsync(ActiveSelectedRow());
+        RadioCtxUnfavorite.Click += (_, _) => UnfavoriteRow(ActiveSelectedRow());
+        RadioCtxCopyName.Click += async (_, _) =>
+        {
+            var names = RadioBankList.SelectedItems?.OfType<RadioBankItem>().Select(a => a.DisplayName).ToList() ?? [];
+            if (names.Count == 0 && Vm?.Radio.SelectedBank is { } selected)
+                names.Add(selected.DisplayName);
+            if (names.Count > 0 && Clipboard is not null)
+                await Clipboard.SetTextAsync(string.Join(Environment.NewLine, names));
+        };
+        RadioExportStationButton.Click += async (_, _) => await ExportRadioStationWavsAsync();
+        RadioStationList.DoubleTapped += (_, _) =>
+        {
+            if (Vm is { } vm && vm.Radio.CanRenameSelectedBank)
+                vm.Radio.RenameSelectedBankToStationCommand.Execute(null);
+        };
+        RadioSongList.DoubleTapped += (_, _) => Vm?.AudioPreview.PlayCommand.Execute(null);
+        RadioSongList.KeyDown += (_, e) =>
+        {
+            if (e.Key == Key.Enter)
+            {
+                Vm?.AudioPreview.PlayCommand.Execute(null);
+                e.Handled = true;
+            }
+        };
+        RadioSongList.AddHandler(PointerPressedEvent, (_, _) => SetAudioPaneActive(false, focusControl: false), RoutingStrategies.Tunnel);
+        RadioSongList.GotFocus += (_, _) => SetAudioPaneActive(false, focusControl: false);
+        RadioStationTrackList.DoubleTapped += (_, _) => Vm?.AudioPreview.PlayCommand.Execute(null);
+        RadioStationTrackList.KeyDown += (_, e) =>
+        {
+            if (e.Key == Key.Enter)
+            {
+                Vm?.AudioPreview.PlayCommand.Execute(null);
+                e.Handled = true;
+            }
+        };
+        RadioStationTrackList.AddHandler(PointerPressedEvent, (_, _) => SetAudioPaneActive(false, focusControl: false), RoutingStrategies.Tunnel);
+        RadioStationTrackList.GotFocus += (_, _) => SetAudioPaneActive(false, focusControl: false);
+        RadioSongCtxPlay.Click += (_, _) => Vm?.AudioPreview.PlayCommand.Execute(null);
+        RadioSongCtxExportWav.Click += async (_, _) => await ExportAudioPreviewWavAsync();
+        RadioSongCtxCopyName.Click += async (_, _) =>
+        {
+            if (Vm?.Radio.SelectedSong is { } song && Clipboard is not null)
+                await Clipboard.SetTextAsync(song.DisplayName);
+        };
+        RadioSongSearchBox.KeyDown += (_, e) =>
+        {
+            if (e.Key != Key.Down || Vm is not { Radio.Songs.Count: > 0 } vm) return;
+            vm.Radio.SelectedSong ??= vm.Radio.Songs[0];
+            RadioSongList.SelectedItem ??= vm.Radio.SelectedSong;
+            RadioSongList.Focus();
+            if (vm.Radio.SelectedSong is { } song)
+                RadioSongList.ScrollIntoView(song);
+            e.Handled = true;
+        };
+        RadioBankSearchBox.KeyDown += (_, e) =>
+        {
+            if (e.Key != Key.Down || Vm is not { Radio.Banks.Count: > 0 } vm) return;
+            vm.Radio.SelectedBank ??= vm.Radio.Banks[0];
+            SetAudioPaneActive(false, focusControl: true);
+            e.Handled = true;
+        };
         SearchBox.KeyDown += (_, e) =>
         {
             if (e.Key != Key.Down || Vm is not { Rows.Count: > 0 } vm) return;
@@ -229,8 +368,8 @@ public partial class MainWindow : Window
                     return;
                 }
                 if (e.PropertyName != nameof(AudioPreviewViewModel.IsOpen)) return;
-                UpdateAudioPaneColumnWidth(vm.AudioPreview.IsOpen);
-                if (!vm.AudioPreview.IsOpen)
+                UpdateAudioPaneColumnWidth(vm.ShowAudioPreviewPane);
+                if (!vm.ShowAudioPreviewPane)
                     SetAudioPaneActive(false, focusControl: false);
                 else
                     UpdatePaneFocusVisuals();
@@ -251,6 +390,14 @@ public partial class MainWindow : Window
                     UpdateGalleryColumns();
                 else if (e.PropertyName == nameof(MainViewModel.Rows) && FindInListBar.IsVisible)
                     UpdateFindMatches(jumpToNearest: false);
+                else if (e.PropertyName == nameof(MainViewModel.ShowAudioPreviewPane))
+                {
+                    UpdateAudioPaneColumnWidth(vm.ShowAudioPreviewPane);
+                    if (!vm.ShowAudioPreviewPane)
+                        SetAudioPaneActive(false, focusControl: false);
+                    else
+                        UpdatePaneFocusVisuals();
+                }
             };
             UpdateGalleryColumns();
         };
@@ -314,18 +461,20 @@ public partial class MainWindow : Window
 
     private void OnWindowKeyDown(object? sender, KeyEventArgs e)
     {
-        if (e.Source is not TextBox && Vm is { } presetVm && (presetVm.IsExplorerMode || presetVm.IsFavoritesMode)
+        if (e.Source is not TextBox && Vm is { } presetVm && (presetVm.IsExplorerMode || presetVm.IsAudioMode || presetVm.IsRadioMode || presetVm.IsFavoritesMode)
             && PresetStore.Shared.FindByKey(e) is { } matchedPreset)
         {
             ApplyPresetToSelected(matchedPreset);
             e.Handled = true;
             return;
         }
-        if (Vm is { } mode && e.KeyModifiers.HasFlag(KeyModifiers.Control) && e.Key is Key.D1 or Key.D2 or Key.D3 or Key.D4)
+        if (Vm is { } mode && e.KeyModifiers.HasFlag(KeyModifiers.Control) && e.Key is Key.D1 or Key.D2 or Key.D3 or Key.D4 or Key.D5 or Key.D6)
         {
             if (e.Key == Key.D1) mode.IsExplorerMode = true;
             else if (e.Key == Key.D2) mode.IsWorldMode = true;
             else if (e.Key == Key.D3) mode.IsPedsMode = true;
+            else if (e.Key == Key.D4) mode.IsAudioMode = true;
+            else if (e.Key == Key.D5) mode.IsRadioMode = true;
             else mode.IsFavoritesMode = true;
             e.Handled = true;
             return;
@@ -336,6 +485,28 @@ public partial class MainWindow : Window
             {
                 FavSearchBox.Focus();
                 FavSearchBox.SelectAll();
+            }
+            else if (Vm?.IsAudioMode == true)
+            {
+                AudioSearchBox.Focus();
+                AudioSearchBox.SelectAll();
+            }
+            else if (Vm?.IsRadioMode == true)
+            {
+                if (Vm.Radio.IsSongsMode)
+                {
+                    RadioSongSearchBox.Focus();
+                    RadioSongSearchBox.SelectAll();
+                }
+                else if (Vm.Radio.IsStationPlaylistMode)
+                {
+                    RadioStationTrackList.Focus();
+                }
+                else
+                {
+                    RadioBankSearchBox.Focus();
+                    RadioBankSearchBox.SelectAll();
+                }
             }
             else
             {
@@ -360,9 +531,9 @@ public partial class MainWindow : Window
             return;
         }
         if (e.Source is not TextBox && e.Key == Key.R && e.KeyModifiers == KeyModifiers.None
-            && Vm is { } renameVm && (renameVm.IsExplorerMode || renameVm.IsFavoritesMode))
+            && Vm is { } renameVm && (renameVm.IsExplorerMode || renameVm.IsAudioMode || renameVm.IsRadioMode || renameVm.IsFavoritesMode))
         {
-            if (IsInside(e.Source, Tree) && Tree.SelectedItem is TreeNode treeNode)
+            if (renameVm.IsExplorerMode && IsInside(e.Source, Tree) && Tree.SelectedItem is TreeNode treeNode)
                 _ = EditTreeNoteAsync(treeNode);
             else
                 _ = RenameSelectedAsync();
@@ -386,10 +557,17 @@ public partial class MainWindow : Window
             }
         }
 
-        if (Vm is { IsExplorerMode: true } vm && e.Source is not TextBox && e.KeyModifiers == KeyModifiers.None)
+        if (Vm is { } vm && (vm.IsExplorerMode || vm.IsAudioMode || vm.IsRadioMode) && e.Source is not TextBox && e.KeyModifiers == KeyModifiers.None)
         {
             var kb = KeybindingsStore.Shared;
-            bool inTree = IsInside(e.Source, Tree);
+            bool inTree = vm.IsExplorerMode && IsInside(e.Source, Tree);
+            bool inAudioGroups = vm.IsAudioMode && IsInside(e.Source, AudioGroupList);
+            bool inRadioBanks = vm.IsRadioMode && IsInside(e.Source, RadioBankList);
+            bool inRadioSongs = vm.IsRadioMode && IsInside(e.Source, RadioSongList);
+            bool inRadioStations = vm.IsRadioMode && IsInside(e.Source, RadioStationList);
+            bool inRadioStationTracks = vm.IsRadioMode && IsInside(e.Source, RadioStationTrackList);
+            bool inGroups = inTree || inAudioGroups;
+            bool inLists = inGroups || inRadioBanks || inRadioSongs || inRadioStations || inRadioStationTracks;
 
             if (e.Key == kb.PlayPause && vm.AudioPreview.IsOpen)
             {
@@ -417,7 +595,7 @@ public partial class MainWindow : Window
 
             if (isRight)
             {
-                if (inTree && e.Key == Key.Right)
+                if (inGroups && e.Key == Key.Right)
                     return;
                 if (vm.AudioPreview.IsOpen && vm.AudioPreview.IsAudioMode && !_audioPaneActive)
                     SetAudioPaneActive(true, focusControl: true);
@@ -426,7 +604,7 @@ public partial class MainWindow : Window
             }
             if (isLeft)
             {
-                if (inTree && e.Key == Key.Left)
+                if (inGroups && e.Key == Key.Left)
                     return;
                 if (_audioPaneActive)
                     SetAudioPaneActive(false, focusControl: true);
@@ -436,9 +614,9 @@ public partial class MainWindow : Window
 
             bool isUp = e.Key == kb.PrevFile || e.Key == Key.Up;
             bool isDown = e.Key == kb.NextFile || e.Key == Key.Down;
-                if (isUp || isDown)
+            if (isUp || isDown)
             {
-                if (inTree && e.Key is Key.Up or Key.Down)
+                if (inLists && e.Key is Key.Up or Key.Down)
                     return;
                 int delta = isUp ? -1 : 1;
                 if (_audioPaneActive && vm.AudioPreview.IsOpen && vm.AudioPreview.IsAudioMode)
@@ -449,9 +627,16 @@ public partial class MainWindow : Window
                 }
                 else
                 {
-                    if (inTree)
+                    if (inLists)
                         SetAudioPaneActive(false, focusControl: true);
-                    StepExplorerFile(delta);
+                    if (inRadioSongs || vm.Radio.IsSongsMode)
+                        StepRadioSong(delta);
+                    else if (inRadioBanks || vm.IsRadioMode)
+                        StepRadioBank(delta);
+                    else if (inAudioGroups || vm.IsAudioMode)
+                        StepAudioFile(delta);
+                    else
+                        StepExplorerFile(delta);
                 }
                 e.Handled = true;
                 return;
@@ -487,7 +672,13 @@ public partial class MainWindow : Window
         }
         else
         {
-            var activeList = Vm?.IsGalleryView == true ? GalleryList : List;
+            ListBox activeList = Vm?.IsRadioMode == true
+                ? (Vm?.Radio.IsSongsMode == true
+                    ? RadioSongList
+                    : Vm?.Radio.IsStationPlaylistMode == true ? RadioStationTrackList : RadioBankList)
+                : Vm?.IsAudioMode == true
+                    ? AudioLibraryList
+                    : Vm?.IsGalleryView == true ? GalleryList : List;
             if (activeList.SelectedIndex >= 0)
                 (activeList.ContainerFromIndex(activeList.SelectedIndex) as Control ?? activeList).Focus();
             else
@@ -497,15 +688,18 @@ public partial class MainWindow : Window
 
     private void UpdatePaneFocusVisuals()
     {
-        bool openAudio = Vm?.AudioPreview.IsOpen == true && Vm.AudioPreview.IsAudioMode;
-        ExplorerListFocusBar.Background = openAudio && !_audioPaneActive ? ActivePaneBrush : Brushes.Transparent;
+        bool openAudio = Vm?.ShowAudioPreviewPane == true && Vm.AudioPreview.IsAudioMode;
+        ExplorerListFocusBar.Background = openAudio && !_audioPaneActive && Vm?.IsExplorerMode == true ? ActivePaneBrush : Brushes.Transparent;
+        AudioListFocusBar.Background = openAudio && !_audioPaneActive && Vm?.IsAudioMode == true ? ActivePaneBrush : Brushes.Transparent;
+        RadioListFocusBar.Background = openAudio && !_audioPaneActive && Vm?.IsRadioMode == true && Vm?.Radio.IsSongsMode != true ? ActivePaneBrush : Brushes.Transparent;
+        RadioSongFocusBar.Background = openAudio && !_audioPaneActive && Vm?.IsRadioMode == true && Vm?.Radio.IsSongsMode == true ? ActivePaneBrush : Brushes.Transparent;
         AudioPreviewFocusBar.Background = openAudio && _audioPaneActive ? ActivePaneBrush : Brushes.Transparent;
     }
 
     private void UpdateAudioPaneColumnWidth(bool open)
     {
-        if (ExplorerGrid.ColumnDefinitions.Count < 5) return;
-        var col = ExplorerGrid.ColumnDefinitions[4];
+        if (MainContentGrid.ColumnDefinitions.Count < 3) return;
+        var col = MainContentGrid.ColumnDefinitions[2];
         if (open)
         {
             col.MinWidth = 260;
@@ -599,8 +793,43 @@ public partial class MainWindow : Window
             {
                 List.ScrollIntoView(target);
             }
-            return;
         }
+    }
+
+    private void StepAudioFile(int delta)
+    {
+        if (Vm is not { } vm || vm.AudioLibrary.Items.Count == 0) return;
+        var items = vm.AudioLibrary.Items;
+        int cur = vm.AudioLibrary.SelectedItem is { } si ? items.IndexOf(si) : -1;
+        int next = cur < 0 ? (delta > 0 ? 0 : items.Count - 1) : Math.Clamp(cur + delta, 0, items.Count - 1);
+        var target = items[next];
+        vm.AudioLibrary.SelectedItem = target;
+        AudioLibraryList.SelectedItem = target;
+        AudioLibraryList.ScrollIntoView(target);
+    }
+
+    private void StepRadioBank(int delta)
+    {
+        if (Vm is not { } vm || vm.Radio.Banks.Count == 0) return;
+        var items = vm.Radio.Banks;
+        int cur = vm.Radio.SelectedBank is { } sb ? items.IndexOf(sb) : -1;
+        int next = cur < 0 ? (delta > 0 ? 0 : items.Count - 1) : Math.Clamp(cur + delta, 0, items.Count - 1);
+        var target = items[next];
+        vm.Radio.SelectedBank = target;
+        RadioBankList.SelectedItem = target;
+        RadioBankList.ScrollIntoView(target);
+    }
+
+    private void StepRadioSong(int delta)
+    {
+        if (Vm is not { } vm || vm.Radio.Songs.Count == 0) return;
+        var items = vm.Radio.Songs;
+        int cur = vm.Radio.SelectedSong is { } ss ? items.IndexOf(ss) : -1;
+        int next = cur < 0 ? (delta > 0 ? 0 : items.Count - 1) : Math.Clamp(cur + delta, 0, items.Count - 1);
+        var target = items[next];
+        vm.Radio.SelectedSong = target;
+        RadioSongList.SelectedItem = target;
+        RadioSongList.ScrollIntoView(target);
     }
 
     private async Task PickRadVideoAsync()
@@ -776,9 +1005,17 @@ public partial class MainWindow : Window
             await vm.Peds.ExportGlbAsync(path);
     }
 
-    private RowItem? ActiveSelectedRow() => Vm?.IsFavoritesMode == true
-        ? FavList.SelectedItem as RowItem
-        : Vm?.SelectedRow;
+    private RowItem? ActiveSelectedRow()
+    {
+        if (Vm is not { } vm) return null;
+        if (vm.IsFavoritesMode) return FavList.SelectedItem as RowItem;
+        if (vm.IsRadioMode)
+            return vm.Radio.IsSongsMode
+                ? vm.Radio.SelectedSong?.BankRow
+                : (RadioBankList.SelectedItem as RadioBankItem ?? vm.Radio.SelectedBank)?.Row;
+        if (vm.IsAudioMode) return (AudioLibraryList.SelectedItem as AudioRowItem ?? vm.AudioLibrary.SelectedItem)?.Row;
+        return vm.SelectedRow;
+    }
 
     private async Task EditTreeNoteAsync(TreeNode? node)
     {
@@ -824,6 +1061,8 @@ public partial class MainWindow : Window
     {
         PopulatePresetsMenu(MenuPresets);
         PopulatePresetsMenu(CtxPresets);
+        PopulatePresetsMenu(AudioCtxPresets);
+        PopulatePresetsMenu(RadioCtxPresets);
     }
 
     private void PopulatePresetsMenu(MenuItem parent)
@@ -866,9 +1105,15 @@ public partial class MainWindow : Window
     private System.Collections.Generic.List<RowItem> SelectedActionRows()
     {
         if (Vm is not { } vm) return [];
-        System.Collections.Generic.List<RowItem> rows = vm.IsExplorerMode && !vm.IsGalleryView
-            ? (List.SelectedItems?.OfType<RowItem>().ToList() ?? [])
-            : (ActiveSelectedRow() is { } r ? [r] : []);
+        System.Collections.Generic.List<RowItem> rows = vm.IsRadioMode
+            ? (vm.Radio.IsSongsMode
+                ? (vm.Radio.SelectedSong?.BankRow is { } songBank ? [songBank] : [])
+                : (RadioBankList.SelectedItems?.OfType<RadioBankItem>().Select(a => a.Row).ToList() ?? []))
+            : vm.IsAudioMode
+                ? (AudioLibraryList.SelectedItems?.OfType<AudioRowItem>().Select(a => a.Row).ToList() ?? [])
+                : vm.IsExplorerMode && !vm.IsGalleryView
+                    ? (List.SelectedItems?.OfType<RowItem>().ToList() ?? [])
+                    : (ActiveSelectedRow() is { } r ? [r] : []);
         if (rows.Count == 0 && ActiveSelectedRow() is { } fallback)
             rows.Add(fallback);
         return rows;
@@ -1154,9 +1399,9 @@ public partial class MainWindow : Window
     private async Task RenameSelectedAsync()
     {
         if (Vm is not { } vm) return;
-        if (vm.IsExplorerMode && !vm.IsGalleryView)
+        if ((vm.IsExplorerMode && !vm.IsGalleryView) || vm.IsAudioMode || vm.IsRadioMode)
         {
-            var selected = List.SelectedItems?.OfType<RowItem>().ToList() ?? [];
+            var selected = SelectedActionRows();
             if (selected.Count > 1)
             {
                 var dlg = FavoriteDialog.ForBatchRename(selected.Count);
@@ -1218,6 +1463,18 @@ public partial class MainWindow : Window
     {
         if (Vm is not { } vm || row is null || row.IsFolder) return;
         vm.RemoveFavorite(row);
+    }
+
+    private async Task ExportRadioStationWavsAsync()
+    {
+        if (Vm is not { } vm) return;
+        if (vm.Radio.SelectedBank is null)
+        {
+            vm.Status = "Select a radio bank first.";
+            return;
+        }
+        if (await PickOutputFolderAsync("Export station WAVs to folder") is { } dir)
+            await vm.Radio.ExportStationWavsAsync(dir);
     }
 
     private async Task ExportAudioPreviewWavAsync()

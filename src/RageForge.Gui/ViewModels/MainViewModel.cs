@@ -46,14 +46,100 @@ public sealed partial class MainViewModel : ViewModelBase, IDisposable
     private CancellationTokenSource? _indexCts;
     private bool _navigating;
     private bool _silentSearch;
+    private uint _pendingSongStreamId;
+    private RadioQueueItem? _pendingRadioItem;
+    private RadioStationTrack? _pendingStationTrack;
+    private bool _radioAutoPlaySaved;
+    private bool _radioSavedAutoPlay;
 
     public MainViewModel()
     {
         Roots = [_categoriesRoot, _archivesRoot];
         World = new WorldViewModel(() => FolderPath, () => _all, ModelEntries, GetCatalogAsync, s => Status = s);
         Peds = new PedsViewModel(() => FolderPath, () => _all, GetCatalogAsync, s => Status = s);
+        AudioLibrary = new AudioLibraryViewModel(FavoritesStore, () => FolderPath, () => _all, s => Status = s);
+        Radio = new RadioViewModel(FavoritesStore, () => FolderPath, () => _all, s => Status = s, RadioCatalogStore.Get());
         Favorites = new FavoritesViewModel(FavoritesStore, () => FolderPath, () => _all, () => _stores);
         AudioPreview = new AudioPreviewViewModel(() => FolderPath, FavoritesStore, s => Status = s);
+        AudioPreview.PropertyChanged += (_, e) =>
+        {
+            if (e.PropertyName == nameof(AudioPreviewViewModel.IsOpen))
+            {
+                OnPropertyChanged(nameof(ShowAudioPreviewPane));
+                if (!AudioPreview.IsOpen && Radio.IsRadioPlaying)
+                    Radio.StopRadio();
+            }
+            else if (e.PropertyName == nameof(AudioPreviewViewModel.IsLoading)
+                && !AudioPreview.IsLoading)
+            {
+                if (TryStartPendingRadioItem())
+                    return;
+                if (_pendingStationTrack is { } pendingStation)
+                {
+                    SelectPreviewStationTrack(pendingStation);
+                    _pendingStationTrack = null;
+                    return;
+                }
+                if (IsRadioMode && _pendingSongStreamId != 0)
+                {
+                    SelectPreviewSongTrack(_pendingSongStreamId);
+                    _pendingSongStreamId = 0;
+                }
+            }
+        };
+        AudioLibrary.PropertyChanged += (_, e) =>
+        {
+            if (e.PropertyName == nameof(AudioLibraryViewModel.SelectedItem)
+                && IsAudioMode
+                && AudioLibrary.SelectedItem is { } item)
+            {
+                AudioPreview.LoadRow(item.Row);
+            }
+        };
+        Radio.PropertyChanged += (_, e) =>
+        {
+            if (e.PropertyName == nameof(RadioViewModel.SelectedBank)
+                && IsRadioMode
+                && Radio.SelectedBank is { } bank)
+            {
+                if (Radio.IsRadioPlaying)
+                    Radio.StopRadio();
+                _pendingSongStreamId = 0;
+                AudioPreview.LoadRow(bank.Row);
+            }
+            else if (e.PropertyName == nameof(RadioViewModel.SelectedSong)
+                && IsRadioMode
+                && Radio.SelectedSong is { } song
+                && song.BankRow is { } row)
+            {
+                if (Radio.IsRadioPlaying)
+                    Radio.StopRadio();
+                _pendingSongStreamId = song.StreamId;
+                AudioPreview.LoadRow(row);
+            }
+            else if (e.PropertyName == nameof(RadioViewModel.SelectedStationTrack)
+                && IsRadioMode
+                && Radio.SelectedStationTrack is { BankRow: { } stationRow } stationTrack)
+            {
+                if (Radio.IsRadioPlaying)
+                    Radio.StopRadio();
+                _pendingStationTrack = stationTrack;
+                AudioPreview.LoadRow(stationRow);
+            }
+        };
+        Radio.PlaybackRequested += PlayRadioQueueItem;
+        Radio.StopPlaybackRequested += StopRadioPlayback;
+        Radio.SongsLoaded += AudioPreview.RefreshTrackLabels;
+        AudioPreview.TrackEnded += Radio.NotifyTrackEnded;
+        AudioPreview.UserStopped += () =>
+        {
+            if (Radio.IsRadioPlaying)
+                Radio.StopRadio();
+        };
+        AudioPreview.TrackLabeler = streamId =>
+            Radio.FindSongByStreamId(streamId) is { } song
+                ? new AudioTrackLabel(song.DisplayName, song.Artist)
+                : null;
         _favoritesRoot.Count = FavoritesStore.Count;
         FavoritesStore.Changed += OnFavoritesChanged;
         TagVisibility.Changed += OnTagVisibilityChanged;
@@ -86,25 +172,39 @@ public sealed partial class MainViewModel : ViewModelBase, IDisposable
 
     public PedsViewModel Peds { get; }
 
+    public AudioLibraryViewModel AudioLibrary { get; }
+
+    public RadioViewModel Radio { get; }
+
     public FavoritesViewModel Favorites { get; }
 
     public AudioPreviewViewModel AudioPreview { get; }
 
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(IsExplorerMode))]
+    [NotifyPropertyChangedFor(nameof(IsExplorerMode), nameof(ShowAudioPreviewPane))]
     private bool _isWorldMode;
 
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(IsExplorerMode))]
+    [NotifyPropertyChangedFor(nameof(IsExplorerMode), nameof(ShowAudioPreviewPane))]
     private bool _isPedsMode;
 
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(IsExplorerMode))]
+    [NotifyPropertyChangedFor(nameof(IsExplorerMode), nameof(ShowAudioPreviewPane))]
+    private bool _isAudioMode;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(IsExplorerMode), nameof(ShowAudioPreviewPane))]
+    private bool _isRadioMode;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(IsExplorerMode), nameof(ShowAudioPreviewPane))]
     private bool _isFavoritesMode;
+
+    public bool ShowAudioPreviewPane => AudioPreview.IsOpen && (IsExplorerMode || IsAudioMode || IsRadioMode);
 
     public bool IsExplorerMode
     {
-        get => !IsWorldMode && !IsPedsMode && !IsFavoritesMode;
+        get => !IsWorldMode && !IsPedsMode && !IsAudioMode && !IsRadioMode && !IsFavoritesMode;
         set
         {
             if (!value)
@@ -114,6 +214,8 @@ public sealed partial class MainViewModel : ViewModelBase, IDisposable
             }
             IsWorldMode = false;
             IsPedsMode = false;
+            IsAudioMode = false;
+            IsRadioMode = false;
             IsFavoritesMode = false;
         }
     }
@@ -122,6 +224,8 @@ public sealed partial class MainViewModel : ViewModelBase, IDisposable
     {
         if (!value) return;
         IsPedsMode = false;
+        IsAudioMode = false;
+        IsRadioMode = false;
         IsFavoritesMode = false;
     }
 
@@ -129,8 +233,39 @@ public sealed partial class MainViewModel : ViewModelBase, IDisposable
     {
         if (!value) return;
         IsWorldMode = false;
+        IsAudioMode = false;
+        IsRadioMode = false;
         IsFavoritesMode = false;
         Peds.Activate();
+    }
+
+    partial void OnIsAudioModeChanged(bool value)
+    {
+        if (!value) return;
+        IsWorldMode = false;
+        IsPedsMode = false;
+        IsRadioMode = false;
+        IsFavoritesMode = false;
+        AudioLibrary.Activate();
+        if (AudioLibrary.SelectedItem is { } item)
+            AudioPreview.LoadRow(item.Row);
+    }
+
+    partial void OnIsRadioModeChanged(bool value)
+    {
+        if (!value)
+        {
+            if (Radio.IsRadioPlaying)
+                Radio.StopRadio();
+            return;
+        }
+        IsWorldMode = false;
+        IsPedsMode = false;
+        IsAudioMode = false;
+        IsFavoritesMode = false;
+        Radio.Activate();
+        if (Radio.SelectedBank is { } bank)
+            AudioPreview.LoadRow(bank.Row);
     }
 
     partial void OnIsFavoritesModeChanged(bool value)
@@ -138,7 +273,90 @@ public sealed partial class MainViewModel : ViewModelBase, IDisposable
         if (!value) return;
         IsWorldMode = false;
         IsPedsMode = false;
+        IsAudioMode = false;
+        IsRadioMode = false;
         Favorites.Refresh();
+    }
+
+    private void SelectPreviewSongTrack(uint streamId)
+    {
+        var track = AudioPreview.Tracks.FirstOrDefault(t => t.Audio.StreamId == streamId);
+        if (track is null
+            && Radio.SelectedSong is { StreamIndex: >= 0 } song
+            && song.StreamIndex < AudioPreview.Tracks.Count)
+        {
+            track = AudioPreview.Tracks[song.StreamIndex];
+        }
+        if (track is not null)
+            AudioPreview.SelectedTrack = track;
+    }
+
+    private void SelectPreviewStationTrack(RadioStationTrack stationTrack)
+    {
+        var track = stationTrack.StreamId == 0
+            ? null
+            : AudioPreview.Tracks.FirstOrDefault(t => t.Audio.StreamId == stationTrack.StreamId);
+        if (track is null
+            && stationTrack.StreamIndex >= 0
+            && stationTrack.StreamIndex < AudioPreview.Tracks.Count)
+        {
+            track = AudioPreview.Tracks[stationTrack.StreamIndex];
+        }
+        if (track is null && AudioPreview.Tracks.Count > 0)
+            track = AudioPreview.Tracks[0];
+        if (track is not null)
+            AudioPreview.SelectedTrack = track;
+    }
+
+    private void PlayRadioQueueItem(RadioQueueItem item)
+    {
+        if (!_radioAutoPlaySaved)
+        {
+            _radioSavedAutoPlay = AudioPreview.AutoPlay;
+            _radioAutoPlaySaved = true;
+        }
+        AudioPreview.AutoPlay = false;
+        _pendingRadioItem = item;
+        AudioPreview.LoadRow(item.Row);
+        if (!AudioPreview.IsLoading)
+            TryStartPendingRadioItem();
+    }
+
+    private bool TryStartPendingRadioItem()
+    {
+        if (_pendingRadioItem is not { } item)
+            return false;
+        _pendingRadioItem = null;
+
+        var track = item.StreamId == 0
+            ? null
+            : AudioPreview.Tracks.FirstOrDefault(t => t.Audio.StreamId == item.StreamId);
+        if (track is null && item.StreamIndex >= 0 && item.StreamIndex < AudioPreview.Tracks.Count)
+            track = AudioPreview.Tracks[item.StreamIndex];
+        if (track is null && item.StreamId == 0 && AudioPreview.Tracks.Count > 0)
+            track = AudioPreview.Tracks[0];
+        if (track is null)
+        {
+            Radio.NotifyPlaybackUnavailable();
+            return true;
+        }
+
+        AudioPreview.SelectedTrack = track;
+        AudioPreview.Play();
+        return true;
+    }
+
+    private void StopRadioPlayback()
+    {
+        _pendingRadioItem = null;
+        _pendingStationTrack = null;
+        _pendingSongStreamId = 0;
+        AudioPreview.Stop();
+        if (_radioAutoPlaySaved)
+        {
+            AudioPreview.AutoPlay = _radioSavedAutoPlay;
+            _radioAutoPlaySaved = false;
+        }
     }
 
     private bool _suppressFavoritesRefresh;
@@ -151,6 +369,8 @@ public sealed partial class MainViewModel : ViewModelBase, IDisposable
             _favoritesRoot.Count = FavoritesStore.Count;
             ApplyNotesToTree();
             Favorites.Refresh();
+            AudioLibrary.RefreshTagsInPlace();
+            Radio.RefreshTagsInPlace();
             if (IsExplorerMode)
                 Refresh();
         });
@@ -162,6 +382,8 @@ public sealed partial class MainViewModel : ViewModelBase, IDisposable
         {
             ApplyNotesToTree();
             Favorites.Refresh();
+            AudioLibrary.RefreshTagsInPlace();
+            Radio.RefreshTagsInPlace();
             if (IsExplorerMode)
                 Refresh();
         });
@@ -1575,6 +1797,8 @@ public sealed partial class MainViewModel : ViewModelBase, IDisposable
             UpdateRow(r);
         foreach (var r in _unfilteredRows)
             UpdateRow(r);
+        AudioLibrary.RefreshTagsInPlace();
+        Radio.RefreshTagsInPlace();
         if (touchedFolders)
             ApplyNotesToTree();
         if (IsFavoritesMode)
@@ -1902,6 +2126,8 @@ public sealed partial class MainViewModel : ViewModelBase, IDisposable
         TagVisibility.Changed -= OnTagVisibilityChanged;
         Thumbnails.Dispose();
         AudioPreview.Dispose();
+        AudioLibrary.Dispose();
+        Radio.Dispose();
         World.Dispose();
         Peds.Dispose();
         _rowsCts?.Cancel();

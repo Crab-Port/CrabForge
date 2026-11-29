@@ -40,9 +40,54 @@ public sealed record DictTexture(string Name, uint Width, uint Height, string Fo
     public string Display => $"{Name}    {Width}x{Height}    {Format}";
 }
 
-public sealed record AudioTrack(int Index, DecodedAudio Audio)
+public sealed record AudioTrackLabel(string Title, string? Artist = null);
+
+public sealed class AudioTrack : ObservableObject
 {
-    public string Display => $"Track {Index:D2}    {Audio.Channels} ch    {Audio.SampleRate / 1000.0:0.#} kHz    {Audio.Seconds:F1} s";
+    private string? _songTitle;
+    private string? _songArtist;
+
+    public AudioTrack(int index, DecodedAudio audio, string? songTitle = null, string? songArtist = null)
+    {
+        Index = index;
+        Audio = audio;
+        _songTitle = songTitle;
+        _songArtist = songArtist;
+    }
+
+    public int Index { get; }
+    public DecodedAudio Audio { get; }
+
+    public string? SongTitle
+    {
+        get => _songTitle;
+        set
+        {
+            if (SetProperty(ref _songTitle, value))
+                OnPropertyChanged(nameof(Display));
+        }
+    }
+
+    public string? SongArtist
+    {
+        get => _songArtist;
+        set
+        {
+            if (SetProperty(ref _songArtist, value))
+                OnPropertyChanged(nameof(Display));
+        }
+    }
+
+    public string Display
+    {
+        get
+        {
+            string name = string.IsNullOrWhiteSpace(SongTitle)
+                ? $"Track {Index:D2}"
+                : string.IsNullOrWhiteSpace(SongArtist) ? SongTitle : $"{SongTitle} — {SongArtist}";
+            return $"{name}    {Audio.Channels} ch    {Audio.SampleRate / 1000.0:0.#} kHz    {Audio.Seconds:F1} s";
+        }
+    }
 }
 
 public sealed partial class MeshLayerItem : ObservableObject

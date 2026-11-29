@@ -53,6 +53,11 @@ public sealed partial class AudioPreviewViewModel : ViewModelBase, IDisposable
 
     public ObservableCollection<AudioTrack> Tracks { get; } = [];
 
+    public Func<uint, AudioTrackLabel?>? TrackLabeler { get; set; }
+
+    public event Action? TrackEnded;
+    public event Action? UserStopped;
+
     [ObservableProperty] private bool _isOpen;
     [ObservableProperty] private bool _isLoading;
     [ObservableProperty] private string _title = string.Empty;
@@ -289,8 +294,12 @@ public sealed partial class AudioPreviewViewModel : ViewModelBase, IDisposable
             }, ct);
             if (ct.IsCancellationRequested || _disposed || !ReferenceEquals(CurrentRow, row)) return;
 
+            var labeler = TrackLabeler;
             for (int i = 0; i < tracks.Count; i++)
-                Tracks.Add(new AudioTrack(i, tracks[i]));
+            {
+                var label = labeler?.Invoke(tracks[i].StreamId);
+                Tracks.Add(new AudioTrack(i, tracks[i], label?.Title, label?.Artist));
+            }
             _suppressTrackAutoPlay = true;
             try
             {
@@ -316,6 +325,19 @@ public sealed partial class AudioPreviewViewModel : ViewModelBase, IDisposable
         {
             if (!ct.IsCancellationRequested)
                 IsLoading = false;
+        }
+    }
+
+    public void RefreshTrackLabels()
+    {
+        if (Tracks.Count == 0)
+            return;
+        var labeler = TrackLabeler;
+        foreach (var track in Tracks)
+        {
+            var label = labeler?.Invoke(track.Audio.StreamId);
+            track.SongTitle = label?.Title;
+            track.SongArtist = label?.Artist;
         }
     }
 
@@ -350,7 +372,6 @@ public sealed partial class AudioPreviewViewModel : ViewModelBase, IDisposable
         IsPlaying = false;
     }
 
-    [RelayCommand]
     public void Stop()
     {
         Interlocked.Increment(ref _playGeneration);
@@ -358,6 +379,15 @@ public sealed partial class AudioPreviewViewModel : ViewModelBase, IDisposable
         _player.Stop();
         IsPlaying = false;
         PositionSeconds = 0;
+    }
+
+    [RelayCommand]
+    private void StopFromUser()
+    {
+        bool wasActive = IsPlaying || PositionSeconds > 0.01;
+        Stop();
+        if (wasActive)
+            UserStopped?.Invoke();
     }
 
     public void SeekTo(double seconds)
@@ -398,6 +428,7 @@ public sealed partial class AudioPreviewViewModel : ViewModelBase, IDisposable
         _timer.Stop();
         IsPlaying = false;
         PositionSeconds = 0;
+        TrackEnded?.Invoke();
         if (_disposed || !IsOpen || !AutoPlay || Tracks.Count == 0) return;
         int cur = SelectedTrack is null ? -1 : Tracks.IndexOf(SelectedTrack);
         int next = cur + 1;

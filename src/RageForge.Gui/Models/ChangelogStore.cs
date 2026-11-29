@@ -14,8 +14,18 @@ public static class ChangelogStore
     public static IReadOnlyList<ChangelogRelease> Releases { get; } =
     [
         new(
-            "v0.8.3.5",
+            "v0.9.0",
             "Current Release",
+            "CrabForge Rebrand, Standalone Audio & Radio Tabs",
+            [
+                "Rebranded to CrabForge while keeping existing local indexes, favorites, labels, colors, presets, and auto-updates fully compatible.",
+                "Added standalone Audio tab (Ctrl+4) with fast AWC header inspection, automatic grouping (Music & Long Streams, Multichannel/Stems, Engines & Granular, Dialogue & Voice, SFX Banks), persistent header cache, and shared waveform preview.",
+                "Added standalone Radio tab (Ctrl+5) with dynamic station registry parsing, playable Music Banks & Mixes, All Songs view with real song titles & durations, persistent song scan cache, optional user-supplied radio catalog support, sequential Play Station player, and ordered WAV export.",
+                "Updated Favorites tab shortcut to Ctrl+6; all custom labels, colors, presets, and R/F2 rename hotkeys stay synced across Explorer, Audio, Radio, and Favorites.",
+            ]),
+        new(
+            "v0.8.3.5",
+            "Previous Release",
             "Find in List, Reveal in Archive, Rename Hotkey & Audio Fix",
             [
                 "Added non-filtering Find in List (Ctrl+G, F3 / Shift+F3) to jump directly between matching files while keeping all surrounding archive rows visible.",

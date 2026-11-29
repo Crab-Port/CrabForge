@@ -5,7 +5,7 @@ using Concentus;
 
 namespace RageForge.Core.Audio;
 
-public sealed record DecodedAudio(int Channels, int SampleRate, short[] Samples)
+public sealed record DecodedAudio(int Channels, int SampleRate, short[] Samples, uint StreamId = 0)
 {
     public double Seconds => Samples.Length / (double)(Channels * SampleRate);
 }
@@ -21,8 +21,10 @@ public static class AwcDecoder
         if (AwcFile.Parse(data, data.Length) is not { } awc)
             return result;
 
-        foreach (var chunks in awc.Streams)
+        for (int streamIndex = 0; streamIndex < awc.Streams.Count; streamIndex++)
         {
+            var chunks = awc.Streams[streamIndex];
+            uint streamId = streamIndex < awc.StreamIds.Length ? awc.StreamIds[streamIndex] : 0u;
             AwcChunk? body = null, format = null, info = null;
             foreach (var c in chunks)
             {
@@ -34,9 +36,16 @@ public static class AwcDecoder
                 continue;
 
             if (awc.Multichannel && format is { } f)
-                result.AddRange(DecodeMultichannel(data, f, b));
+            {
+                foreach (var decoded in DecodeMultichannel(data, f, b))
+                    result.Add(decoded with { StreamId = streamId });
+            }
             else if (DecodePackets(Packets(data.AsMemory(b.Offset, b.Size)), 0) is { } audio)
-                result.Add(info is { } i ? audio with { SampleRate = RateOr(BinaryPrimitives.ReadUInt16LittleEndian(data.AsSpan(i.Offset + 8))) } : audio);
+            {
+                result.Add(info is { } i
+                    ? audio with { SampleRate = RateOr(BinaryPrimitives.ReadUInt16LittleEndian(data.AsSpan(i.Offset + 8))), StreamId = streamId }
+                    : audio with { StreamId = streamId });
+            }
         }
         return result;
     }

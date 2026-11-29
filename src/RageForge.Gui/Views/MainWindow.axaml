@@ -8,7 +8,7 @@
         Icon="/Assets/rageforge.ico"
         Width="1280" Height="800" MinWidth="820" MinHeight="480"
         WindowState="Maximized"
-        Title="RageForge">
+        Title="CrabForge">
 
     <Window.KeyBindings>
         <KeyBinding Gesture="Alt+Left" Command="{Binding BackCommand}" />
@@ -116,7 +116,19 @@
                         <TextBlock Text="Peds" VerticalAlignment="Center" />
                     </StackPanel>
                 </ToggleButton>
-                <ToggleButton Classes="mode" IsChecked="{Binding IsFavoritesMode}" ToolTip.Tip="Saved favorites (Ctrl+4)">
+                <ToggleButton Classes="mode" IsChecked="{Binding IsAudioMode}" ToolTip.Tip="Automatically grouped audio browser (Ctrl+4)">
+                    <StackPanel Orientation="Horizontal" Spacing="6">
+                        <TextBlock Classes="icon" Text="&#xE8D6;" />
+                        <TextBlock Text="Audio" VerticalAlignment="Center" />
+                    </StackPanel>
+                </ToggleButton>
+                <ToggleButton Classes="mode" IsChecked="{Binding IsRadioMode}" ToolTip.Tip="Radio stations, banks, and tracks (Ctrl+5)">
+                    <StackPanel Orientation="Horizontal" Spacing="6">
+                        <TextBlock Classes="icon" Text="&#xE7F4;" />
+                        <TextBlock Text="Radio" VerticalAlignment="Center" />
+                    </StackPanel>
+                </ToggleButton>
+                <ToggleButton Classes="mode" IsChecked="{Binding IsFavoritesMode}" ToolTip.Tip="Saved favorites (Ctrl+6)">
                     <StackPanel Orientation="Horizontal" Spacing="6">
                         <TextBlock Classes="icon" Text="&#xE735;" />
                         <TextBlock Text="Favorites" VerticalAlignment="Center" />
@@ -184,7 +196,14 @@
             </Grid>
         </Border>
 
-        <Panel>
+        <Grid Name="MainContentGrid">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" MinWidth="280" />
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="0" MinWidth="0" />
+            </Grid.ColumnDefinitions>
+
+        <Panel Grid.Column="0">
         <Panel IsVisible="{Binding IsWorldMode}">
         <Grid ColumnDefinitions="300,Auto,*" DataContext="{Binding World}" x:DataType="vm:WorldViewModel">
             <DockPanel Grid.Column="0" Background="{DynamicResource RfSurface}">
@@ -279,6 +298,471 @@
         </Grid>
         </Panel>
 
+        <Panel IsVisible="{Binding IsAudioMode}">
+            <Grid ColumnDefinitions="260,Auto,*" DataContext="{Binding AudioLibrary}" x:DataType="vm:AudioLibraryViewModel">
+                <DockPanel Grid.Column="0" Background="{DynamicResource RfSurface}">
+                    <Border DockPanel.Dock="Top" Background="{DynamicResource RfChrome}"
+                            BorderBrush="{DynamicResource RfBorder}" BorderThickness="0,0,0,1" Padding="8,7">
+                        <StackPanel Spacing="6">
+                            <DockPanel>
+                                <Button DockPanel.Dock="Right" Classes="compact" Command="{Binding RescanCommand}"
+                                        IsEnabled="{Binding !IsScanning}" Content="Rescan"
+                                        ToolTip.Tip="Re-inspect all AWC headers from disk" />
+                                <TextBlock Text="Audio Groups" FontWeight="SemiBold" VerticalAlignment="Center" />
+                            </DockPanel>
+                            <StackPanel Spacing="4" IsVisible="{Binding IsScanning}">
+                                <DockPanel>
+                                    <Button DockPanel.Dock="Right" Classes="compact" Command="{Binding CancelScanCommand}"
+                                            Content="Cancel" Margin="6,0,0,0" />
+                                    <TextBlock Text="{Binding ScanStatus}" Foreground="{DynamicResource RfSubtle}"
+                                               FontSize="11" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
+                                </DockPanel>
+                                <ProgressBar Minimum="0" Maximum="100" Value="{Binding ScanProgress}" Height="4" MinHeight="4" />
+                            </StackPanel>
+                        </StackPanel>
+                    </Border>
+                    <ListBox Name="AudioGroupList" ItemsSource="{Binding Groups}" SelectedItem="{Binding SelectedGroup}"
+                             Classes="details" Background="{DynamicResource RfSurface}" Padding="2,4">
+                        <ListBox.ItemTemplate>
+                            <DataTemplate x:DataType="vm:AudioGroupNode">
+                                <Grid ColumnDefinitions="Auto,*,Auto" Margin="6,3" Background="Transparent"
+                                      ToolTip.Tip="{Binding Description}">
+                                    <TextBlock Grid.Column="0" Classes="icon" Text="{Binding Glyph}" Foreground="{DynamicResource RfGlyph}"
+                                               VerticalAlignment="Center" Margin="0,0,8,0" />
+                                    <TextBlock Grid.Column="1" Text="{Binding Name}" VerticalAlignment="Center"
+                                               TextTrimming="CharacterEllipsis" />
+                                    <TextBlock Grid.Column="2" Text="{Binding Count, StringFormat=\{0:N0\}}"
+                                               Foreground="{DynamicResource RfSubtle}" FontFamily="{StaticResource RfMono}"
+                                               FontSize="11" VerticalAlignment="Center" Margin="8,0,0,0" />
+                                </Grid>
+                            </DataTemplate>
+                        </ListBox.ItemTemplate>
+                    </ListBox>
+                </DockPanel>
+
+                <GridSplitter Grid.Column="1" Width="1" Background="{DynamicResource RfBorder}" ResizeDirection="Columns" />
+
+                <DockPanel Grid.Column="2">
+                    <Border Name="AudioListFocusBar" DockPanel.Dock="Top" Height="2" Background="Transparent" />
+
+                    <Border DockPanel.Dock="Top" Background="{DynamicResource RfChrome}"
+                            BorderBrush="{DynamicResource RfBorder}" BorderThickness="0,0,0,1" Padding="8,6">
+                        <Grid ColumnDefinitions="*,155,Auto,Auto,Auto">
+                            <TextBox Grid.Column="0" Name="AudioSearchBox" Text="{Binding Search}"
+                                     PlaceholderText="Filter by name, custom label, archive, or offset (0x...)..."
+                                     VerticalContentAlignment="Center" />
+                            <ComboBox Grid.Column="1" Margin="8,0" HorizontalAlignment="Stretch"
+                                      ItemsSource="{Binding SortOptions}" SelectedItem="{Binding SortBy}"
+                                      ToolTip.Tip="Sort audio entries" />
+                            <CheckBox Grid.Column="2" IsChecked="{Binding OnlyStreams}" Content="Streams only"
+                                      Margin="0,0,10,0" VerticalAlignment="Center"
+                                      ToolTip.Tip="Show multichannel streaming AWCs only" />
+                            <CheckBox Grid.Column="3" IsChecked="{Binding OnlyUntagged}" Content="Untagged only"
+                                      Margin="0,0,10,0" VerticalAlignment="Center"
+                                      ToolTip.Tip="Hide entries that already have a label, color, or favorite" />
+                            <TextBlock Grid.Column="4" Text="{Binding ListInfo}" Foreground="{DynamicResource RfSubtle}"
+                                       VerticalAlignment="Center" FontSize="11" />
+                        </Grid>
+                    </Border>
+
+                    <Border DockPanel.Dock="Top" BorderBrush="{DynamicResource RfBorder}" BorderThickness="0,0,0,1"
+                            Background="{DynamicResource RfSurface}">
+                        <DockPanel Margin="0,0,14,0">
+                            <TextBlock DockPanel.Dock="Right" Text="Archive" Width="160" Margin="6,6" FontWeight="SemiBold" />
+                            <TextBlock DockPanel.Dock="Right" Text="Size" Width="82" Margin="6,6" FontWeight="SemiBold" TextAlignment="Right" />
+                            <TextBlock DockPanel.Dock="Right" Text="Format" Width="135" Margin="6,6" FontWeight="SemiBold" />
+                            <TextBlock DockPanel.Dock="Right" Text="Length" Width="64" Margin="6,6" FontWeight="SemiBold" TextAlignment="Right" />
+                            <TextBlock DockPanel.Dock="Right" Text="Tracks" Width="56" Margin="6,6" FontWeight="SemiBold" TextAlignment="Right" />
+                            <TextBlock DockPanel.Dock="Right" Text="Group" Width="155" Margin="6,6" FontWeight="SemiBold" />
+                            <TextBlock Text="Name" Margin="10,6" FontWeight="SemiBold" />
+                        </DockPanel>
+                    </Border>
+
+                    <ListBox Name="AudioLibraryList" Classes="details" ItemsSource="{Binding Items}" SelectedItem="{Binding SelectedItem}"
+                             SelectionMode="Multiple" Background="{DynamicResource RfSurface}">
+                        <ListBox.ContextMenu>
+                            <ContextMenu>
+                                <MenuItem Header="Open" Name="AudioCtxOpen" FontWeight="SemiBold" />
+                                <MenuItem Header="Reveal in Archive" Name="AudioCtxRevealInArchive" />
+                                <MenuItem Header="Export Selected WAV..." Name="AudioCtxExportWav" />
+                                <Separator />
+                                <MenuItem Header="Rename..." Name="AudioCtxRename" />
+                                <MenuItem Header="Set Color" Name="AudioCtxColor" />
+                                <MenuItem Header="Apply Preset" Name="AudioCtxPresets" />
+                                <MenuItem Header="Add / Rename Favorite..." Name="AudioCtxFavorite" />
+                                <MenuItem Header="Remove from Favorites" Name="AudioCtxUnfavorite" />
+                                <Separator />
+                                <MenuItem Header="Copy Name" Name="AudioCtxCopyName" />
+                            </ContextMenu>
+                        </ListBox.ContextMenu>
+                        <ListBox.ItemTemplate>
+                            <DataTemplate x:DataType="vm:AudioRowItem">
+                                <DockPanel Background="{Binding TagRowBrush}">
+                                    <Border DockPanel.Dock="Left" Width="3" Background="{Binding TagAccentBrush}"
+                                            IsVisible="{Binding HasTagColor}" />
+                                    <TextBlock DockPanel.Dock="Right" Text="{Binding ArchiveText}" Width="160" Padding="6,0"
+                                               VerticalAlignment="Center" Foreground="{DynamicResource RfSubtle}"
+                                               TextTrimming="CharacterEllipsis" />
+                                    <TextBlock DockPanel.Dock="Right" Text="{Binding SizeText}" Width="82" Padding="6,0"
+                                               VerticalAlignment="Center" TextAlignment="Right" Foreground="{DynamicResource RfSubtle}" />
+                                    <TextBlock DockPanel.Dock="Right" Text="{Binding FormatText}" Width="135" Padding="6,0"
+                                               VerticalAlignment="Center" Foreground="{DynamicResource RfSubtle}"
+                                               FontFamily="{StaticResource RfMono}" FontSize="11" TextTrimming="CharacterEllipsis" />
+                                    <TextBlock DockPanel.Dock="Right" Text="{Binding DurationText}" Width="64" Padding="6,0"
+                                               VerticalAlignment="Center" TextAlignment="Right" Foreground="{DynamicResource RfSubtle}"
+                                               FontFamily="{StaticResource RfMono}" FontSize="11" />
+                                    <TextBlock DockPanel.Dock="Right" Text="{Binding TracksText}" Width="56" Padding="6,0"
+                                               VerticalAlignment="Center" TextAlignment="Right" Foreground="{DynamicResource RfSubtle}"
+                                               FontFamily="{StaticResource RfMono}" FontSize="11" />
+                                    <TextBlock DockPanel.Dock="Right" Text="{Binding GroupLabel}" Width="155" Padding="6,0"
+                                               VerticalAlignment="Center" Foreground="{DynamicResource RfSubtle}"
+                                               TextTrimming="CharacterEllipsis" />
+                                    <Grid ColumnDefinitions="Auto,Auto,*" Margin="6,0" ClipToBounds="True">
+                                        <TextBlock Grid.Column="0" Classes="icon" Text="&#xE735;" FontSize="12" Foreground="#FFF59E0B"
+                                                   IsVisible="{Binding IsFavorite}" VerticalAlignment="Center" Margin="0,0,6,0" />
+                                        <TextBlock Grid.Column="1" Classes="icon" Text="&#xE8D6;" FontSize="13"
+                                                   Foreground="{DynamicResource RfFileGlyph}" VerticalAlignment="Center" Margin="0,0,7,0" />
+                                        <TextBlock Grid.Column="2" Text="{Binding DisplayName}" VerticalAlignment="Center"
+                                                   TextTrimming="CharacterEllipsis" />
+                                    </Grid>
+                                </DockPanel>
+                            </DataTemplate>
+                        </ListBox.ItemTemplate>
+                    </ListBox>
+                </DockPanel>
+            </Grid>
+        </Panel>
+
+        <Panel IsVisible="{Binding IsRadioMode}">
+            <Grid RowDefinitions="*,Auto" DataContext="{Binding Radio}" x:DataType="vm:RadioViewModel">
+                <Grid Grid.Row="0" ColumnDefinitions="260,Auto,*">
+                <Grid Grid.Column="0" RowDefinitions="Auto,Auto,Auto,*" Background="{DynamicResource RfSurface}">
+                    <Border Grid.Row="0" Background="{DynamicResource RfChrome}"
+                            BorderBrush="{DynamicResource RfBorder}" BorderThickness="0,0,0,1" Padding="8,7">
+                        <StackPanel Spacing="6">
+                            <DockPanel>
+                                <Button DockPanel.Dock="Right" Classes="compact" Command="{Binding RescanCommand}"
+                                        IsEnabled="{Binding !IsScanning}" Content="Rescan"
+                                        ToolTip.Tip="Clear the song cache and re-scan radio headers, songs, and nested AWC data" />
+                                <TextBlock Text="Radio Banks" FontWeight="SemiBold" VerticalAlignment="Center" />
+                            </DockPanel>
+                            <StackPanel Spacing="4" IsVisible="{Binding IsScanning}">
+                                <DockPanel>
+                                    <Button DockPanel.Dock="Right" Classes="compact" Command="{Binding CancelScanCommand}"
+                                            Content="Cancel" Margin="6,0,0,0" />
+                                    <TextBlock Text="{Binding ScanStatus}" Foreground="{DynamicResource RfSubtle}"
+                                               FontSize="11" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
+                                </DockPanel>
+                                <ProgressBar Minimum="0" Maximum="100" Value="{Binding ScanProgress}" Height="4" MinHeight="4" />
+                            </StackPanel>
+                        </StackPanel>
+                    </Border>
+
+                    <ListBox Grid.Row="1" Name="RadioGroupList" ItemsSource="{Binding Groups}" SelectedItem="{Binding SelectedGroup}"
+                             Classes="details" Background="{DynamicResource RfSurface}" Padding="2,4" MaxHeight="150">
+                        <ListBox.ItemTemplate>
+                            <DataTemplate x:DataType="vm:RadioBankGroupNode">
+                                <Grid ColumnDefinitions="Auto,*,Auto" Margin="6,3" Background="Transparent"
+                                      ToolTip.Tip="{Binding Description}">
+                                    <TextBlock Grid.Column="0" Classes="icon" Text="{Binding Glyph}" Foreground="{DynamicResource RfGlyph}"
+                                               VerticalAlignment="Center" Margin="0,0,8,0" />
+                                    <TextBlock Grid.Column="1" Text="{Binding Name}" VerticalAlignment="Center"
+                                               TextTrimming="CharacterEllipsis" />
+                                    <TextBlock Grid.Column="2" Text="{Binding Count, StringFormat=\{0:N0\}}"
+                                               Foreground="{DynamicResource RfSubtle}" FontFamily="{StaticResource RfMono}"
+                                               FontSize="11" VerticalAlignment="Center" Margin="8,0,0,0" />
+                                </Grid>
+                            </DataTemplate>
+                        </ListBox.ItemTemplate>
+                    </ListBox>
+
+                    <GridSplitter Grid.Row="2" Height="4" HorizontalAlignment="Stretch"
+                                  Background="{DynamicResource RfBorder}" ResizeDirection="Rows" />
+
+                    <Grid Grid.Row="3" RowDefinitions="Auto,Auto,*,Auto" Margin="8,6,8,8">
+                        <Grid Grid.Row="0" ColumnDefinitions="*,Auto" Margin="0,0,0,6">
+                            <TextBlock Text="Stations" FontWeight="SemiBold" VerticalAlignment="Center" />
+                            <TextBlock Grid.Column="1" Text="{Binding StationCount, StringFormat=\{0:N0\}}"
+                                       Foreground="{DynamicResource RfSubtle}" FontSize="11" VerticalAlignment="Center" />
+                        </Grid>
+                        <TextBox Grid.Row="1" Name="RadioStationSearchBox" Text="{Binding StationSearch}"
+                                 PlaceholderText="Search stations..." VerticalContentAlignment="Center"
+                                 Margin="0,0,0,6" />
+                        <ListBox Grid.Row="2" Name="RadioStationList" Classes="details" ItemsSource="{Binding Stations}"
+                                 SelectedItem="{Binding SelectedStation}" Background="{DynamicResource RfSurface}"
+                                  ToolTip.Tip="Click a station to show its labeled-bank songs or filter banks. Double-click to rename the selected bank.">
+                            <ListBox.ItemTemplate>
+                                <DataTemplate x:DataType="vm:RadioStationItem">
+                                    <Grid ColumnDefinitions="*,Auto" Margin="6,2" Background="Transparent"
+                                          ToolTip.Tip="{Binding Key}">
+                                        <TextBlock Text="{Binding DisplayName}" TextTrimming="CharacterEllipsis"
+                                                   VerticalAlignment="Center" />
+                                        <Border Grid.Column="1" IsVisible="{Binding HasLinks}"
+                                                Background="{DynamicResource RfBorder}" CornerRadius="8"
+                                                Padding="6,0" Margin="6,0,0,0" VerticalAlignment="Center"
+                                                ToolTip.Tip="{Binding BadgeTip}">
+                                            <TextBlock Text="{Binding BadgeText}" FontSize="10"
+                                                       FontFamily="{StaticResource RfMono}"
+                                                       Foreground="{DynamicResource RfSubtle}" />
+                                        </Border>
+                                    </Grid>
+                                </DataTemplate>
+                            </ListBox.ItemTemplate>
+                        </ListBox>
+                        <Button Grid.Row="3" Classes="compact" Content="Rename Selected Bank" Margin="0,6,0,0"
+                                HorizontalAlignment="Stretch" Command="{Binding RenameSelectedBankToStationCommand}"
+                                IsEnabled="{Binding CanRenameSelectedBank}"
+                                ToolTip.Tip="Rename the selected bank to the selected station name" />
+                    </Grid>
+                </Grid>
+
+                <GridSplitter Grid.Column="1" Width="1" Background="{DynamicResource RfBorder}" ResizeDirection="Columns" />
+
+                <DockPanel Grid.Column="2" IsVisible="{Binding IsBankMode}">
+                    <Border Name="RadioListFocusBar" DockPanel.Dock="Top" Height="2" Background="Transparent" />
+
+                    <Border DockPanel.Dock="Top" Background="{DynamicResource RfChrome}"
+                            BorderBrush="{DynamicResource RfBorder}" BorderThickness="0,0,0,1" Padding="8,6">
+                        <Grid ColumnDefinitions="*,145,Auto,Auto,Auto">
+                            <TextBox Grid.Column="0" Name="RadioBankSearchBox" Text="{Binding Search}"
+                                     PlaceholderText="Filter banks..." VerticalContentAlignment="Center" />
+                            <ComboBox Grid.Column="1" Margin="8,0" HorizontalAlignment="Stretch"
+                                      ItemsSource="{Binding SortOptions}" SelectedItem="{Binding SortBy}"
+                                      ToolTip.Tip="Sort radio banks" />
+                            <CheckBox Grid.Column="2" IsChecked="{Binding OnlyUntagged}" Content="Untagged only"
+                                      Margin="0,0,10,0" VerticalAlignment="Center"
+                                      ToolTip.Tip="Hide banks that already have a label, color, or favorite" />
+                            <Button Grid.Column="3" Classes="accent" Name="RadioExportStationButton"
+                                    Content="Export WAVs..." Margin="0,0,10,0" VerticalAlignment="Center"
+                                    ToolTip.Tip="Decode every track of the selected bank to ordered WAV files" />
+                            <TextBlock Grid.Column="4" Text="{Binding ListInfo}" Foreground="{DynamicResource RfSubtle}"
+                                       VerticalAlignment="Center" FontSize="11" />
+                        </Grid>
+                    </Border>
+
+                    <Border DockPanel.Dock="Top" BorderBrush="{DynamicResource RfBorder}" BorderThickness="0,0,0,1"
+                            Background="{DynamicResource RfSurface}">
+                        <DockPanel Margin="0,0,14,0">
+                            <TextBlock DockPanel.Dock="Right" Text="Archive" Width="155" Margin="6,6" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
+                            <TextBlock DockPanel.Dock="Right" Text="Size" Width="78" Margin="6,6" FontWeight="SemiBold" TextAlignment="Right" />
+                            <TextBlock DockPanel.Dock="Right" Text="Length" Width="64" Margin="6,6" FontWeight="SemiBold" TextAlignment="Right" />
+                            <TextBlock DockPanel.Dock="Right" Text="Tracks" Width="58" Margin="6,6" FontWeight="SemiBold" TextAlignment="Right" />
+                            <TextBlock DockPanel.Dock="Right" Text="Type" Width="115" Margin="6,6" FontWeight="SemiBold" />
+                            <TextBlock Text="Name" Margin="10,6" FontWeight="SemiBold" />
+                        </DockPanel>
+                    </Border>
+
+                    <Grid>
+                        <ListBox Name="RadioBankList" Classes="details" ItemsSource="{Binding Banks}" SelectedItem="{Binding SelectedBank}"
+                                 SelectionMode="Multiple" Background="{DynamicResource RfSurface}">
+                            <ListBox.ContextMenu>
+                                <ContextMenu>
+                                    <MenuItem Header="Open" Name="RadioCtxOpen" FontWeight="SemiBold" />
+                                    <MenuItem Header="Reveal in Archive" Name="RadioCtxRevealInArchive" />
+                                    <MenuItem Header="Export Station WAVs..." Name="RadioCtxExportStation" />
+                                    <Separator />
+                                    <MenuItem Header="Rename..." Name="RadioCtxRename" />
+                                    <MenuItem Header="Set Color" Name="RadioCtxColor" />
+                                    <MenuItem Header="Apply Preset" Name="RadioCtxPresets" />
+                                    <MenuItem Header="Add / Rename Favorite..." Name="RadioCtxFavorite" />
+                                    <MenuItem Header="Remove from Favorites" Name="RadioCtxUnfavorite" />
+                                    <Separator />
+                                    <MenuItem Header="Copy Name" Name="RadioCtxCopyName" />
+                                </ContextMenu>
+                            </ListBox.ContextMenu>
+                            <ListBox.ItemTemplate>
+                                <DataTemplate x:DataType="vm:RadioBankItem">
+                                    <DockPanel Background="{Binding TagRowBrush}">
+                                        <Border DockPanel.Dock="Left" Width="3" Background="{Binding TagAccentBrush}"
+                                                IsVisible="{Binding HasTagColor}" />
+                                        <TextBlock DockPanel.Dock="Right" Text="{Binding ArchiveText}" Width="155" Padding="6,0"
+                                                   VerticalAlignment="Center" Foreground="{DynamicResource RfSubtle}"
+                                                   TextTrimming="CharacterEllipsis" />
+                                        <TextBlock DockPanel.Dock="Right" Text="{Binding SizeText}" Width="78" Padding="6,0"
+                                                   VerticalAlignment="Center" TextAlignment="Right" Foreground="{DynamicResource RfSubtle}" />
+                                        <TextBlock DockPanel.Dock="Right" Text="{Binding DurationText}" Width="64" Padding="6,0"
+                                                   VerticalAlignment="Center" TextAlignment="Right" Foreground="{DynamicResource RfSubtle}"
+                                                   FontFamily="{StaticResource RfMono}" FontSize="11" />
+                                        <TextBlock DockPanel.Dock="Right" Text="{Binding TracksText}" Width="58" Padding="6,0"
+                                                   VerticalAlignment="Center" TextAlignment="Right" Foreground="{DynamicResource RfSubtle}"
+                                                   FontFamily="{StaticResource RfMono}" FontSize="11" />
+                                        <TextBlock DockPanel.Dock="Right" Text="{Binding TypeText}" Width="115" Padding="6,0"
+                                                   VerticalAlignment="Center" Foreground="{DynamicResource RfSubtle}"
+                                                   TextTrimming="CharacterEllipsis" />
+                                        <Grid ColumnDefinitions="Auto,Auto,*" Margin="6,0" ClipToBounds="True">
+                                            <TextBlock Grid.Column="0" Classes="icon" Text="&#xE735;" FontSize="12" Foreground="#FFF59E0B"
+                                                       IsVisible="{Binding IsFavorite}" VerticalAlignment="Center" Margin="0,0,6,0" />
+                                            <TextBlock Grid.Column="1" Classes="icon" Text="&#xE8D6;" FontSize="13"
+                                                       Foreground="{DynamicResource RfFileGlyph}" VerticalAlignment="Center" Margin="0,0,7,0" />
+                                            <TextBlock Grid.Column="2" Text="{Binding DisplayName}" VerticalAlignment="Center"
+                                                       TextTrimming="CharacterEllipsis" />
+                                        </Grid>
+                                    </DockPanel>
+                                </DataTemplate>
+                            </ListBox.ItemTemplate>
+                        </ListBox>
+
+                        <StackPanel IsVisible="{Binding StationFilterEmpty}" Spacing="10" Margin="24"
+                                    HorizontalAlignment="Center" VerticalAlignment="Center">
+                            <TextBlock Text="{Binding StationFilterHint}" FontSize="14" TextAlignment="Center"
+                                       TextWrapping="Wrap" MaxWidth="420" Foreground="{DynamicResource RfSubtle}" />
+                            <Button Content="Show All Banks" Classes="compact" HorizontalAlignment="Center"
+                                    Command="{Binding ClearStationFilterCommand}" />
+                        </StackPanel>
+                    </Grid>
+                </DockPanel>
+
+                <DockPanel Grid.Column="2" IsVisible="{Binding IsSongsMode}">
+                    <Border Name="RadioSongFocusBar" DockPanel.Dock="Top" Height="2" Background="Transparent" />
+
+                    <Border DockPanel.Dock="Top" Background="{DynamicResource RfChrome}"
+                            BorderBrush="{DynamicResource RfBorder}" BorderThickness="0,0,0,1" Padding="8,6">
+                        <Grid ColumnDefinitions="*,Auto">
+                            <TextBox Grid.Column="0" Name="RadioSongSearchBox" Text="{Binding SongSearch}"
+                                     PlaceholderText="Filter songs by name, artist, archive, or 0xHASH..."
+                                     VerticalContentAlignment="Center" />
+                            <TextBlock Grid.Column="1" Text="{Binding SongInfo}" Foreground="{DynamicResource RfSubtle}"
+                                       VerticalAlignment="Center" FontSize="11" Margin="12,0,0,0" />
+                        </Grid>
+                    </Border>
+
+                    <Border DockPanel.Dock="Top" Background="{DynamicResource RfChrome}"
+                            BorderBrush="{DynamicResource RfBorder}" BorderThickness="0,0,0,1" Padding="8,4"
+                            IsVisible="{Binding IsLoadingSongs}">
+                        <StackPanel Spacing="4">
+                            <TextBlock Text="{Binding SongScanStatus}" Foreground="{DynamicResource RfSubtle}"
+                                       FontSize="11" TextTrimming="CharacterEllipsis" />
+                            <ProgressBar Minimum="0" Maximum="100" Value="{Binding SongScanProgress}" Height="4" MinHeight="4" />
+                        </StackPanel>
+                    </Border>
+
+                    <Border DockPanel.Dock="Top" BorderBrush="{DynamicResource RfBorder}" BorderThickness="0,0,0,1"
+                            Background="{DynamicResource RfSurface}">
+                        <DockPanel Margin="0,0,14,0">
+                            <TextBlock DockPanel.Dock="Right" Text="Archive" Width="155" Margin="6,6" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
+                            <TextBlock DockPanel.Dock="Right" Text="Size" Width="82" Margin="6,6" FontWeight="SemiBold" TextAlignment="Right" />
+                            <TextBlock DockPanel.Dock="Right" Text="Duration" Width="70" Margin="6,6" FontWeight="SemiBold" TextAlignment="Right" />
+                            <TextBlock DockPanel.Dock="Right" Text="Artist" Width="170" Margin="6,6" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
+                            <TextBlock Text="Song" Margin="10,6" FontWeight="SemiBold" />
+                        </DockPanel>
+                    </Border>
+
+                    <ListBox Name="RadioSongList" Classes="details" ItemsSource="{Binding Songs}"
+                             SelectedItem="{Binding SelectedSong}" Background="{DynamicResource RfSurface}">
+                        <ListBox.ContextMenu>
+                            <ContextMenu>
+                                <MenuItem Header="Play" Name="RadioSongCtxPlay" FontWeight="SemiBold" />
+                                <MenuItem Header="Export WAV..." Name="RadioSongCtxExportWav" />
+                                <Separator />
+                                <MenuItem Header="Copy Name" Name="RadioSongCtxCopyName" />
+                            </ContextMenu>
+                        </ListBox.ContextMenu>
+                        <ListBox.ItemTemplate>
+                            <DataTemplate x:DataType="vm:RadioSongItem">
+                                <DockPanel ToolTip.Tip="{Binding StreamText}">
+                                    <TextBlock DockPanel.Dock="Right" Text="{Binding ArchiveText}" Width="155" Padding="6,0"
+                                               VerticalAlignment="Center" Foreground="{DynamicResource RfSubtle}"
+                                               TextTrimming="CharacterEllipsis" />
+                                    <TextBlock DockPanel.Dock="Right" Text="{Binding SizeText}" Width="82" Padding="6,0"
+                                               VerticalAlignment="Center" TextAlignment="Right" Foreground="{DynamicResource RfSubtle}" />
+                                    <TextBlock DockPanel.Dock="Right" Text="{Binding DurationText}" Width="70" Padding="6,0"
+                                               VerticalAlignment="Center" TextAlignment="Right" Foreground="{DynamicResource RfSubtle}"
+                                               FontFamily="{StaticResource RfMono}" FontSize="11" />
+                                    <TextBlock DockPanel.Dock="Right" Text="{Binding ArtistText}" Width="170" Padding="6,0"
+                                               VerticalAlignment="Center" Foreground="{DynamicResource RfSubtle}"
+                                               TextTrimming="CharacterEllipsis" />
+                                    <Grid ColumnDefinitions="Auto,*" Margin="6,0" ClipToBounds="True">
+                                        <TextBlock Grid.Column="0" Classes="icon" Text="&#xE8D6;" FontSize="13"
+                                                   Foreground="{DynamicResource RfFileGlyph}" VerticalAlignment="Center" Margin="0,0,7,0" />
+                                        <TextBlock Grid.Column="1" Text="{Binding DisplayName}" VerticalAlignment="Center"
+                                                   TextTrimming="CharacterEllipsis" />
+                                    </Grid>
+                                </DockPanel>
+                            </DataTemplate>
+                        </ListBox.ItemTemplate>
+                    </ListBox>
+                </DockPanel>
+
+                <DockPanel Grid.Column="2" IsVisible="{Binding IsStationPlaylistMode}">
+                    <Border DockPanel.Dock="Top" Background="{DynamicResource RfChrome}"
+                            BorderBrush="{DynamicResource RfBorder}" BorderThickness="0,0,0,1" Padding="8,6">
+                        <Grid ColumnDefinitions="*,180,150">
+                            <StackPanel Grid.Column="0" Spacing="2" VerticalAlignment="Center">
+                                <TextBlock Text="{Binding SelectedStation.DisplayName}" FontWeight="SemiBold" />
+                                <TextBlock Text="{Binding StationPlaylistInfo}" Foreground="{DynamicResource RfSubtle}"
+                                           FontSize="11" TextTrimming="CharacterEllipsis" />
+                            </StackPanel>
+                            <ComboBox Grid.Column="1" Margin="8,0,8,0" ItemsSource="{Binding StationSortOptions}"
+                                      SelectedItem="{Binding StationSortBy}" ToolTip.Tip="Station playlist sort order" />
+                            <ComboBox Grid.Column="2" ItemsSource="{Binding StationKindOptions}"
+                                      SelectedItem="{Binding StationKindFilter}" ToolTip.Tip="Filter station playlist entries" />
+                        </Grid>
+                    </Border>
+
+                    <Border DockPanel.Dock="Top" BorderBrush="{DynamicResource RfBorder}" BorderThickness="0,0,0,1"
+                            Background="{DynamicResource RfSurface}">
+                        <Grid ColumnDefinitions="40,*,170,64,70,82,155" Margin="0,0,14,0">
+                            <TextBlock Grid.Column="0" Text="#" Margin="10,6" Foreground="{DynamicResource RfSubtle}" />
+                            <TextBlock Grid.Column="1" Text="Title" Margin="6,6" FontWeight="SemiBold" />
+                            <TextBlock Grid.Column="2" Text="Artist" Margin="6,6" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
+                            <TextBlock Grid.Column="3" Text="Kind" Margin="6,6" FontWeight="SemiBold" />
+                            <TextBlock Grid.Column="4" Text="Duration" Margin="6,6" FontWeight="SemiBold" TextAlignment="Right" />
+                            <TextBlock Grid.Column="5" Text="Size" Margin="6,6" FontWeight="SemiBold" TextAlignment="Right" />
+                            <TextBlock Grid.Column="6" Text="Archive" Margin="6,6" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
+                        </Grid>
+                    </Border>
+
+                    <ListBox Name="RadioStationTrackList" Classes="details" ItemsSource="{Binding StationTracks}"
+                             SelectedItem="{Binding SelectedStationTrack}" Background="{DynamicResource RfSurface}">
+                        <ListBox.ItemTemplate>
+                            <DataTemplate x:DataType="vm:RadioStationTrack">
+                                <Grid ColumnDefinitions="40,*,170,64,70,82,155" Background="Transparent">
+                                    <TextBlock Grid.Column="0" Text="{Binding Number}" Margin="10,2"
+                                               Foreground="{DynamicResource RfSubtle}" FontFamily="{StaticResource RfMono}" FontSize="11" />
+                                    <TextBlock Grid.Column="1" Text="{Binding Title}" Margin="6,2" TextTrimming="CharacterEllipsis" />
+                                    <TextBlock Grid.Column="2" Text="{Binding ArtistText}" Margin="6,2" Foreground="{DynamicResource RfSubtle}"
+                                               TextTrimming="CharacterEllipsis" />
+                                    <TextBlock Grid.Column="3" Text="{Binding Kind}" Margin="6,2" Foreground="{DynamicResource RfSubtle}" />
+                                    <TextBlock Grid.Column="4" Text="{Binding DurationText}" Margin="6,2" TextAlignment="Right"
+                                               Foreground="{DynamicResource RfSubtle}" FontFamily="{StaticResource RfMono}" FontSize="11" />
+                                    <TextBlock Grid.Column="5" Text="{Binding SizeText}" Margin="6,2" TextAlignment="Right"
+                                               Foreground="{DynamicResource RfSubtle}" />
+                                    <TextBlock Grid.Column="6" Text="{Binding ArchiveText}" Margin="6,2" Foreground="{DynamicResource RfSubtle}"
+                                               TextTrimming="CharacterEllipsis" />
+                                </Grid>
+                            </DataTemplate>
+                        </ListBox.ItemTemplate>
+                    </ListBox>
+                </DockPanel>
+                </Grid>
+
+                <Border Grid.Row="1" Background="{DynamicResource RfChrome}"
+                        BorderBrush="{DynamicResource RfBorder}" BorderThickness="0,1,0,0" Padding="8,6">
+                    <Grid ColumnDefinitions="Auto,Auto,Auto,Auto,Auto,Auto,*,Auto" VerticalAlignment="Center">
+                        <Button Grid.Column="0" Classes="accent" Content="Play Station" Margin="0,0,6,0"
+                                Command="{Binding PlayStationCommand}"
+                                ToolTip.Tip="Play the active station or song queue in sequence" />
+                        <Button Grid.Column="1" Classes="compact" Content="Stop" Margin="0,0,6,0"
+                                Command="{Binding StopRadioCommand}" IsEnabled="{Binding IsRadioPlaying}" />
+                        <Button Grid.Column="2" Classes="compact" Content="Prev" Margin="0,0,6,0"
+                                Command="{Binding PrevRadioTrackCommand}" IsEnabled="{Binding IsRadioPlaying}" />
+                        <Button Grid.Column="3" Classes="compact" Content="Next" Margin="0,0,12,0"
+                                Command="{Binding NextRadioTrackCommand}" IsEnabled="{Binding IsRadioPlaying}" />
+                        <CheckBox Grid.Column="4" Content="Shuffle" Margin="0,0,12,0" VerticalAlignment="Center"
+                                  IsChecked="{Binding ShuffleRadio}" />
+                        <CheckBox Grid.Column="5" Content="Include Ads &amp; Chatter" Margin="0,0,16,0" VerticalAlignment="Center"
+                                  IsChecked="{Binding IncludeAds}"
+                                  ToolTip.Tip="Interleave short non-song streams from the same bank between songs" />
+                        <TextBlock Grid.Column="6" Text="{Binding NowPlayingText}" VerticalAlignment="Center"
+                                   TextTrimming="CharacterEllipsis" FontWeight="SemiBold" />
+                        <TextBlock Grid.Column="7" Text="{Binding QueuePositionText}" VerticalAlignment="Center"
+                                   Foreground="{DynamicResource RfSubtle}" FontFamily="{StaticResource RfMono}"
+                                   FontSize="11" Margin="12,0,0,0" />
+                    </Grid>
+                </Border>
+            </Grid>
+        </Panel>
+
         <Panel IsVisible="{Binding IsFavoritesMode}">
             <DockPanel DataContext="{Binding Favorites}" x:DataType="vm:FavoritesViewModel">
                 <Border DockPanel.Dock="Top" Background="{DynamicResource RfChrome}"
@@ -342,8 +826,6 @@
                 <ColumnDefinition Width="290" MinWidth="180" />
                 <ColumnDefinition Width="Auto" />
                 <ColumnDefinition Width="*" MinWidth="280" />
-                <ColumnDefinition Width="Auto" />
-                <ColumnDefinition Width="0" MinWidth="0" />
             </Grid.ColumnDefinitions>
 
             <DockPanel Grid.Column="0" Background="{DynamicResource RfSurface}">
@@ -606,10 +1088,12 @@
                     </ListBox>
                 </Panel>
             </DockPanel>
+        </Grid>
+        </Panel>
 
-            <GridSplitter Grid.Column="3" Width="1" IsVisible="{Binding AudioPreview.IsOpen}" Background="{DynamicResource RfBorder}" ResizeDirection="Columns" />
+            <GridSplitter Grid.Column="1" Width="1" IsVisible="{Binding ShowAudioPreviewPane}" Background="{DynamicResource RfBorder}" ResizeDirection="Columns" />
 
-            <Border Name="AudioPreviewPane" Grid.Column="4" HorizontalAlignment="Stretch" IsVisible="{Binding AudioPreview.IsOpen}"
+            <Border Name="AudioPreviewPane" Grid.Column="2" HorizontalAlignment="Stretch" IsVisible="{Binding ShowAudioPreviewPane}"
                     Background="{DynamicResource RfSurface}">
                 <DockPanel DataContext="{Binding AudioPreview}" x:DataType="vm:AudioPreviewViewModel">
                     <Border Name="AudioPreviewFocusBar" DockPanel.Dock="Top" Height="2" Background="Transparent" />
@@ -666,7 +1150,7 @@
                                     <TextBlock Text="Pause" VerticalAlignment="Center" />
                                 </StackPanel>
                             </Button>
-                            <Button Classes="compact" Command="{Binding StopCommand}" IsEnabled="{Binding CanStop}">
+                            <Button Classes="compact" Command="{Binding StopFromUserCommand}" IsEnabled="{Binding CanStop}">
                                 <StackPanel Orientation="Horizontal" Spacing="6">
                                     <TextBlock Classes="icon" Text="&#xE71A;" />
                                     <TextBlock Text="Stop" VerticalAlignment="Center" />
@@ -749,6 +1233,5 @@
                 </DockPanel>
             </Border>
         </Grid>
-        </Panel>
     </DockPanel>
 </Window>
