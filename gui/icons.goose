@@ -76,6 +76,25 @@ let LAMP = "\xee\x8b\x98";
 let MOUNTAIN = "\xee\x88\xb1";
 let BUILDING = "\xee\x87\x8c";
 let HASH = "\xee\x83\xaf";
+let MIC = "\xee\x84\x98";
+let TRIANGLE_ALERT = "\xee\x86\x93";
+let CIRCLE_ALERT = "\xee\x81\xb7";
+let CHECK = "\xee\x81\xac";
+let PLUS = "\xee\x84\xbd";
+let MINUS = "\xee\x84\x9c";
+let TRASH_2 = "\xee\x86\x8e";
+let PENCIL = "\xee\x87\xb9";
+let EXTERNAL_LINK = "\xee\x82\xb9";
+let FOLDER_SEARCH = "\xee\x8c\xb9";
+let FILE_DOWN = "\xee\x8c\x98";
+let LIST = "\xee\x84\x86";
+let SKIP_BACK = "\xee\x85\x9f";
+let SKIP_FORWARD = "\xee\x85\xa0";
+let REPEAT = "\xee\x85\x86";
+let SHUFFLE = "\xee\x85\x9e";
+let VIDEO = "\xee\x86\xa5";
+let GAUGE = "\xee\x86\xbf";
+let CLOCK = "\xee\x82\x87";
 
 // The private-use range the glyphs above fall in, for the font atlas.
 let FIRST: u32 = 0xe041;
