@@ -17,6 +17,8 @@ import gui.render.camera;
 import gui.render.atmosphere;
 import gui.render.mesh_data;
 import gui.render.shaders;
+import core.netfmt;
+import core.index.game_index;
 import gui.render.jobs;
 import gui.render.streaming;
 namespace render;
@@ -725,13 +727,13 @@ fn update_stats(v: View&, now: f64, cpu_ms: f64) {
     v.stats_at = now;
     v.frames = 0;
     var s: u8[>..] = [];
-    format_flt(s, v.frame_ms, 1);
+    netfmt::fixed(s, v.frame_ms, 1);
     s.append(" ms CPU    ");
-    format_flt(s, fps, 0);
+    netfmt::fixed(s, fps, 0);
     s.append(" fps    ");
-    format_n0(s, v.draws);
+    index::format_n0(s, v.draws);
     s.append(" draws    ");
-    format_flt(s, v.triangles / 1000000.0, 2);
+    netfmt::fixed(s, v.triangles / 1000000.0, 2);
     format(s, " M triangles    ", v.chunks, " chunks    ");
     format_mb(s, pool.texture_bytes);
     s.append(" MB textures (");
@@ -739,14 +741,4 @@ fn update_stats(v: View&, now: f64, cpu_ms: f64) {
     s.append(" MB sharp)");
     v.stats.clear();
     v.stats.append(s[..min(s.len, v.stats.cap)]);
-}
-
-fn format_n0(out: u8[>..]&, n: i64) {
-    var digits: u8[>..] = [];
-    format(digits, abs(n));
-    if n < 0 { out.push('-'); }
-    for c, i in digits {
-        if i > 0 && (digits.len - i) % 3 == 0 { out.push(','); }
-        out.push(c);
-    }
 }

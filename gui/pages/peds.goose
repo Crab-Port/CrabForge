@@ -30,8 +30,7 @@ let ROW_H: f32 = 26.0;
 let SEARCH_DEBOUNCE: f64 = 0.18;
 let HELP = "Left drag: rotate · Right drag: pan · Wheel: zoom · Double-click: reset";
 
-var lib = peds::PedLibrary {};
-var lib_generation = -1;               // game::generation the list was built from
+var lib_generation = -1;               // game::generation the list was shown for
 var faces = peds::FacePresets {};
 var faces_generation = -1;             // game::generation the face presets were read for
 var faces_requested = -1;
@@ -70,13 +69,12 @@ fn set_info(text: const u8[:]) {
     info.append(text);
 }
 
-fn name_of(i: i64) -> const u8[:] { peds::character_name(lib, lib.characters[i]) }
+fn name_of(i: i64) -> const u8[:] { peds::character_name(game::peds_lib, game::peds_lib.characters[i]) }
 
-// PedsViewModel.RefreshAsync. The list comes from the index, which only
-// this thread has (PedLibrary.Build).
+// PedsViewModel.RefreshAsync over the character library that comes with
+// the index (game::peds_lib, from its snapshot).
 fn refresh() {
     if lib_generation != game::generation {
-        peds::build_peds(lib, game::ix);
         lib_generation = game::generation;
         selected = -1;
         shown = -1;
@@ -84,10 +82,10 @@ fn refresh() {
     }
     let q = trim(search);
     items.clear();
-    for c, i in lib.characters {
+    for c, i in game::peds_lib.characters {
         let animal = c.kind == peds::PedKind.Animal;
         if filter != 0 && (filter == 2) != animal { continue; }
-        if q.len > 0 && !contains_ci(peds::character_name(lib, c), q) { continue; }
+        if q.len > 0 && !contains_ci(peds::character_name(game::peds_lib, c), q) { continue; }
         items.push(i);
     }
     list_info.clear();
@@ -157,12 +155,12 @@ fn take_faces() {
 
 // The job for character i: its pieces, and the face its head wears.
 fn job(kind: i64, i: i64) -> render::Job {
-    let c = lib.characters[i];
-    var j = render::ped_job(kind, lib, c);
+    let c = game::peds_lib.characters[i];
+    var j = render::ped_job(kind, game::peds_lib, c);
     j.generation = generation;
     j.key = render::SINGLE_KEY;
     shown_source.clear();
-    let head, has_head = peds::head_of(lib, c);
+    let head, has_head = peds::head_of(game::peds_lib, c);
     if has_head && head.entry >= 0 && head.entry < game::ix.entries.len && faces_generation == game::generation {
         let head_name = index::name(game::ix, game::ix.entries[head.entry]);
         let face, found = peds::face_for(faces, head_name, shown_source);
@@ -188,8 +186,8 @@ fn show(i: i64) {
     loading = true;
     let name = name_of(i);
     set_info(str("Assembling ", name, "..."));
-    game::set_status(str("Peds: assembling ", name, " (", lib.characters[i].piece_count, " pieces)..."));
-    let head, has_head = peds::head_of(lib, lib.characters[i]);
+    game::set_status(str("Peds: assembling ", name, " (", game::peds_lib.characters[i].piece_count, " pieces)..."));
+    let head, has_head = peds::head_of(game::peds_lib, game::peds_lib.characters[i]);
     if has_head && faces_generation != game::generation {
         pending = i;
         request_faces();
@@ -201,7 +199,7 @@ fn show(i: i64) {
 
 fn piece_names(c: peds::PedCharacter) -> u8[>..] {
     var out: u8[>..] = [];
-    for p, k in peds::pieces_of(lib, c) {
+    for p, k in peds::pieces_of(game::peds_lib, c) {
         if k > 0 { out.append(", "); }
         if p.entry >= 0 && p.entry < game::ix.entries.len { out.append(index::name(game::ix, game::ix.entries[p.entry])); }
     }
@@ -210,8 +208,8 @@ fn piece_names(c: peds::PedCharacter) -> u8[>..] {
 
 fn assembled(d: render::PedDone) {
     loading = false;
-    if shown < 0 || shown >= lib.characters.len { return; }
-    let c = lib.characters[shown];
+    if shown < 0 || shown >= game::peds_lib.characters.len { return; }
+    let c = game::peds_lib.characters[shown];
     let name = name_of(shown);
     if !d.ok {
         set_info(str(name, ": the character could not be assembled."));
@@ -224,7 +222,7 @@ fn assembled(d: render::PedDone) {
            " textured)    ");
     index::format_n0(s, d.vertices);
     s.append(" vertices");
-    let head, has_head = peds::head_of(lib, c);
+    let head, has_head = peds::head_of(game::peds_lib, c);
     if shown_source.len > 0 {
         let head_name = if has_head && head.entry >= 0 { index::name(game::ix, game::ix.entries[head.entry]) } else { "" };
         if shown_source != head_name { format(s, "    face borrowed from ", shown_source); }
@@ -254,7 +252,7 @@ fn poll_results() {
 // PedsViewModel.SuggestedExportName.
 fn suggested_name() -> u8[>..] {
     var stem: u8[>..] = [];
-    stem.append(if selected >= 0 && selected < lib.characters.len { name_of(selected) } else { "ped" });
+    stem.append(if selected >= 0 && selected < game::peds_lib.characters.len { name_of(selected) } else { "ped" });
     for &c in stem { if c == '/' || c == '\\' || c == ':' || c == '*' || c == '?' || c == '"' || c == '<' || c == '>' || c == '|' || c < 32 { c = '_'; } }
     stem.append(".glb");
     return stem;
@@ -266,7 +264,7 @@ fn poll_dialog() {
     let r = dialog::poll(path);
     if r == 0 { return; }
     exporting = false;
-    if r < 0 || shown < 0 || shown >= lib.characters.len { return; }
+    if r < 0 || shown < 0 || shown >= game::peds_lib.characters.len { return; }
     export_path.clear();
     export_path.append(path);
     var j = job(render::JOB_EXPORT, shown);
@@ -296,10 +294,10 @@ fn side(ctx: ui::Context, h: f32) {
         let avail = ui::window_get_content_region(ctx).w;
         for k in lv.begin..lv.end {
             let i = items[k];
-            let c = lib.characters[i];
+            let c = game::peds_lib.characters[i];
             let animal = c.kind == peds::PedKind.Animal;
             let picked, twice = render::list_row(ctx, avail, kind_w, if animal { icons::DOG } else { icons::USERS },
-                                                 peds::character_name(lib, c), peds::kind_label(c.kind), i == selected);
+                                                 peds::character_name(game::peds_lib, c), peds::kind_label(c.kind), i == selected);
             if picked && i != selected {
                 selected = i;
                 show(i);

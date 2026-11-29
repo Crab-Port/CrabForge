@@ -16,6 +16,7 @@ import gui.icons;
 import gui.game;
 import core.index.game_index;
 import core.index.model_lookup;
+import core.netfmt;
 import core.world.map_grid;
 import core.world.map_placement;
 import core.world.scene;
@@ -373,9 +374,9 @@ fn stream_info() {
     loaded.each() { k, b => if is_lod_tier(chunk_of(k).tier) { lod++; } else { hd++; } };
     var s: u8[>..] = [];
     s.append("Map streaming    ");
-    format_flt(s, camera.x, 0);
+    netfmt::fixed(s, camera.x, 0);
     s.append(", ");
-    format_flt(s, camera.y, 0);
+    netfmt::fixed(s, camera.y, 0);
     s.append("    ");
     index::format_n0(s, hd);
     s.append(" detail + ");
@@ -520,8 +521,7 @@ fn cancel_load() {
 
 let MAX_ENTITIES = 120000;
 
-var ml = index::ModelLookup {};
-var ml_generation = -1;
+var cache_generation = -1;
 var radii = dictionary<u32, f32> {};        // model radii the builds measured
 var names = dictionary<u32, NameInfo> {};   // per archetype, from its model's name
 var src = world::SceneSources {};
@@ -530,10 +530,11 @@ var src = world::SceneSources {};
 // that is named as a LOD, and the tier its name gives.
 struct NameInfo { has_model: bool, lod_name: bool, tier: i64 }
 
+// The model lookup comes with the index (game::ml, from its snapshot); what
+// this page learned about the old one is dropped when it changes.
 fn ensure_lookup() {
-    if ml_generation == game::generation { return; }
-    index::build_model_lookup(ml, game::ix);
-    ml_generation = game::generation;
+    if cache_generation == game::generation { return; }
+    cache_generation = game::generation;
     radii.clear();
     names.clear();
 }
@@ -542,7 +543,7 @@ fn name_info(archetype: u32) -> NameInfo {
     let have = names.get(archetype);
     if have { return have; }
     var info = NameInfo { has_model: false, lod_name: false, tier: render::TIER_LOD };
-    let m = ml.models.get(archetype);
+    let m = game::ml.models.get(archetype);
     if m {
         info.has_model = true;
         var n: u8[>..] = [];
@@ -578,7 +579,7 @@ fn lod_tier_of(e: world::MapEntity) -> i64 {
         };
     }
     if !is_lod_parent(e) { return render::NO_TIER; }
-    let lod = index::lod_distance(ml, e);
+    let lod = index::lod_distance(game::ml, e);
     let info = name_info(e.archetype);
     if lod <= 0.0 && info.has_model { return info.tier; }
     if lod <= 750.0 { return render::TIER_LOD; }
@@ -589,7 +590,7 @@ fn lod_tier_of(e: world::MapEntity) -> i64 {
 
 // A model's radius: its archetype's, else what a build measured.
 fn known_radius(archetype: u32) -> f32, bool {
-    let r, ok = index::model_radius(ml, archetype);
+    let r, ok = index::model_radius(game::ml, archetype);
     if ok { return r, true; }
     let learned = radii.get(archetype);
     if learned { return learned, true; }
@@ -598,10 +599,10 @@ fn known_radius(archetype: u32) -> f32, bool {
 
 // Resolves `picked` and sends it to be built under `key`.
 fn send_build(picked: const world::MapEntity[:], key: i64, tier: i64, cell_size: f32, interior: bool) {
-    world::resolve_sources(src, picked, ml, game::ix, game::root);
+    world::resolve_sources(src, picked, game::ml, game::ix, game::root);
     var known: f32[>..] = [];
     for row in src.rows {
-        let r, ok = index::model_radius(ml, row.hash);
+        let r, ok = index::model_radius(game::ml, row.hash);
         known.push(if ok { r } else { -1.0 });
     }
     var j = render::build_job(picked, src, known);
