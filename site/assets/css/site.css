@@ -261,10 +261,22 @@ pre code {
   color: var(--text-primary);
 }
 
-.wordmark-mark {
-  width: 22px;
-  height: 22px;
+.wordmark-mark,
+.wordmark-logo {
+  width: 24px;
+  height: 24px;
   flex-shrink: 0;
+  object-fit: contain;
+}
+
+@media (prefers-color-scheme: light) {
+  :root:not([data-theme="dark"]) .wordmark-logo {
+    filter: brightness(0);
+  }
+}
+
+:root[data-theme="light"] .wordmark-logo {
+  filter: brightness(0);
 }
 
 .site-nav {

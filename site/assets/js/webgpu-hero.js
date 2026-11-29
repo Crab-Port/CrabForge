@@ -59,10 +59,20 @@
     }
   }
 
-  // ---- Bake crisp high-res "Crab Forge" SDF + 3D pillow bevel normal texture ----
-  function bakeGlyphTexture(stacked) {
+  function loadLogoImage(src) {
+    return new Promise((resolve) => {
+      const img = new Image();
+      img.onload = () => resolve(img);
+      img.onerror = () => resolve(null);
+      img.src = src;
+    });
+  }
+
+  // ---- Bake crisp high-res Crab logo + "Crab Forge" SDF & smooth 3D bevel normal texture ----
+  function bakeGlyphTexture(stacked, logoImg) {
+    const hasLogo = Boolean(logoImg && logoImg.naturalWidth > 0);
     const w = stacked ? 640 : 1280;
-    const h = stacked ? 420 : 340;
+    const h = stacked ? (hasLogo ? 560 : 420) : (hasLogo ? 520 : 340);
     const off = document.createElement("canvas");
     off.width = w;
     off.height = h;
@@ -73,21 +83,47 @@
     ctx.textAlign = "center";
     ctx.textBaseline = "middle";
 
-    let splitVal = 0.48; // UV split between "Crab" and "Forge" (X in single-line, Y in stacked)
+    let splitVal = 0.48;
+    let textTopV = 0.0;
+
     if (stacked) {
-      ctx.font = '800 162px "Inter", system-ui, sans-serif';
-      ctx.fillText("Crab", w * 0.5, h * 0.30);
-      ctx.fillText("Forge", w * 0.5, h * 0.72);
-      splitVal = 0.51;
+      if (hasLogo) {
+        const logoSize = 188;
+        ctx.drawImage(logoImg, (w - logoSize) * 0.5, 24, logoSize, logoSize);
+        ctx.font = '800 148px "Inter", system-ui, sans-serif';
+        ctx.fillText("Crab", w * 0.5, 296);
+        ctx.fillText("Forge", w * 0.5, 452);
+        textTopV = 0.42;
+        splitVal = 0.67;
+      } else {
+        ctx.font = '800 162px "Inter", system-ui, sans-serif';
+        ctx.fillText("Crab", w * 0.5, h * 0.30);
+        ctx.fillText("Forge", w * 0.5, h * 0.72);
+        splitVal = 0.51;
+      }
     } else {
-      ctx.font = '800 212px "Inter", system-ui, sans-serif';
-      const fullText = "Crab Forge";
-      const totalW = ctx.measureText(fullText).width;
-      const crabW = ctx.measureText("Crab ").width;
-      const startX = (w - totalW) * 0.5;
-      ctx.textAlign = "left";
-      ctx.fillText(fullText, startX, h * 0.52);
-      splitVal = (startX + crabW - 8) / w;
+      if (hasLogo) {
+        const logoSize = 204;
+        ctx.drawImage(logoImg, (w - logoSize) * 0.5, 22, logoSize, logoSize);
+        ctx.font = '800 206px "Inter", system-ui, sans-serif';
+        const fullText = "Crab Forge";
+        const totalW = ctx.measureText(fullText).width;
+        const crabW = ctx.measureText("Crab ").width;
+        const startX = (w - totalW) * 0.5;
+        ctx.textAlign = "left";
+        ctx.fillText(fullText, startX, 376);
+        textTopV = 0.47;
+        splitVal = (startX + crabW - 8) / w;
+      } else {
+        ctx.font = '800 212px "Inter", system-ui, sans-serif';
+        const fullText = "Crab Forge";
+        const totalW = ctx.measureText(fullText).width;
+        const crabW = ctx.measureText("Crab ").width;
+        const startX = (w - totalW) * 0.5;
+        ctx.textAlign = "left";
+        ctx.fillText(fullText, startX, h * 0.52);
+        splitVal = (startX + crabW - 8) / w;
+      }
     }
 
     const src = ctx.getImageData(0, 0, w, h).data;
@@ -186,7 +222,7 @@
       }
     }
 
-    return { width: w, height: h, rgba, splitVal, stacked, canvas2d: off };
+    return { width: w, height: h, rgba, splitVal, textTopV, stacked, hasLogo, canvas2d: off };
   }
 
   // ---- WGSL Compute Shader: Coupled Elastic Mass-Spring-Damper Jelly Lattice ----
@@ -502,8 +538,14 @@
 
       let isLight = u.visual.z > 0.5;
       let isStacked = u.bounds.w > 0.5;
-      let splitCoord = select(in.uv.x, in.uv.y, isStacked);
-      let isForge = smoothstep(u.visual.x - 0.01, u.visual.x + 0.01, splitCoord);
+      // Pack textTopV in bounds.w fractional part when desktop: bounds.w = stacked ? 1.0 : textTopV (0..0.49)
+      var isForge = 0.0;
+      if (isStacked) {
+        isForge = smoothstep(u.visual.x - 0.01, u.visual.x + 0.01, in.uv.y);
+      } else {
+        let inTextBand = smoothstep(u.bounds.w - 0.01, u.bounds.w + 0.01, in.uv.y);
+        isForge = inTextBand * smoothstep(u.visual.x - 0.01, u.visual.x + 0.01, in.uv.x);
+      }
 
       // CrabForge palette elastomer base colors (Dark & Light)
       // "Crab": sculpted charcoal-alabaster / graphite | "Forge": sculpted amber-gold (#E0B050 / #C08A1E)
@@ -640,19 +682,20 @@
       this.fbVel = new Float32Array(this.fbNx * this.fbNy * 3);
       this.fbNext = new Float32Array(this.fbNx * this.fbNy * 3);
 
+      this.logoImg = null;
       this._bindEvents();
       this._init();
     }
 
     async _init() {
-      if (document.fonts && document.fonts.ready) {
-        try {
-          await document.fonts.ready;
-        } catch (_e) {}
-      }
+      const [logo] = await Promise.all([
+        loadLogoImage("assets/crabforge-logo.png"),
+        document.fonts && document.fonts.ready ? document.fonts.ready.catch(() => {}) : Promise.resolve(),
+      ]);
+      this.logoImg = logo;
       const rect = this.canvas.getBoundingClientRect();
       const stacked = rect.width < 580;
-      this.baked = bakeGlyphTexture(stacked);
+      this.baked = bakeGlyphTexture(stacked, this.logoImg);
 
       const ok = await this._initWebGPU();
       if (!ok) {
@@ -876,10 +919,10 @@
       const canvasAspect = w / h;
       const texAspect = this.baked ? this.baked.width / this.baked.height : 3.5;
 
-      // Fit the sculpted lettering generously across the viewport width while respecting height
-      let halfW = this.baked && this.baked.stacked ? 0.88 : 0.86;
+      // Fit the sculpted crab logo + lettering generously while keeping room for bottom dock
+      let halfW = this.baked && this.baked.stacked ? 0.88 : 0.82;
       let halfH = (halfW * canvasAspect) / texAspect;
-      const maxHalfH = this.baked && this.baked.stacked ? 0.50 : 0.44;
+      const maxHalfH = this.baked && this.baked.stacked ? 0.52 : 0.54;
       if (halfH > maxHalfH) {
         halfH = maxHalfH;
         halfW = (halfH * texAspect) / canvasAspect;
@@ -887,7 +930,7 @@
       this.bounds = {
         halfW,
         halfH,
-        centerY: this.baked && this.baked.stacked ? 0.24 : 0.10,
+        centerY: this.baked && this.baked.stacked ? 0.22 : 0.16,
         stacked: Boolean(this.baked && this.baked.stacked),
       };
     }
@@ -901,7 +944,7 @@
       // Rebake single-line vs stacked layout if crossing mobile breakpoint
       const wantStacked = rect.width > 0 && rect.width < 580;
       if (this.baked && this.baked.stacked !== wantStacked) {
-        this.baked = bakeGlyphTexture(wantStacked);
+        this.baked = bakeGlyphTexture(wantStacked, this.logoImg);
         this._tintCacheKey = null;
         if (this.backend === "webgpu") {
           this._uploadGlyphTexture();
@@ -1113,7 +1156,7 @@
       u[16] = this.bounds.halfW;
       u[17] = this.bounds.halfH;
       u[18] = this.bounds.centerY;
-      u[19] = this.bounds.stacked ? 1.0 : 0.0;
+      u[19] = this.bounds.stacked ? 1.0 : (this.baked.textTopV || 0.0);
 
       this.device.queue.writeBuffer(this.uniformBuf, 0, u);
 
@@ -1258,7 +1301,8 @@
         tctx.fillRect(0, sy, c.width, c.height - sy);
       } else {
         const sx = c.width * this.baked.splitVal;
-        tctx.fillRect(sx, 0, c.width - sx, c.height);
+        const ty = c.height * (this.baked.textTopV || 0);
+        tctx.fillRect(sx, ty, c.width - sx, c.height - ty);
       }
       this._tintCacheKey = key;
       this._tintCacheCanvas = c;
