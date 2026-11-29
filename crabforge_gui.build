@@ -1,4 +1,6 @@
 c_sources = ["native/platform.c", "native/dialog.c", "native/window.c"];
+// A Windows GUI program: no console window beside it (native/windowed.c).
+c_sources_windows = ["native/windowed.c"];
 // Opus by its soname: the bare libopus.so is only in the -dev/-devel packages,
 // and a library that fails to load stops the program at start.
 dylibs_linux = ["opus=libopus.so.0"];

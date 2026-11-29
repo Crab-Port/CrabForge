@@ -70,7 +70,7 @@ CrabForge opens archives read-only and never modifies original files. It keeps i
 - `favorites.json`, `notes.json`, `labels.json`, `colors.json`: favorites, notes, labels and colors you created
 - `keybindings.json`, presets and other UI preferences
 - `thumbs/`: the thumbnail cache
-- `crash.log`: local error log
+- `crash.log`: on Windows, where the GUI has no console, the error that stopped it
 
 The update check asks the GitHub API for the release list; nothing else leaves your machine.
 

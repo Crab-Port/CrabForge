@@ -34,6 +34,21 @@ jobs:
           goose build crabforge.goose -o crabforge
           goose build crabforge_gui.goose -o crabforge_gui
           goose build crabforge_probe.goose -o crabforge_probe
+      - name: The GUI opens no console on Windows
+        if: runner.os == 'Windows'
+        shell: bash
+        run: |
+          python - <<'PY'
+          import os, struct
+          # The PE optional header's Subsystem field: 2 is a GUI program, 3 a console one.
+          for name, want in (("crabforge_gui", 2), ("crabforge", 3)):
+              exe = next(p for p in ("" + name + ".exe", "" + name) if os.path.exists(p))
+              d = open(exe, "rb").read(4096)
+              pe = struct.unpack_from("<I", d, 0x3C)[0]
+              sub = struct.unpack_from("<H", d, pe + 24 + 68)[0]
+              print(exe, "subsystem", sub)
+              assert sub == want, f"{exe}: subsystem {sub}, expected {want}"
+          PY
       - name: CLI end to end
         if: runner.os == 'Linux' && hashFiles('cli/test_cli.sh') != ''
         shell: bash
