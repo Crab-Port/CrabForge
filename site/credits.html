@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Credits and License | CrabForge</title>
-  <meta name="description" content="The people behind CrabForge, what it is built with, its GNU LGPL-3.0-only license, and third-party notices for the Goose builds.">
+  <meta name="description" content="CrabForge project lineage, GNU LGPL-3.0-only license, legal scope, third-party component notices, and credits for the Goose port in development.">
   <link rel="icon" type="image/png" href="assets/favicon.png">
   <script>
     (function () {
@@ -89,7 +89,7 @@
         <div class="page-hero-inner">
           <h1>Credits and license</h1>
           <p class="subtitle">
-            The people behind CrabForge, the open-source components it is built with, and the licenses that apply. Every release package carries the third-party notices and license texts.
+            CrabForge builds on upstream open-source work from the RageForge lineage and distributes third-party notices alongside every release package.
           </p>
         </div>
       </div>
@@ -98,64 +98,53 @@
     <section class="section reveal" id="lineage">
       <div class="container">
         <div class="section-head">
-          <h2>People</h2>
+          <h2>Project lineage</h2>
           <p class="subtitle">
-            CrabForge is the work of several people, in this order.
+            Upstream repositories and contributors that shaped CrabForge.
           </p>
         </div>
 
         <ul class="lineage-list">
           <li class="lineage-item">
             <div class="lineage-name">
-              <a href="https://github.com/nullbrik">nullbrik</a>
+              <a href="https://github.com/Crab-Port/CrabForge">Crab-Port/CrabForge</a>
             </div>
             <div>
               <p>
-                <a href="https://github.com/nullbrik/RageForge">nullbrik/RageForge</a> (<code>v0.7.271126</code>): the original RageForge. RPF9 carving and TTPF decoding, the 3D World streaming viewer, the 3D Peds assembler, Xbox BCPack BC1 support, the RDNA2 shader disassembler, the unit test suite and the update check.
+                Current repository and the main edition, by <a href="https://github.com/SKBwastaken">SKBwastaken</a> and <a href="https://github.com/akitm">akitm</a>: the CrabForge name and crab icon, the gallery (an idea by <a href="https://github.com/Dvckie">Dvckie</a>), presets and tag packs, the standalone Audio and Radio tabs, and the updater. The <a href="#goose-port">Goose port</a> is developed here as well, on the goose-port branch.
               </p>
             </div>
           </li>
 
           <li class="lineage-item">
             <div class="lineage-name">
-              <a href="https://github.com/zsy-miao">zsy-miao</a>
+              <a href="https://github.com/SKBwastaken/RageForge">SKBwastaken/RageForge</a>
             </div>
             <div>
               <p>
-                <a href="https://github.com/zsy-miao/RageForge">zsy-miao/RageForge</a> (<code>v0.4.1</code>): the restored export and extraction layer. PNG writer, glTF (<code>.glb</code>) export, scene export, WAV writing, raw and batch texture export, and the CLI export commands.
+                Fork combining upstream viewer and assembler work with restored exports and quality-of-life additions: in-app Bink 2 video player, video export to <code>.mp4</code> / <code>.mov</code>, live volume slider and mute, viewer arrow-key navigation, scroll-wheel image zoom, Peds <code>.glb</code> export, Favorites, and archive/folder notes.
               </p>
             </div>
           </li>
 
           <li class="lineage-item">
             <div class="lineage-name">
-              <a href="https://github.com/SKBwastaken">SKBwastaken</a> and <a href="https://github.com/akitm">akitm</a>
+              <a href="https://github.com/zsy-miao/RageForge">zsy-miao/RageForge</a>
             </div>
             <div>
               <p>
-                <a href="https://github.com/Crab-Port/CrabForge">Crab-Port/CrabForge</a> (formerly SKBwastaken/RageForge), up to <code>v0.9.1</code>: CrabForge itself. The in-app Bink 2 player and video export, volume and mute, viewer navigation, image zoom, Peds export, favorites and archive notes, the gallery, presets and tag packs, the Audio and Radio tabs, the updater, and the CrabForge name and crab icon.
+                Restored export and extraction layer: <code>Png</code> writer, <code>GltfExport</code> (<code>.glb</code>), <code>SceneExport</code>, <code>AwcDecoder.WriteWav</code>, GUI raw and batch texture export, and CLI export commands (<code>export</code>, <code>export-all</code>, <code>export-area</code>, <code>ttpf dump</code>, <code>ttpf dump-all</code>).
               </p>
             </div>
           </li>
 
           <li class="lineage-item">
             <div class="lineage-name">
-              <a href="https://github.com/Dvckie">Dvckie</a>
+              <a href="https://github.com/nullbrik/RageForge">nullbrik/RageForge</a>
             </div>
             <div>
               <p>
-                The idea for the gallery view.
-              </p>
-            </div>
-          </li>
-
-          <li class="lineage-item">
-            <div class="lineage-name">
-              <a href="https://github.com/vermingov">vermingov</a>
-            </div>
-            <div>
-              <p>
-                The Goose edition, <code>1.0.0</code> onwards.
+                Upstream base: RPF9 carving and TTPF decoding core, 3D World streaming viewer, 3D Peds character and animal assembler, Xbox BCPack BC1 support, RDNA2 shader disassembler, synthetic unit test suite, and safe update check.
               </p>
             </div>
           </li>
@@ -163,12 +152,167 @@
       </div>
     </section>
 
-    <section class="section reveal" id="built-with">
+    <section class="section reveal" id="license">
       <div class="container">
         <div class="section-head">
-          <h2>Built with</h2>
+          <h2>License</h2>
+          <p class="subtitle">
+            CrabForge is licensed under the GNU Lesser General Public License v3.0 (<code>LGPL-3.0-only</code>).
+          </p>
         </div>
 
+        <div class="measure">
+          <p>
+            The LGPL v3.0 incorporates and supplements the terms of the GNU General Public License v3.0. Both full license texts are included in the repository as <a href="https://github.com/Crab-Port/CrabForge/blob/main/LICENSE">LICENSE</a> (LGPL-3.0) and <a href="https://github.com/Crab-Port/CrabForge/blob/main/COPYING">COPYING</a> (GPL-3.0).
+          </p>
+          <p>
+            The software is provided without warranty as set out in its license, subject to applicable law. The software license does not grant rights over third-party game content. Historical notes on removed features are documented in <a href="https://github.com/Crab-Port/CrabForge/blob/main/docs/HISTORY.md">docs/HISTORY.md</a>, and legal context is outlined in <a href="https://github.com/Crab-Port/CrabForge/blob/main/LEGAL.md">LEGAL.md</a>.
+          </p>
+        </div>
+      </div>
+    </section>
+
+    <section class="section reveal" id="third-party">
+      <div class="container">
+        <div class="section-head">
+          <h2>Third-party notices</h2>
+          <p class="subtitle">
+            Source-included tables and third-party components bundled in the main edition's release packages, summarized from <a href="https://github.com/Crab-Port/CrabForge/blob/main/THIRD_PARTY_NOTICES.md">THIRD_PARTY_NOTICES.md</a>.
+          </p>
+        </div>
+
+        <h3 style="margin-bottom: var(--space-3);">Code included in sources</h3>
+        <div class="measure" style="margin-bottom: var(--space-8);">
+          <p>
+            <strong>Microsoft silicon-rans</strong> (<a href="https://github.com/microsoft/silicon-rans">github.com/microsoft/silicon-rans</a>): <code>src/RageForge.Core/Ttpf/BcPackModels.cs</code> includes the five rANS model tables from <code>mdu_minirans.v</code> (7,200 values), used under the MIT License (<a href="https://github.com/Crab-Port/CrabForge/blob/main/licenses/silicon-rans-LICENSE.txt">silicon-rans-LICENSE.txt</a>).
+          </p>
+        </div>
+
+        <h3 style="margin-bottom: var(--space-3);">Components bundled in release packages</h3>
+        <div class="table-wrap">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th scope="col">Component</th>
+                <th scope="col">Shipped in</th>
+                <th scope="col">License</th>
+                <th scope="col">Notice text</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td>.NET runtime (self-contained)</td>
+                <td>GUI, CLI</td>
+                <td>MIT, plus third-party notices</td>
+                <td><a href="https://github.com/Crab-Port/CrabForge/blob/main/licenses/dotnet-runtime-LICENSE.txt">License</a>, <a href="https://github.com/Crab-Port/CrabForge/blob/main/licenses/dotnet-runtime-THIRD-PARTY-NOTICES.txt">Notices</a></td>
+              </tr>
+              <tr>
+                <td>Avalonia (Desktop, Skia, HarfBuzz, Win32, X11, FreeDesktop, Fluent theme)</td>
+                <td>GUI</td>
+                <td>MIT</td>
+                <td><a href="https://github.com/Crab-Port/CrabForge/blob/main/licenses/Avalonia-LICENSE.txt">License</a></td>
+              </tr>
+              <tr>
+                <td>ANGLE (<code>av_libglesv2.dll</code>)</td>
+                <td>GUI</td>
+                <td>BSD-3-Clause</td>
+                <td><a href="https://github.com/Crab-Port/CrabForge/blob/main/licenses/ANGLE-LICENSE.txt">License</a></td>
+              </tr>
+              <tr>
+                <td>SkiaSharp and Skia native libraries (FreeType, libpng, libjpeg-turbo, libwebp, expat, ICU, zlib, SPIR-V)</td>
+                <td>GUI</td>
+                <td>MIT, BSD-3-Clause, and notice file licenses</td>
+                <td><a href="https://github.com/Crab-Port/CrabForge/blob/main/licenses/SkiaSharp-LICENSE.txt">License</a>, <a href="https://github.com/Crab-Port/CrabForge/blob/main/licenses/SkiaSharp-HarfBuzzSharp-THIRD-PARTY-NOTICES.txt">Notices</a></td>
+              </tr>
+              <tr>
+                <td>HarfBuzzSharp and HarfBuzz</td>
+                <td>GUI</td>
+                <td>MIT (wrapper), Old MIT (HarfBuzz)</td>
+                <td><a href="https://github.com/Crab-Port/CrabForge/blob/main/licenses/SkiaSharp-HarfBuzzSharp-THIRD-PARTY-NOTICES.txt">Notices</a></td>
+              </tr>
+              <tr>
+                <td>Inter typeface</td>
+                <td>GUI</td>
+                <td>SIL Open Font License 1.1</td>
+                <td><a href="https://github.com/Crab-Port/CrabForge/blob/main/licenses/Inter-OFL-1.1.txt">OFL-1.1</a></td>
+              </tr>
+              <tr>
+                <td>MicroCom.Runtime</td>
+                <td>GUI</td>
+                <td>MIT</td>
+                <td><a href="https://github.com/Crab-Port/CrabForge/blob/main/licenses/MicroCom-LICENSE.txt">License</a></td>
+              </tr>
+              <tr>
+                <td>Tmds.DBus.Protocol</td>
+                <td>GUI (Linux code path)</td>
+                <td>MIT</td>
+                <td><a href="https://github.com/Crab-Port/CrabForge/blob/main/licenses/Tmds.DBus-LICENSE.txt">License</a></td>
+              </tr>
+              <tr>
+                <td>CommunityToolkit.Mvvm and CommunityToolkit.HighPerformance</td>
+                <td>GUI, CLI</td>
+                <td>MIT</td>
+                <td><a href="https://github.com/Crab-Port/CrabForge/blob/main/licenses/CommunityToolkit-LICENSE.txt">License</a></td>
+              </tr>
+              <tr>
+                <td>NAudio.Core and NAudio.WinMM</td>
+                <td>GUI</td>
+                <td>MIT</td>
+                <td><a href="https://github.com/Crab-Port/CrabForge/blob/main/licenses/NAudio-LICENSE.txt">License</a></td>
+              </tr>
+              <tr>
+                <td>SharpZipLib</td>
+                <td>GUI, CLI</td>
+                <td>MIT</td>
+                <td><a href="https://github.com/Crab-Port/CrabForge/blob/main/licenses/SharpZipLib-LICENSE.txt">License</a></td>
+              </tr>
+              <tr>
+                <td>BCnEncoder.Net</td>
+                <td>GUI, CLI</td>
+                <td>MIT or Unlicense (used under Unlicense)</td>
+                <td><a href="https://github.com/Crab-Port/CrabForge/blob/main/THIRD_PARTY_NOTICES.md">Notices</a></td>
+              </tr>
+              <tr>
+                <td>Concentus (Opus)</td>
+                <td>GUI, CLI</td>
+                <td>BSD-3-Clause</td>
+                <td><a href="https://github.com/Crab-Port/CrabForge/blob/main/licenses/Concentus-LICENSE.txt">License</a></td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+
+        <h3 style="margin-top: var(--space-8); margin-bottom: var(--space-3);">Website fonts and icons</h3>
+        <div class="measure">
+          <p>
+            This static site self-hosts <a href="https://github.com/rsms/inter">Inter</a> (<a href="assets/fonts/Inter-OFL.txt">SIL OFL 1.1</a>) and <a href="https://github.com/JetBrains/JetBrainsMono">JetBrains Mono</a> (<a href="assets/fonts/JetBrainsMono-OFL.txt">SIL OFL 1.1</a>), and uses inline SVG icons from <a href="https://lucide.dev/">Lucide</a> (ISC License). No external font CDNs, analytics, or trackers are loaded.
+          </p>
+        </div>
+      </div>
+    </section>
+    <section class="section reveal" id="goose-port">
+      <div class="container">
+        <div class="section-head">
+          <h2>Goose port (in development)</h2>
+          <p class="subtitle">
+            Credits for the port to Goose on the <a href="https://github.com/Crab-Port/CrabForge/tree/goose-port">goose-port</a> branch, summarized from its README and <a href="https://github.com/Crab-Port/CrabForge/blob/goose-port/THIRD_PARTY_NOTICES.md">THIRD_PARTY_NOTICES.md</a>.
+          </p>
+        </div>
+
+        <ul class="lineage-list">
+          <li class="lineage-item">
+            <div class="lineage-name">
+              <a href="https://github.com/vermingov">vermingov</a>
+            </div>
+            <div>
+              <p>
+                The Goose port, <code>1.0.0</code> onwards.
+              </p>
+            </div>
+          </li>
+        </ul>
+
+        <h3 style="margin-top: var(--space-8); margin-bottom: var(--space-3);">Built with</h3>
         <ul class="lineage-list">
           <li class="lineage-item">
             <div class="lineage-name">
@@ -251,49 +395,18 @@
         <p class="measure" style="margin-top: var(--space-6);">
           Used when installed, never bundled: RAD Video Tools (Epic Games Tools) for Bink playback, FFmpeg for video encoding, and Wine to run RAD Video Tools on Linux.
         </p>
-      </div>
-    </section>
 
-    <section class="section reveal" id="license">
-      <div class="container">
-        <div class="section-head">
-          <h2>License</h2>
-          <p class="subtitle">
-            CrabForge is licensed under the GNU Lesser General Public License v3.0 (<code>LGPL-3.0-only</code>).
-          </p>
-        </div>
-
-        <div class="measure">
-          <p>
-            The LGPL v3.0 incorporates and supplements the terms of the GNU General Public License v3.0. Both full license texts are included in the repository as <a href="https://github.com/Crab-Port/CrabForge/blob/main/LICENSE">LICENSE</a> (LGPL-3.0) and <a href="https://github.com/Crab-Port/CrabForge/blob/main/COPYING">COPYING</a> (GPL-3.0).
-          </p>
-          <p>
-            The software is provided without warranty as set out in its license, subject to applicable law. The software license does not grant rights over third-party game content. Historical notes on removed features are documented in <a href="https://github.com/Crab-Port/CrabForge/blob/main/docs/HISTORY.md">docs/HISTORY.md</a>, and legal context is outlined in <a href="https://github.com/Crab-Port/CrabForge/blob/main/LEGAL.md">LEGAL.md</a>.
-          </p>
-        </div>
-      </div>
-    </section>
-
-    <section class="section reveal" id="third-party">
-      <div class="container">
-        <div class="section-head">
-          <h2>Third-party notices</h2>
-          <p class="subtitle">
-            Third-party code in the Goose builds (release tags <code>goose-v*</code>), summarized from <a href="https://github.com/Crab-Port/CrabForge/blob/main/THIRD_PARTY_NOTICES.md">THIRD_PARTY_NOTICES.md</a>.
-          </p>
-        </div>
-
-        <h3 style="margin-bottom: var(--space-3);">Code included in sources</h3>
+        <h3 style="margin-top: var(--space-8); margin-bottom: var(--space-3);">Code included in the Goose sources</h3>
         <div class="measure" style="margin-bottom: var(--space-8);">
           <p>
-            <strong>Microsoft silicon-rans</strong> (<a href="https://github.com/microsoft/silicon-rans">github.com/microsoft/silicon-rans</a>): <code>core/ttpf/bcpack_models.goose</code> holds the five rANS model tables from <code>mdu_minirans.v</code> (7,200 values), carried over unchanged from the C# edition and used under the MIT License (<a href="https://github.com/Crab-Port/CrabForge/blob/main/licenses/silicon-rans-LICENSE.txt">silicon-rans-LICENSE.txt</a>).
+            <strong>Microsoft silicon-rans</strong> (<a href="https://github.com/microsoft/silicon-rans">github.com/microsoft/silicon-rans</a>): <code>core/ttpf/bcpack_models.goose</code> holds the five rANS model tables from <code>mdu_minirans.v</code> (7,200 values), carried over unchanged from the C# edition and used under the MIT License (<a href="https://github.com/Crab-Port/CrabForge/blob/goose-port/licenses/silicon-rans-LICENSE.txt">silicon-rans-LICENSE.txt</a>).
           </p>
           <p>
-            <strong>BCnEncoder.NET</strong> (<a href="https://github.com/Nominom/BCnEncoder.NET">github.com/Nominom/BCnEncoder.NET</a>): <code>core/ttpf/bcn.goose</code> (the BC1 to BC7 and BC6H block decoders) and <code>core/ttpf/bptc_tables.goose</code> (the BC7/BC6H partition and anchor tables) are a port of the decoders of BCnEncoder.NET 2.2.1. It is dual-licensed MIT or Unlicense and used under the Unlicense; the MIT text is included as well (<a href="https://github.com/Crab-Port/CrabForge/blob/main/licenses/BCnEncoder-LICENSE-MIT.txt">BCnEncoder-LICENSE-MIT.txt</a>).
+            <strong>BCnEncoder.NET</strong> (<a href="https://github.com/Nominom/BCnEncoder.NET">github.com/Nominom/BCnEncoder.NET</a>): <code>core/ttpf/bcn.goose</code> (the BC1 to BC7 and BC6H block decoders) and <code>core/ttpf/bptc_tables.goose</code> (the BC7/BC6H partition and anchor tables) are a port of the decoders of BCnEncoder.NET 2.2.1. It is dual-licensed MIT or Unlicense and used under the Unlicense; the MIT text is included as well (<a href="https://github.com/Crab-Port/CrabForge/blob/goose-port/licenses/BCnEncoder-LICENSE-MIT.txt">BCnEncoder-LICENSE-MIT.txt</a>).
           </p>
         </div>
 
-        <h3 style="margin-bottom: var(--space-3);">Components compiled into the executables</h3>
+        <h3 style="margin-bottom: var(--space-3);">Components compiled into the Goose builds</h3>
         <div class="table-wrap">
           <table class="data-table">
             <thead>
@@ -309,65 +422,52 @@
                 <td>Goose runtime</td>
                 <td>GUI, CLI</td>
                 <td>Apache-2.0</td>
-                <td><a href="https://github.com/Crab-Port/CrabForge/blob/main/licenses/Goose-LICENSE.txt">License</a></td>
+                <td><a href="https://github.com/Crab-Port/CrabForge/blob/goose-port/licenses/Goose-LICENSE.txt">License</a></td>
               </tr>
               <tr>
                 <td>goose_gfx package (<code>gfx</code>, <code>ui</code>, <code>audio</code>)</td>
                 <td>GUI</td>
                 <td>Apache-2.0</td>
-                <td><a href="https://github.com/Crab-Port/CrabForge/blob/main/licenses/Goose-LICENSE.txt">License</a></td>
+                <td><a href="https://github.com/Crab-Port/CrabForge/blob/goose-port/licenses/Goose-LICENSE.txt">License</a></td>
               </tr>
               <tr>
                 <td>SDL, linked statically</td>
                 <td>GUI</td>
                 <td>zlib</td>
-                <td><a href="https://github.com/Crab-Port/CrabForge/blob/main/licenses/SDL-LICENSE.txt">License</a></td>
+                <td><a href="https://github.com/Crab-Port/CrabForge/blob/goose-port/licenses/SDL-LICENSE.txt">License</a></td>
               </tr>
               <tr>
                 <td>Nuklear, with the stb libraries and the ProggyClean font</td>
                 <td>GUI</td>
                 <td>MIT or public domain (Unlicense); stb: MIT or public domain; ProggyClean: MIT</td>
-                <td><a href="https://github.com/Crab-Port/CrabForge/blob/main/licenses/Nuklear-LICENSE.txt">License</a></td>
+                <td><a href="https://github.com/Crab-Port/CrabForge/blob/goose-port/licenses/Nuklear-LICENSE.txt">License</a></td>
               </tr>
               <tr>
                 <td>libopus: <code>opus.dll</code> in the Windows package; on Linux the system's <code>libopus.so.0</code>, not bundled</td>
                 <td>GUI, CLI</td>
                 <td>BSD-3-Clause</td>
-                <td><a href="https://github.com/Crab-Port/CrabForge/blob/main/licenses/opus-COPYING.txt">License</a></td>
+                <td><a href="https://github.com/Crab-Port/CrabForge/blob/goose-port/licenses/opus-COPYING.txt">License</a></td>
               </tr>
               <tr>
                 <td>Inter typeface (Regular, SemiBold)</td>
                 <td>GUI (embedded)</td>
                 <td>SIL Open Font License 1.1</td>
-                <td><a href="https://github.com/Crab-Port/CrabForge/blob/main/licenses/Inter-OFL-1.1.txt">OFL-1.1</a></td>
+                <td><a href="https://github.com/Crab-Port/CrabForge/blob/goose-port/licenses/Inter-OFL-1.1.txt">OFL-1.1</a></td>
               </tr>
               <tr>
                 <td>JetBrains Mono (Regular)</td>
                 <td>GUI (embedded)</td>
                 <td>SIL Open Font License 1.1</td>
-                <td><a href="https://github.com/Crab-Port/CrabForge/blob/main/licenses/JetBrainsMono-OFL-1.1.txt">OFL-1.1</a></td>
+                <td><a href="https://github.com/Crab-Port/CrabForge/blob/goose-port/licenses/JetBrainsMono-OFL-1.1.txt">OFL-1.1</a></td>
               </tr>
               <tr>
                 <td>Lucide icons (<code>lucide.ttf</code>)</td>
                 <td>GUI (embedded)</td>
                 <td>ISC</td>
-                <td><a href="https://github.com/Crab-Port/CrabForge/blob/main/licenses/Lucide-LICENSE.txt">License</a></td>
+                <td><a href="https://github.com/Crab-Port/CrabForge/blob/goose-port/licenses/Lucide-LICENSE.txt">License</a></td>
               </tr>
             </tbody>
           </table>
-        </div>
-
-        <div class="measure" style="margin-top: var(--space-6);">
-          <p>
-            The C# edition's components are credited in its <a href="https://github.com/Crab-Port/CrabForge/blob/legacy/THIRD_PARTY_NOTICES.md">THIRD_PARTY_NOTICES.md</a> on the <code>legacy</code> branch.
-          </p>
-        </div>
-
-        <h3 style="margin-top: var(--space-8); margin-bottom: var(--space-3);">Website fonts and icons</h3>
-        <div class="measure">
-          <p>
-            This static site self-hosts <a href="https://github.com/rsms/inter">Inter</a> (<a href="assets/fonts/Inter-OFL.txt">SIL OFL 1.1</a>) and <a href="https://github.com/JetBrains/JetBrainsMono">JetBrains Mono</a> (<a href="assets/fonts/JetBrainsMono-OFL.txt">SIL OFL 1.1</a>), and uses inline SVG icons from <a href="https://lucide.dev/">Lucide</a> (ISC License). No external font CDNs, analytics, or trackers are loaded.
-          </p>
         </div>
       </div>
     </section>

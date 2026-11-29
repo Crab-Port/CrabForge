@@ -89,7 +89,7 @@
         <div class="page-hero-inner">
           <h1>CLI reference</h1>
           <p class="subtitle">
-            Every command and argument documented in README.md. Input archives are always opened read-only; index metadata is cached locally.
+            Every command and argument of <code>rageforge</code>, the main edition's CLI, as documented in README.md. Input archives are always opened read-only; index metadata is cached locally. The Goose port's CLI is at the <a href="#goose-port">end of the page</a>.
           </p>
         </div>
       </div>
@@ -113,7 +113,6 @@
             <button type="button" class="filter-tab" data-cli-cat="export" aria-pressed="false">Export</button>
             <button type="button" class="filter-tab" data-cli-cat="stores" aria-pressed="false">Archives and TTPF</button>
             <button type="button" class="filter-tab" data-cli-cat="shaders" aria-pressed="false">Shaders and materials</button>
-            <button type="button" class="filter-tab" data-cli-cat="app" aria-pressed="false">Version and updates</button>
           </div>
         </div>
 
@@ -128,94 +127,84 @@
             </thead>
             <tbody>
               <tr data-cli-row="index">
-                <td class="mono">crabforge index &lt;gameRoot&gt;</td>
+                <td class="mono">rageforge index &lt;gameRoot&gt;</td>
                 <td>Index every archive (cached)</td>
-                <td><button type="button" class="wb-tool-btn" data-copy-text="crabforge index <gameRoot>"><span data-copy-label>Copy</span></button></td>
+                <td><button type="button" class="wb-tool-btn" data-copy-text="rageforge index <gameRoot>"><span data-copy-label>Copy</span></button></td>
               </tr>
               <tr data-cli-row="index">
-                <td class="mono">crabforge categories &lt;gameRoot&gt;</td>
+                <td class="mono">rageforge categories &lt;gameRoot&gt;</td>
                 <td>Categories with item counts</td>
-                <td><button type="button" class="wb-tool-btn" data-copy-text="crabforge categories <gameRoot>"><span data-copy-label>Copy</span></button></td>
+                <td><button type="button" class="wb-tool-btn" data-copy-text="rageforge categories <gameRoot>"><span data-copy-label>Copy</span></button></td>
               </tr>
               <tr data-cli-row="index">
-                <td class="mono">crabforge archives &lt;gameRoot&gt;</td>
+                <td class="mono">rageforge archives &lt;gameRoot&gt;</td>
                 <td>Archives with item counts</td>
-                <td><button type="button" class="wb-tool-btn" data-copy-text="crabforge archives <gameRoot>"><span data-copy-label>Copy</span></button></td>
+                <td><button type="button" class="wb-tool-btn" data-copy-text="rageforge archives <gameRoot>"><span data-copy-label>Copy</span></button></td>
               </tr>
               <tr data-cli-row="index">
-                <td class="mono">crabforge list &lt;gameRoot&gt; [category] [n]</td>
+                <td class="mono">rageforge list &lt;gameRoot&gt; [category] [n]</td>
                 <td>List indexed files of a category</td>
-                <td><button type="button" class="wb-tool-btn" data-copy-text="crabforge list <gameRoot> [category] [n]"><span data-copy-label>Copy</span></button></td>
+                <td><button type="button" class="wb-tool-btn" data-copy-text="rageforge list <gameRoot> [category] [n]"><span data-copy-label>Copy</span></button></td>
               </tr>
               <tr data-cli-row="index">
-                <td class="mono">crabforge search &lt;gameRoot&gt; &lt;text&gt; [n]</td>
+                <td class="mono">rageforge search &lt;gameRoot&gt; &lt;text&gt; [n]</td>
                 <td>Search every archive by name</td>
-                <td><button type="button" class="wb-tool-btn" data-copy-text="crabforge search <gameRoot> <text> [n]"><span data-copy-label>Copy</span></button></td>
+                <td><button type="button" class="wb-tool-btn" data-copy-text="rageforge search <gameRoot> <text> [n]"><span data-copy-label>Copy</span></button></td>
               </tr>
               <tr data-cli-row="index">
-                <td class="mono">crabforge show &lt;gameRoot&gt; &lt;name&gt;</td>
+                <td class="mono">rageforge show &lt;gameRoot&gt; &lt;name&gt;</td>
                 <td>Describe a model, textures, audio, video, place or text</td>
-                <td><button type="button" class="wb-tool-btn" data-copy-text="crabforge show <gameRoot> <name>"><span data-copy-label>Copy</span></button></td>
+                <td><button type="button" class="wb-tool-btn" data-copy-text="rageforge show <gameRoot> <name>"><span data-copy-label>Copy</span></button></td>
               </tr>
               <tr data-cli-row="index">
-                <td class="mono">crabforge peds &lt;gameRoot&gt; [filter]</td>
+                <td class="mono">rageforge peds &lt;gameRoot&gt; [filter]</td>
                 <td>Characters and animals with their pieces</td>
-                <td><button type="button" class="wb-tool-btn" data-copy-text="crabforge peds <gameRoot> [filter]"><span data-copy-label>Copy</span></button></td>
+                <td><button type="button" class="wb-tool-btn" data-copy-text="rageforge peds <gameRoot> [filter]"><span data-copy-label>Copy</span></button></td>
               </tr>
               <tr data-cli-row="export">
-                <td class="mono">crabforge export &lt;gameRoot&gt; &lt;name&gt; &lt;out&gt;</td>
+                <td class="mono">rageforge export &lt;gameRoot&gt; &lt;name&gt; &lt;out&gt;</td>
                 <td>Export <code>.glb</code>, <code>.png</code>, <code>.wav</code>, <code>.bk2</code>, text, or raw</td>
-                <td><button type="button" class="wb-tool-btn" data-copy-text="crabforge export <gameRoot> <name> <out>"><span data-copy-label>Copy</span></button></td>
+                <td><button type="button" class="wb-tool-btn" data-copy-text="rageforge export <gameRoot> <name> <out>"><span data-copy-label>Copy</span></button></td>
               </tr>
               <tr data-cli-row="export">
-                <td class="mono">crabforge export-all &lt;gameRoot&gt; &lt;category&gt; &lt;out&gt;</td>
+                <td class="mono">rageforge export-all &lt;gameRoot&gt; &lt;category&gt; &lt;out&gt;</td>
                 <td>Export every file of a category</td>
-                <td><button type="button" class="wb-tool-btn" data-copy-text="crabforge export-all <gameRoot> <category> <out>"><span data-copy-label>Copy</span></button></td>
+                <td><button type="button" class="wb-tool-btn" data-copy-text="rageforge export-all <gameRoot> <category> <out>"><span data-copy-label>Copy</span></button></td>
               </tr>
               <tr data-cli-row="export">
-                <td class="mono">crabforge export-area &lt;gameRoot&gt; &lt;block&gt; &lt;radius&gt; &lt;out&gt;</td>
+                <td class="mono">rageforge export-area &lt;gameRoot&gt; &lt;block&gt; &lt;radius&gt; &lt;out&gt;</td>
                 <td>Export a map area as one <code>.glb</code></td>
-                <td><button type="button" class="wb-tool-btn" data-copy-text="crabforge export-area <gameRoot> <block> <radius> <out>"><span data-copy-label>Copy</span></button></td>
+                <td><button type="button" class="wb-tool-btn" data-copy-text="rageforge export-area <gameRoot> <block> <radius> <out>"><span data-copy-label>Copy</span></button></td>
               </tr>
               <tr data-cli-row="stores">
-                <td class="mono">crabforge info &lt;archive.rpf&gt;</td>
+                <td class="mono">rageforge info &lt;archive.rpf&gt;</td>
                 <td>Show an RPF9 header</td>
-                <td><button type="button" class="wb-tool-btn" data-copy-text="crabforge info <archive.rpf>"><span data-copy-label>Copy</span></button></td>
+                <td><button type="button" class="wb-tool-btn" data-copy-text="rageforge info <archive.rpf>"><span data-copy-label>Copy</span></button></td>
               </tr>
               <tr data-cli-row="stores">
-                <td class="mono">crabforge ttpf list &lt;store.ttpf&gt;</td>
+                <td class="mono">rageforge ttpf list &lt;store.ttpf&gt;</td>
                 <td>List textures in a store</td>
-                <td><button type="button" class="wb-tool-btn" data-copy-text="crabforge ttpf list <store.ttpf>"><span data-copy-label>Copy</span></button></td>
+                <td><button type="button" class="wb-tool-btn" data-copy-text="rageforge ttpf list <store.ttpf>"><span data-copy-label>Copy</span></button></td>
               </tr>
               <tr data-cli-row="stores">
-                <td class="mono">crabforge ttpf dump &lt;store.ttpf&gt; &lt;out&gt; [format]</td>
+                <td class="mono">rageforge ttpf dump &lt;store.ttpf&gt; &lt;out&gt; [format]</td>
                 <td>Decode every texture to PNG</td>
-                <td><button type="button" class="wb-tool-btn" data-copy-text="crabforge ttpf dump <store.ttpf> <out> [format]"><span data-copy-label>Copy</span></button></td>
+                <td><button type="button" class="wb-tool-btn" data-copy-text="rageforge ttpf dump <store.ttpf> <out> [format]"><span data-copy-label>Copy</span></button></td>
               </tr>
               <tr data-cli-row="stores">
-                <td class="mono">crabforge ttpf dump-all &lt;gameRoot&gt; &lt;out&gt;</td>
+                <td class="mono">rageforge ttpf dump-all &lt;gameRoot&gt; &lt;out&gt;</td>
                 <td>Decode every store of the game</td>
-                <td><button type="button" class="wb-tool-btn" data-copy-text="crabforge ttpf dump-all <gameRoot> <out>"><span data-copy-label>Copy</span></button></td>
+                <td><button type="button" class="wb-tool-btn" data-copy-text="rageforge ttpf dump-all <gameRoot> <out>"><span data-copy-label>Copy</span></button></td>
               </tr>
               <tr data-cli-row="shaders">
-                <td class="mono">crabforge shaders &lt;shaders.rpf&gt; [n] [--hlsl]</td>
+                <td class="mono">rageforge shaders &lt;shaders.rpf&gt; [n] [--hlsl]</td>
                 <td>Shader cache summary or one shader's disassembly</td>
-                <td><button type="button" class="wb-tool-btn" data-copy-text="crabforge shaders <shaders.rpf> [n] [--hlsl]"><span data-copy-label>Copy</span></button></td>
+                <td><button type="button" class="wb-tool-btn" data-copy-text="rageforge shaders <shaders.rpf> [n] [--hlsl]"><span data-copy-label>Copy</span></button></td>
               </tr>
               <tr data-cli-row="shaders">
-                <td class="mono">crabforge materials &lt;gameRoot&gt; &lt;model&gt;</td>
+                <td class="mono">rageforge materials &lt;gameRoot&gt; &lt;model&gt;</td>
                 <td>Shader parameters and textures of a model</td>
-                <td><button type="button" class="wb-tool-btn" data-copy-text="crabforge materials <gameRoot> <model>"><span data-copy-label>Copy</span></button></td>
-              </tr>
-              <tr data-cli-row="app">
-                <td class="mono">crabforge version</td>
-                <td>Show the CrabForge version</td>
-                <td><button type="button" class="wb-tool-btn" data-copy-text="crabforge version"><span data-copy-label>Copy</span></button></td>
-              </tr>
-              <tr data-cli-row="app">
-                <td class="mono">crabforge update [--check]</td>
-                <td>Install the latest release, or only check for one</td>
-                <td><button type="button" class="wb-tool-btn" data-copy-text="crabforge update [--check]"><span data-copy-label>Copy</span></button></td>
+                <td><button type="button" class="wb-tool-btn" data-copy-text="rageforge materials <gameRoot> <model>"><span data-copy-label>Copy</span></button></td>
               </tr>
             </tbody>
           </table>
@@ -249,24 +238,22 @@
             </button>
           </div>
           <div class="code-body">
-            <pre><code id="cli-full-block">crabforge index &lt;gameRoot&gt;                        Index every archive (cached)
-crabforge categories &lt;gameRoot&gt;                   Categories with item counts
-crabforge archives &lt;gameRoot&gt;                     Archives with item counts
-crabforge list &lt;gameRoot&gt; [category] [n]          List indexed files of a category
-crabforge search &lt;gameRoot&gt; &lt;text&gt; [n]            Search every archive by name
-crabforge show &lt;gameRoot&gt; &lt;name&gt;                  Describe a model, textures, audio, video, place or text
-crabforge peds &lt;gameRoot&gt; [filter]                Characters and animals with their pieces
-crabforge export &lt;gameRoot&gt; &lt;name&gt; &lt;out&gt;          Export .glb, .png, .wav, .bk2, text, or raw
-crabforge export-all &lt;gameRoot&gt; &lt;category&gt; &lt;out&gt;  Export every file of a category
-crabforge export-area &lt;gameRoot&gt; &lt;block&gt; &lt;radius&gt; &lt;out&gt;  Export a map area as one .glb
-crabforge info &lt;archive.rpf&gt;                      Show an RPF9 header
-crabforge ttpf list &lt;store.ttpf&gt;                  List textures in a store
-crabforge ttpf dump &lt;store.ttpf&gt; &lt;out&gt; [format]   Decode every texture to PNG
-crabforge ttpf dump-all &lt;gameRoot&gt; &lt;out&gt;          Decode every store of the game
-crabforge shaders &lt;shaders.rpf&gt; [n] [--hlsl]      Shader cache summary or one shader's disassembly
-crabforge materials &lt;gameRoot&gt; &lt;model&gt;            Shader parameters and textures of a model
-crabforge version                                 Show the CrabForge version
-crabforge update [--check]                        Install the latest release, or only check for one</code></pre>
+            <pre><code id="cli-full-block">rageforge index &lt;gameRoot&gt;                        Index every archive (cached)
+rageforge categories &lt;gameRoot&gt;                   Categories with item counts
+rageforge archives &lt;gameRoot&gt;                     Archives with item counts
+rageforge list &lt;gameRoot&gt; [category] [n]          List indexed files of a category
+rageforge search &lt;gameRoot&gt; &lt;text&gt; [n]            Search every archive by name
+rageforge show &lt;gameRoot&gt; &lt;name&gt;                  Describe a model, textures, audio, video, place or text
+rageforge peds &lt;gameRoot&gt; [filter]                Characters and animals with their pieces
+rageforge export &lt;gameRoot&gt; &lt;name&gt; &lt;out&gt;          Export .glb, .png, .wav, .bk2, text, or raw
+rageforge export-all &lt;gameRoot&gt; &lt;category&gt; &lt;out&gt;  Export every file of a category
+rageforge export-area &lt;gameRoot&gt; &lt;block&gt; &lt;radius&gt; &lt;out&gt;  Export a map area as one .glb
+rageforge info &lt;archive.rpf&gt;                      Show an RPF9 header
+rageforge ttpf list &lt;store.ttpf&gt;                  List textures in a store
+rageforge ttpf dump &lt;store.ttpf&gt; &lt;out&gt; [format]   Decode every texture to PNG
+rageforge ttpf dump-all &lt;gameRoot&gt; &lt;out&gt;          Decode every store of the game
+rageforge shaders &lt;shaders.rpf&gt; [n] [--hlsl]      Shader cache summary or one shader's disassembly
+rageforge materials &lt;gameRoot&gt; &lt;model&gt;            Shader parameters and textures of a model</code></pre>
           </div>
         </div>
       </div>
@@ -277,23 +264,62 @@ crabforge update [--check]                        Install the latest release, or
         <div class="section-head">
           <h2>Local cache and read-only behavior</h2>
           <p class="subtitle">
-            Archives are never modified. The index cache and your preferences are stored in a per-user data folder.
+            Archives are never modified. The index cache and local preferences are stored under the user's local application data folder.
           </p>
         </div>
 
         <div class="measure">
           <p>
-            CrabForge keeps its data in <code>~/.local/share/CrabForge/</code> on Linux (or <code>$XDG_DATA_HOME/CrabForge/</code>) and <code>%LOCALAPPDATA%\CrabForge\</code> on Windows. A file it has not written yet is read from the old <code>RageForge</code> folder, so existing data keeps working:
+            On Windows, local user data is written under <code>%LOCALAPPDATA%\RageForge\</code>:
+          </p>
+          <ul class="feature-points" style="margin-top: var(--space-3);">
+            <li><code>index\</code>: cached archive scan metadata.</li>
+            <li><code>favorites.json</code> and <code>notes.json</code>: user-created favorites and archive/folder notes.</li>
+            <li><code>lastfolder.txt</code>, <code>theme.txt</code>, <code>volume.txt</code>: UI preferences.</li>
+            <li><code>crash.log</code>: local error log.</li>
+          </ul>
+        </div>
+      </div>
+    </section>
+    <section class="section reveal" id="goose-port">
+      <div class="container">
+        <div class="section-head">
+          <h2>Goose port CLI (in development)</h2>
+          <p class="subtitle">
+            The <a href="install.html#goose-port">Goose port</a> calls its CLI <code>crabforge</code>. It takes the same commands as <code>rageforge</code>, plus two of its own.
+          </p>
+        </div>
+
+        <div class="code-block">
+          <div class="code-head">
+            <span class="mono">crabforge (Goose port)</span>
+            <button type="button" class="wb-tool-btn" data-copy-target="cli-goose-extra">
+              <svg class="icon icon-sm" width="14" height="14" viewBox="0 0 24 24" aria-hidden="true">
+                <rect width="14" height="14" x="8" y="8" rx="2" ry="2"/>
+                <path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/>
+              </svg>
+              <span data-copy-label>Copy</span>
+            </button>
+          </div>
+          <div class="code-body">
+            <pre><code id="cli-goose-extra">crabforge version                                 Show the CrabForge version
+crabforge update [--check]                        Install the latest release, or only check for one</code></pre>
+          </div>
+        </div>
+
+        <div class="measure" style="margin-top: var(--space-6);">
+          <p>
+            The Goose port keeps its data in <code>~/.local/share/CrabForge/</code> on Linux (or <code>$XDG_DATA_HOME/CrabForge/</code>) and <code>%LOCALAPPDATA%\CrabForge\</code> on Windows. A file it has not written yet is read from the <code>RageForge</code> folder above, so existing data keeps working:
           </p>
           <ul class="feature-points" style="margin-top: var(--space-3);">
             <li><code>index/</code>: cached scan metadata, one file per archive.</li>
             <li><code>favorites.json</code>, <code>notes.json</code>, <code>labels.json</code>, <code>colors.json</code>: favorites, notes, labels and colors you created.</li>
             <li><code>keybindings.json</code>, presets and other UI preferences.</li>
             <li><code>thumbs/</code>: the thumbnail cache.</li>
-            <li><code>crash.log</code>: local error log.</li>
+            <li><code>crash.log</code>: on Windows, where the GUI has no console, the error that stopped it.</li>
           </ul>
           <p style="margin-top: var(--space-3);">
-            The update check asks the GitHub API for the release list; nothing else leaves your machine.
+            Its update check asks the GitHub API for the release list; nothing else leaves your machine.
           </p>
         </div>
       </div>
