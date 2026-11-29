@@ -42,7 +42,8 @@ seeds=("$@")
 (( ${#seeds[@]} )) || seeds=(1 2 3 4)
 [[ ${seeds[0]} == small ]] && seeds=()
 root=$(mktemp -d /tmp/crabforge_parity.XXXXXX)
-trap 'rm -rf "$root"' EXIT
+# PARITY_KEEP=1 keeps the games, logs and exports for a look afterwards.
+if [[ -n ${PARITY_KEEP:-} ]]; then echo "parity: keeping $root"; else trap 'rm -rf "$root"' EXIT; fi
 go="$root/crabforge"
 (cd "$repo" && goose build crabforge.goose -o "$go" >/dev/null) || { echo "FAIL build"; exit 1; }
 

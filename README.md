@@ -6,6 +6,8 @@ Independent open-source research, visualization and extraction toolkit for next-
 
 This is the Goose edition: the whole C# application (Core, CLI, GUI and the probe tool) ported to Goose, a memory-safe systems language without a heap that compiles to C. The C# edition lives on the [`legacy`](https://github.com/Crab-Port/CrabForge/tree/legacy) branch. Both read and write the same index caches and settings, so switching between them keeps your indexes, favorites, labels, colors and presets.
 
+If you run the C# edition from a git checkout made before this edition became `main`, switch that checkout to `legacy` once (`git fetch origin`, then `git switch legacy`). Its updater would otherwise pull this edition, which .NET cannot build.
+
 ## Features
 
 - **Explorer (`Ctrl+1`):** browse indexed resources by category, archive, texture store or favorites, with search and sortable columns.

@@ -3,9 +3,8 @@
 The CrabForge CLI in Goose and the C# CLI it was ported from (CrabForge
 v0.9.1 on .NET 10, now the `legacy` branch) ran the same commands on the same synthetic data, and produced the same
 output in every case measured. The Goose CLI is faster at every command
-except one: inflating a single large file, where the C# is about 1.3x faster
-(see [Where the C# wins](#where-the-c-wins)). It also uses less memory
-throughout.
+and uses less memory throughout. The C# still writes smaller PNG files (see
+[Where the C# wins](#where-the-c-wins)).
 
 `cli/bench.sh` times whole CLI commands ([Results](#results)).
 `tools/bench` times the index operations on their own, at 1M and 3M entries
@@ -16,7 +15,7 @@ the two CLIs behave the same ([Parity](#parity)).
 
 | | Goose CLI | C# CLI (`legacy` branch) |
 |---|---|---|
-| Source | this repository at 0f8cb52 (parity re-checked at 94cd23c) | v0.9.1 (04d3cd1) |
+| Source | this repository at 0f8cb52 (the 256 MiB inflate rows and parity re-checked at c0ee9c3) | v0.9.1 (04d3cd1) |
 | Build | `goose build crabforge.goose`: goose 96bc6e2 (runtime ce832afee04f), generated C built by gcc 16.2.1 at `-O2` for baseline x86-64 (no `-march`) | `dotnet build -c Release`: framework-dependent, JIT; .NET SDK 10.0.404, runtime 10.0.15, `System.GC.ConserveMemory=5` from its runtimeconfig |
 | Inflate | its own (`core/zlib.goose`) everywhere | SharpZipLib's managed `Inflater` in the carver, `System.IO.Compression` (zlib-ng) for resources and TTPF chunks |
 | PNG writer | its own (`core/deflate.goose`): one fixed-Huffman block, greedy matches | `ZLibStream` at `CompressionLevel.Optimal` (zlib-ng) |
@@ -74,8 +73,8 @@ above 1 means the Goose CLI is faster.
 | ttpf dump (big store, mixed) | 16.79 s | 22.85 s | 1.36x | 15.70 s | 21.61 s | 162 MB | 259 MB | yes |
 | ttpf dump (24 RGBA8 1024x1024) | 6.28 s | 8.63 s | 1.37x | 5.95 s | 8.31 s | 27 MB | 70 MB | yes |
 | ttpf dump (24 BC7 2048x2048) | 19.46 s | 21.29 s | 1.09x | 18.56 s | 20.72 s | 74 MB | 172 MB | yes |
-| show (256 MiB text: inflate) | 0.62 s | 0.49 s | **0.79x** | 0.60 s | 0.49 s | 262 MB | 303 MB | yes |
-| export (256 MiB text) | 0.87 s | 0.63 s | **0.72x** | 0.81 s | 0.64 s | 263 MB | 304 MB | yes |
+| show (256 MiB text: inflate) | 0.45 s | 0.56 s | 1.25x | 0.43 s | 0.58 s | 262 MB | 303 MB | yes |
+| export (256 MiB text) | 0.73 s | 0.94 s | 1.29x | 0.47 s | 0.79 s | 263 MB | 304 MB | yes |
 | 1M index: categories | 0.20 s | 2.05 s | 10x | 0.20 s | 2.27 s | 238 MB | 397 MB | yes |
 | 1M index: search "_LOD" | 0.25 s | 2.15 s | 8.7x | 0.24 s | 2.37 s | 254 MB | 387 MB | yes |
 | 1M index: list Props 20 | 0.20 s | 2.17 s | 11x | 0.19 s | 2.42 s | 238 MB | 388 MB | yes |
@@ -85,8 +84,11 @@ Absolute times moved by up to 40% between runs, because of the background
 load. The ratios did not move much. On a run of the same data at a higher
 load average (11-12):
 - index took 5.91 s against 13.01 s (2.20x);
-- the 256 MiB inflate took 1.09 s against 0.86 s (0.79x);
 - the mixed `ttpf dump` took 13.54 s against 17.46 s (1.29x).
+
+The two 256 MiB text rows are from c0ee9c3, after the inflater rewrite
+described below: medians of 5 runs per CLI, taking turns, at a load average
+of 7-8. Before it, the C# was 1.27x faster at `show` and 1.38x at `export`.
 
 ## The index on its own
 
@@ -214,26 +216,22 @@ Where the differences come from:
   see below. On BC7 the block decoders dominate, and the two CLIs are within
   10%.
 
+- **Inflating.** The C# inflates resources with `System.IO.Compression`,
+  which in .NET 9 and later is zlib-ng: native C with SIMD match copies and
+  SIMD Adler-32. The Goose inflater (`core/zlib.goose`) decodes a literal or
+  length with one table load and a distance with another: each table entry
+  also holds its symbol's extra-bit count, so a match costs two dependent
+  loads instead of four. One 64-bit refill covers a whole match. A match of
+  up to 16 bytes at a distance of 8 or more is copied as two 8-byte words and
+  the surplus dropped, so nothing branches on its length. Adler-32 is an SSE2
+  kernel in `native/platform.c`, summed block by block while the output is
+  in cache. `show` of the 256 MiB text takes 1.00 billion user cycles
+  against the C#'s 1.6 to 1.8 billion. The inflater is checked against
+  system zlib on 2,200 streams (every level and strategy), about 91,000 cut
+  points and 17,000 corrupted copies.
+
 ## Where the C# wins
 
-- **Inflating one large file.** `show` and `export` of the 256 MiB text spend
-  nearly all their time inflating 4096 zlib streams. The C# does this with
-  `System.IO.Compression`, which in .NET 9 and later is zlib-ng: native C
-  with SIMD match copies and SIMD Adler-32. It is 1.27x faster for `show`
-  and 1.38x faster for `export`. `perf` on the Goose CLI's `show` splits its
-  time as:
-  - 60% in the DEFLATE symbol loop (`zlib::codes`);
-  - 15% in Adler-32, a scalar loop of 8 bytes per step;
-  - 14% in `memcpy` calls, one per match, most of them a few bytes long;
-  - 5% in page faults.
-
-  Copying short matches inline instead of calling `memcpy`, and a block-wise
-  Adler-32 (byte sums and weighted sums over blocks of up to 4 KiB, which C
-  compilers vectorize), go after the second and third items. A build for
-  this CPU (`--cc` set to a compiler wrapper adding `-march=native`) gains
-  only 5% on this path, so the compiler flags are not the cause. The carver
-  is not affected: the C# carver inflates with SharpZipLib, which is slower
-  than the Goose inflater (see index above).
 - **PNG size.** The C#'s PNGs are smaller. They use dynamic Huffman codes
   and zlib-ng's more thorough match search, where the Goose writer uses
   fixed codes and greedy matching:
@@ -265,8 +263,10 @@ exported files. Exported files must be byte-identical, except PNGs, which
 must have the same header and pixels. It also checks that the two CLIs'
 index caches are byte-identical and that each CLI reads the other's.
 
-The latest run made 2,882 comparisons with 0 mismatches. In 95 cases the C#
-died of an unhandled exception:
+The latest run, at c0ee9c3, made 2,882 comparisons with 0 mismatches. This
+includes the map block and interior GLBs, which now match byte for byte
+because the scene transforms fuse their multiply-adds as .NET does. In 95
+cases the C# died of an unhandled exception:
 - 49 × `export-area` with nothing to export;
 - 24 × `ttpf` with a broken store;
 - 22 × `shaders <archive> -1`.
