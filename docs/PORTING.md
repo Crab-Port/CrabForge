@@ -76,6 +76,27 @@ Namespaces, one per C# folder: `rpf9`, `carve`, `ttpf`, `imaging`, `awc`
   * `block` is a keyword. C-like enums have no `as u8` and no `<`.
   * A global function in a namespaced file is declared `fn ::test_x()`.
   * `let e: const T[:] = [];` is rooted at a temporary; slice a named empty array.
+  * `export` is a keyword: no file or function may be named `export`.
+  * A function-value parameter cannot be called with a trailing block; pass
+    a nested fn (it may capture locals) or a named function.
+  * A block's `return` returns from the lexically enclosing function, not
+    from the block or the iterator calling it.
+  * A trailing block in a `for` header is read as the loop body: bind the
+    call's result to a `let` first.
+  * In debug builds every `as` is checked, and a float-to-int `as` that drops
+    a fraction aborts ("as conversion changes the value"); release truncates.
+    Where the C# truncated with `(int)`, write `as!`; where it rounded, round
+    first. Run the suites with `--debug` before calling anything done.
+  * A struct holds at most one resizable field (the last); use `u8[]`
+    fields or a root struct, and a root struct cannot contain another root.
+  * Shifts do not check: `(1 << 30) << 36` silently overflows in release.
+  * Clamping a float to `2147483647.0` before an `i32` cast still overflows:
+    in f32 that constant is 2^31. Saturate the way .NET does
+    (`world::cell_coord`).
+  * Iterate a dictionary with `d.each() { k, v => ... }`.
+  * `args()` is `u8[:][>..]`: declare parameters `u8[:][:]` to pass `args()[1..]`.
+  * A builder passed into a struct field, array literal or `thread_spawn`
+    needs `copy()`; a temporary cannot bind to a `const T&` parameter.
   * `os` functions are global: `read_file(...)`, not `os::read_file(...)`.
 * **Native C** lives in `native/platform.c`, bound in `core/platform.goose`
   (`platform::stat(path) -> FileInfo { size, mtime_ns }, bool`). Every root
@@ -137,3 +158,15 @@ samples `27_gfx_cube`, `29_ui_todo`, `30_mini_minecraft`, `31_mini_doom` in
   labels that carry no information, no gradients/glassmorphism, no filler
   copy, no em dashes in UI text. Every label carries real information.
 * Synthetic data only for tests and screenshots; no game files exist here.
+* Nuklear traps: Lucide glyphs exist only in the text font (an icon inside
+  a bold label renders "?"); `ui::spacing` as the last column of a row, or
+  in a one-column row, starts a new row (use `ui::spacer`); `list_view_begin`
+  needs a row slot of its own; `ui::draw_text` draws at the top of its
+  rect; a scissor set with `push_scissor` stays set for the following
+  widgets; menus do not nest; combo boxes abort inside popups.
+* Tests that write settings run with `settings::base_override` pointed at a
+  scratch folder (crabforge_tests.goose and crabforge_gui_tests.goose do it
+  in `main`), so they never touch a real profile.
+* GUI tests that reach threads or the gfx packages go in
+  `crabforge_gui_tests.goose`, built AOT; the rest stay in
+  `crabforge_tests.goose`, which runs in-process with `goose`.
