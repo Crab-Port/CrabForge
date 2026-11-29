@@ -7,6 +7,7 @@ import std;
 import os;
 import dictionary;
 import core.fsutil;
+import core.netfmt;
 import core.carve.carver;
 import core.carve.resource;
 import core.index.game_index;
@@ -284,9 +285,9 @@ fn bk2_text(out: u8[>..]&, data: const u8[:]) {
     format(out, "Bink 2 video\n\nResolution   ", v.width, " x ", v.height, "\nFrames       ");
     index::format_n0(out, v.frames);
     out.append("\nFrame rate   ");
-    format_trim(out, video::fps(v), 2);
+    netfmt::optional(out, video::fps(v), 2);
     out.append(" fps\nDuration     ");
-    format_flt(out, video::seconds(v), 1);
+    netfmt::fixed(out, video::seconds(v), 1);
     out.append(" s\nSize         ");
     format_size(out, data.len as u64);
     if tracks.len > 0 {

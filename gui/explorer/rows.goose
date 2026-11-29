@@ -4,6 +4,7 @@
 
 import std;
 import dictionary;
+import core.netfmt;
 import core.carve.kind;
 import core.world.ordinal;
 import core.index.asset_category;
@@ -47,10 +48,11 @@ var sort_desc = false;
 
 fn entry(i: i64) -> index::Entry { game::ix.entries[i] }
 
+// RowItem.FormatSize, with .NET's "F2" and "F1" (ties to even).
 fn format_size(out: u8[>..]&, b: u64) {
-    if b >= 1 << 30 { format_flt(out, b / ((1 << 30) as f64), 2); out.append(" GB"); }
-    else if b >= 1 << 20 { format_flt(out, b / ((1 << 20) as f64), 1); out.append(" MB"); }
-    else if b >= 1 << 10 { format_flt(out, b / 1024.0, 1); out.append(" KB"); }
+    if b >= 1 << 30 { netfmt::fixed(out, b / ((1 << 30) as f64), 2); out.append(" GB"); }
+    else if b >= 1 << 20 { netfmt::fixed(out, b / ((1 << 20) as f64), 1); out.append(" MB"); }
+    else if b >= 1 << 10 { netfmt::fixed(out, b / 1024.0, 1); out.append(" KB"); }
     else { format(out, b, " B"); }
 }
 

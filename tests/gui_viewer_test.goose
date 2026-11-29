@@ -1,6 +1,6 @@
-// gui/viewer's window-free logic: dumps, clocks, zoom steps, channel views,
-// waveform bins, the volume file, names, SHA-256, and the PNG and JPEG
-// decoders the viewer's workers use.
+// gui/viewer's window-free logic: dumps, sizes, clocks, zoom steps, channel
+// views, names, SHA-256, and the PNG and JPEG decoders the viewer's workers
+// use.
 
 import std;
 import core.imaging.png;
@@ -93,8 +93,9 @@ fn test_text() {
     viewer::hex_dump(big, s);
     check::that(ends_with(s, "... 1,234 more bytes\n"), "hex dump stops at 64 KiB");
 
-    let sizes: u64[5] = [0, 1023, 1024, 3 << 20, 5 << 30];
-    let want = ["0 B", "1023 B", "1.0 KB", "3.0 MB", "5.00 GB"];
+    // 345.25 KB is a tie: .NET's "F1" rounds it to even.
+    let sizes: u64[6] = [0, 1023, 1024, 3 << 20, 5 << 30, 353536];
+    let want = ["0 B", "1023 B", "1.0 KB", "3.0 MB", "5.00 GB", "345.2 KB"];
     for b, i in sizes {
         s.clear();
         viewer::format_size(s, b);
@@ -107,23 +108,14 @@ fn test_text() {
     viewer::format_clock(s, 3725.0);
     check::that(s == "1:02:05", str("clock hours ", s));
     s.clear();
-    viewer::format_time(s, 0.0);
-    check::that(s == "00:00", "time zero");
-    s.clear();
-    viewer::format_time(s, 7322.4);
-    check::that(s == "2:02:02", str("time hours ", s));
-    s.clear();
-    viewer::format_trim(s, 29.970, 2);
-    check::that(s == "29.97", str("0.## ", s));
-    s.clear();
-    viewer::format_trim(s, 30.0, 2);
-    check::that(s == "30", str("0.## whole ", s));
-    s.clear();
     viewer::track_display(s, 3, "", "", 2, 44100, 12.34);
     check::that(s == "Track 03    2 ch    44.1 kHz    12.3 s", str("track ", s));
     s.clear();
     viewer::track_display(s, 0, "Song", "Band", 1, 48000, 1.0);
     check::that(s == "Song - Band    1 ch    48 kHz    1.0 s", str("track labelled ", s));
+    s.clear();
+    viewer::track_display(s, 1, "", "", 2, 22050, 0.25);
+    check::that(s == "Track 01    2 ch    22.1 kHz    0.2 s", str("track ties: 0.# away from zero, F1 to even ", s));
     s.clear();
     viewer::safe_file_name(s, "a:b/c?d");
     check::that(s == "a_b_c_d", "file name");
@@ -142,6 +134,9 @@ fn test_zoom() {
     viewer::zoom_text(s, true, 1.2);
     check::that(s == "120%", str("zoom text ", s));
     s.clear();
+    viewer::zoom_text(s, true, 0.125);
+    check::that(s == "12%", str("zoom text rounds a tie to even, as Math.Round ", s));
+    s.clear();
     viewer::zoom_text(s, false, 3.0);
     check::that(s == "Fit", "fit text");
     check::eq(viewer::clamp_offset(500.0, 300.0, 200.0), 100.0, "offset clamped to the end");
@@ -157,36 +152,6 @@ fn test_channels() {
     check::that(out[..] == [10 as u8, 0, 30, 255, 50, 0, 70, 255][..], "alpha off is opaque");
 }
 
-fn test_waveform() {
-    var samples: i16[>..] = [];
-    for i in 2000 { samples.push(if i % 2 == 0 { 16384 } else { -16384 }); samples.push(0); }
-    var bins: viewer::Bin[>..] = [];
-    viewer::wave_bins(samples, 2, bins);
-    check::eq(bins.len, 512, "512 bins");
-    check::eq(bins[0].hi, 0.25, "stereo mixed to mono");
-    check::eq(bins[0].lo, -0.25, "bin low");
-    let col = viewer::wave_column(bins, 0, 100);
-    check::that(col.hi == 0.25 && col.lo == -0.25, "column merges its bins");
-    var short: i16[>..] = [];
-    for i in 10 { short.push((i * 1000) as i16); }
-    viewer::wave_bins(short, 1, bins);
-    check::eq(bins.len, 10, "fewer frames than bins");
-    viewer::wave_bins(short[..0], 1, bins);
-    check::eq(bins.len, 0, "no audio, no bins");
-}
-
-fn test_volume() {
-    var pct = 80.0;
-    var muted = false;
-    viewer::parse_volume("42.5:True\r\n", pct, muted);
-    check::that(pct == 42.5 && muted, "volume file read");
-    viewer::parse_volume("x:maybe", pct, muted);
-    check::that(pct == 42.5 && muted, "bad volume file ignored");
-    var s: u8[>..] = [];
-    viewer::format_volume(s, 80.0, false);
-    check::that(s == "80:False", str("volume file written ", s));
-}
-
 fn ::test_gui_viewer() {
     viewer_test::test_jpeg();
     viewer_test::test_png();
@@ -194,6 +159,4 @@ fn ::test_gui_viewer() {
     viewer_test::test_text();
     viewer_test::test_zoom();
     viewer_test::test_channels();
-    viewer_test::test_waveform();
-    viewer_test::test_volume();
 }

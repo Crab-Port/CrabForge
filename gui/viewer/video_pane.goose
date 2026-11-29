@@ -10,6 +10,7 @@ import core.carve.resource;
 import core.carve.kind;
 import core.index.game_index;
 import core.video.bk2;
+import core.netfmt;
 import gui.theme;
 import gui.icons;
 import gui.game;
@@ -50,9 +51,9 @@ thread_fn video_meta_worker(job: MetaJob) {
             format(text, "Format       Bink 2 video\nResolution   ", v.width, " x ", v.height, "\nFrames       ");
             index::format_n0(text, v.frames);
             text.append("\nFrame rate   ");
-            format_trim(text, video::fps(v), 2);
+            netfmt::optional(text, video::fps(v), 2);
             text.append(" fps\nDuration     ");
-            format_flt(text, video::seconds(v), 1);
+            netfmt::fixed(text, video::seconds(v), 1);
             text.append(" s\nSize         ");
             format_size(text, data.len as u64);
             if tracks.len > 0 {
@@ -61,7 +62,7 @@ thread_fn video_meta_worker(job: MetaJob) {
                 text.push(')');
             }
             format(summary, v.width, "x", v.height, " \xc2\xb7 ");
-            format_flt(summary, video::seconds(v), 1);
+            netfmt::fixed(summary, video::seconds(v), 1);
             summary.append(" s \xc2\xb7 ");
             format_size(summary, data.len as u64);
         } else {

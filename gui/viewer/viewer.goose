@@ -15,6 +15,7 @@ import gfx;
 import ui;
 import audio;
 import core.platform;
+import core.netfmt;
 import core.carve.carver;
 import core.index.game_index;
 import core.index.asset_category;
@@ -340,9 +341,10 @@ fn hash8(out: u8[>..]&, h: u32) { out.append("0x"); format_uint(out, h, 16, 8, '
 
 fn pad_right(out: u8[>..]&, s: const u8[:], n: i64) { out.append(s); for i in max(0, n - s.len) { out.push(' '); } }
 
+// "{v,width:F<decimals>}": right-aligned in `width`.
 fn fixed(out: u8[>..]&, v: f32, width: i64, decimals: i64) {
     var s: u8[>..] = [];
-    format_flt(s, v, decimals);
+    netfmt::fixed(s, v, decimals);
     for i in max(0, width - s.len) { out.push(' '); }
     out.append(s);
 }
@@ -403,9 +405,9 @@ fn describe_placement(p: const LoadedPlacement&) {
         body.push(' ');
         fixed(body, e.rotation.w, 6, 2);
         body.append("   ");
-        format_flt(body, e.scale_xy, 2);
+        netfmt::fixed(body, e.scale_xy, 2);
         body.push('/');
-        format_flt(body, e.scale_z, 2);
+        netfmt::fixed(body, e.scale_z, 2);
         body.push('\n');
     }
     reset_text(text_view);

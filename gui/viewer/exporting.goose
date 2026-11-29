@@ -6,6 +6,7 @@
 import std;
 import os;
 import core.platform;
+import core.netfmt;
 import core.fsutil;
 import core.awc.decoder;
 import core.video.bk2;
@@ -135,7 +136,7 @@ fn export_video(job: const ExportJob&) {
     to_upper(upper);
     news(job, str("Exporting video: encoding ", upper, "..."), false);
     var fps_text: u8[>..] = [];
-    format_trim(fps_text, fps, 3);
+    netfmt::optional(fps_text, fps, 3);
     var args: (const u8[:])[>..] = [];
     for s in [job.ffmpeg[..], "-y", "-framerate", fps_text[..], "-start_number", "0", "-i", pattern[..]] { args.push(s); }
     if has_audio { args.push("-i"); args.push(wav); }

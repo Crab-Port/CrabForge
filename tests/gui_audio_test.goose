@@ -39,6 +39,20 @@ fn texts() {
     length_is(4.25, "4.3s");
     length_is(59.6, "0:59");
     length_is(3661.0, "1:01:01");
+    // .NET rounding: "F1" ties to even, "0.0" ties away from zero, TimeSpan cuts.
+    size_is(353536, "345.2 KB");
+    length_is(0.25, "0.3s");
+    length_is(59.99999, "0:59");
+    audioplay::volume_percent = 82.5;
+    var vt: u8[>..] = [];
+    audioplay::volume_text(vt);
+    check::that(vt == "82%", str("volume text rounds ties to even: ", vt));
+    audioplay::volume_percent = 80.0;
+    let tr = audioplay::Track { index: 3, channels: 2, rate: 22050, stream_id: 0, at: 0, len: 22050 * 2 * 3,
+                                bin_at: 0, bin_count: 0, title: [], artist: [] };
+    var td: u8[>..] = [];
+    audioplay::track_display(td, tr);
+    check::that(td == "Track 03    2 ch    22.1 kHz    3.0 s", str("track display: ", td));
     var t: u8[>..] = [];
     audioplay::time_text(t, 75.4);
     t.append(" / ");

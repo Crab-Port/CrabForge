@@ -15,6 +15,7 @@ import core.carve.resource;
 import core.index.game_index;
 import core.awc.file;
 import core.awc.decoder;
+import core.netfmt;
 import gui.game;
 import gui.settings;
 import gui.stores.favorites;
@@ -139,11 +140,9 @@ fn track_display(out: u8[>..]&, t: Track) {
         if t.artist.len > 0 { out.append(" - "); out.append(t.artist); }
     }
     format(out, "    ", t.channels, " ch    ");
-    let tenths = (t.rate + 50) / 100;
-    format(out, tenths / 10);
-    if tenths % 10 != 0 { format(out, ".", tenths % 10); }
+    netfmt::optional(out, t.rate / 1000.0, 1);
     out.append(" kHz    ");
-    format_flt(out, track_seconds(t), 1);
+    netfmt::fixed(out, track_seconds(t), 1);
     out.append(" s");
 }
 
@@ -465,16 +464,16 @@ fn load_volume() {
 
 fn save_volume() {
     var s: u8[>..] = [];
-    let tenths = (volume_percent * 10.0 + 0.5) as! i64;
-    format(s, tenths / 10);
-    if tenths % 10 != 0 { format(s, ".", tenths % 10); }
+    netfmt::optional(s, volume_percent, 1);
     s.append(if muted { ":True" } else { ":False" });
     settings::save("volume.txt", s);
 }
 
 fn volume_text(out: u8[>..]&) {
     if muted { out.append("Mute"); return; }
-    format(out, (volume_percent + 0.5) as! i64, "%");
+    // Math.Round rounds ties to even, as "F0" does.
+    netfmt::fixed(out, volume_percent, 0);
+    out.push('%');
 }
 
 // SuggestedWavName: the entry's name, the track number, ".wav".
