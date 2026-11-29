@@ -9,6 +9,7 @@
 import std;
 import os;
 import core.index.indexer;
+import core.index.parallel;
 namespace game;
 
 var ix = index::Index { .. };
@@ -34,7 +35,7 @@ struct IndexProgress { text: u8[..240], finished: bool }
 
 thread_fn index_worker(job: IndexJob) {
     var local = index::Index { .. };
-    index::index_game(local, job.root, job.dir) { msg =>
+    index::index_game_parallel(local, job.root, job.dir) { msg =>
         var p = IndexProgress { text: [], finished: false };
         p.text.append(msg[..min(msg.len, 240)]);
         qput(p);
