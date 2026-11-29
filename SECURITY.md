@@ -19,6 +19,11 @@ GitHub. Include steps to reproduce using synthetic files only.
 
 ## Updates
 
-At startup the GUI asks the GitHub API over HTTPS whether a newer release of this repository
-exists. It does not download or install anything: when an update exists, it opens the release page
-in the browser, and you download and verify the package yourself.
+At startup the GUI asks the GitHub API over HTTPS for this repository's releases and looks for a
+newer release of this edition (`v` tags; the Goose port's `goose-v` releases are skipped). When one
+exists, the Settings menu and a badge in the top bar offer it; nothing is downloaded until you choose
+it. Choosing it downloads the release's `RageForge-gui-win-x64.zip` from GitHub over HTTPS and
+unpacks it; a second choice, Apply Update & Restart, copies it over the installation after the
+program exits and starts it again. The archive is not signed: HTTPS to GitHub is the integrity check.
+Run from a git checkout, the update instead runs `git pull --ff-only` on the checkout's branch and
+rebuilds with `dotnet build`.
