@@ -14,6 +14,7 @@ import tests.gui_render_test;
 
 fn main() {
     test_zlib();
+    test_zlib_cases();
     test_rpf9();
     test_carve();
     test_awc();

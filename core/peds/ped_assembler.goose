@@ -73,7 +73,7 @@ fn cloth(mask: const u8[:], out: u8[>..]&) {
     push_n(out, 0, mask.len);
     var o = 0;
     while o + 3 < mask.len {
-        let v = clamp(CLOTH_FLOOR + mask[o + 1] * CLOTH_RANGE, 0.0, 255.0) as u8;
+        let v = clamp(CLOTH_FLOOR + mask[o + 1] * CLOTH_RANGE, 0.0, 255.0) as! u8;   // truncates, as C#'s (byte) cast does
         out[start + o] = v;
         out[start + o + 1] = v;
         out[start + o + 2] = v;

@@ -416,7 +416,7 @@ fn encode_tone(frames: i64, packets: u8[][>..]&, pcm_out: i16[>..]&) {
     for f in frames {
         for i in 960 {
             let t = (f * 960 + i) / 48000.0;
-            pcm[i] = (sin(t * 440.0 * 6.283185307179586) * 12000.0) as i16;
+            pcm[i] = round(sin(t * 440.0 * 6.283185307179586) * 12000.0) as i16;
         }
         pcm_out.append(pcm);
         let n = opus_encode(enc, pcm[0], 960, buf[0], 1500);

@@ -1,3 +1,4 @@
+import core.bytes;
 import core.zlib;
 import tests.check;
 
@@ -51,4 +52,27 @@ fn test_zlib() {
 
     check::that(zlib::header_ok(0x78, 0x9c), "zlib header 789c");
     check::that(!zlib::header_ok(0x78, 0x00), "zlib header 7800");
+}
+
+// Overlapping matches (distances 1-7, runs up to 258), Huffman-only, RLE
+// and fixed-code streams, and back-references at the 32 KiB window edge,
+// each at levels 1, 6 and 9.
+fn test_zlib_cases() {
+    let file = embed_file("data/zlib_cases.bin");
+    let n = bytes::u32le(file, 0) as i64;
+    var at = 4;
+    var out: u8[>..] = [];
+    var ok = 0;
+    for k in n {
+        let zl = bytes::u32le(file, at) as i64;
+        let rl = bytes::u32le(file, at + 4) as i64;
+        at += 8;
+        let z = file[at..at + zl];
+        let raw = file[at + zl..at + zl + rl];
+        at += zl + rl;
+        out.clear();
+        let used, st = zlib::inflate(z, out);
+        if st == zlib::OK && used == zl && out == raw { ok++; } else { print("zlib case ", k, " status ", st); }
+    }
+    check::eq(ok, n, "zlib cases decode exactly");
 }

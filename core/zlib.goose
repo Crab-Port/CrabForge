@@ -14,8 +14,8 @@ let OK = 0;
 let NEED_INPUT = 1;
 let BAD = 2;
 
-let FAST_BITS = 10;
-let FAST_SIZE = 1024;
+let FAST_BITS = 11;
+let FAST_SIZE = 2048;
 
 // Canonical Huffman code: counts per length and symbols in code order, as
 // in zlib's puff, plus a direct table for codes up to FAST_BITS long.
@@ -42,7 +42,20 @@ fn header_ok(a: u8, b: u8) -> bool {
         && ((a as i64) << 8 | b) % 31 == 0
 }
 
+// Tops the bit buffer up to at least 56 bits. With 8 bytes of input left it
+// is one unaligned 64-bit load: the bits above the count are the next
+// bytes' own bits, so ORing them in again on the next refill changes nothing.
 fn fill(b: Bits&) {
+    let p = b.pos;
+    if p + 8 <= b.src.len {
+        let s = b.src[p..p + 8];
+        let v = s[0] | (s[1] as u64) << 8 | (s[2] as u64) << 16 | (s[3] as u64) << 24
+              | (s[4] as u64) << 32 | (s[5] as u64) << 40 | (s[6] as u64) << 48 | (s[7] as u64) << 56;
+        b.buf |= v << b.cnt;
+        b.pos = p + ((63 - b.cnt) >> 3);
+        b.cnt |= 56;
+        return;
+    }
     while b.cnt <= 56 && b.pos < b.src.len {
         b.buf |= (b.src[b.pos] as u64) << b.cnt;
         b.pos++;
@@ -126,21 +139,100 @@ fn bits(b: Bits&, n: i64) -> u64 {
     return v;
 }
 
-fn codes(b: Bits&, lit: const Huff&, dist: const Huff&, out: u8[>..]&) -> bool {
+// The block's symbols until end-of-block. `start` is where this stream's
+// output begins in `out`: a distance may not reach back past it.
+//
+// The bit state lives in locals here: in the C, every output byte is a store
+// through a byte pointer, which may alias the Bits struct, so state kept in
+// the struct would be reloaded after each byte. The slow paths go through
+// `b`, synced around them.
+fn codes(b: Bits&, lit: const Huff&, dist: const Huff&, out: u8[>..]&, start: i64) -> bool {
+    let src = b.src;
+    var pos = b.pos;
+    var buf = b.buf;
+    var cnt = b.cnt;
+    fn save() { b.pos = pos; b.buf = buf; b.cnt = cnt; }
+    fn load() { pos = b.pos; buf = b.buf; cnt = b.cnt; }
+    // Tops the buffer up to 56+ bits; see fill() for why the overlap is harmless.
+    fn refill() {
+        if pos + 8 <= src.len {
+            let w = src[pos..pos + 8];
+            let v = w[0] | (w[1] as u64) << 8 | (w[2] as u64) << 16 | (w[3] as u64) << 24
+                  | (w[4] as u64) << 32 | (w[5] as u64) << 40 | (w[6] as u64) << 48 | (w[7] as u64) << 56;
+            buf |= v << cnt;
+            pos += (63 - cnt) >> 3;
+            cnt |= 56;
+        } else {
+            save();
+            fill(b);
+            load();
+        }
+    }
+    fn slow(h: const Huff&) -> i64 {
+        save();
+        let v = decode(b, h);
+        load();
+        return v;
+    }
     loop {
-        let sym = decode(b, lit);
-        if sym < 0 || b.short { return false; }
-        if sym < 256 { out.push(sym as! u8); continue; }
-        if sym == 256 { return true; }
+        // 56+ bits cover a literal/length code (15) and its extra bits (5);
+        // a second refill covers the distance code (15) and its extra bits (13).
+        if cnt < 20 { refill(); }
+        var sym = 0;
+        let e = lit.fast[(buf & (FAST_SIZE - 1)) as! i64] as i64;
+        let n = e >> 9;
+        if n != 0 && n <= cnt {
+            buf >>= n;
+            cnt -= n;
+            sym = e & 511;
+        } else {
+            sym = slow(lit);
+            if sym < 0 || b.short { save(); return false; }
+        }
+        if sym < 256 {
+            out.push(sym as! u8);
+            continue;
+        }
+        if sym == 256 { save(); return true; }
         let li = sym - 257;
-        if li >= 29 { return false; }
-        let len = LEN_BASE[li] + bits(b, LEN_EXTRA[li]) as i64;
-        let ds = decode(b, dist);
-        if ds < 0 || ds >= 30 { return false; }
-        let d = DIST_BASE[ds] + bits(b, DIST_EXTRA[ds]) as i64;
-        if d > out.len { return false; }
-        var from = out.len - d;
-        for k in len { out.push(out[from + k]); }
+        if li >= 29 { save(); return false; }
+        let le = LEN_EXTRA[li] as i64;
+        if cnt < le { b.short = true; save(); return false; }
+        let len = LEN_BASE[li] + (buf & (((1 as u64) << le) - 1)) as i64;
+        buf >>= le;
+        cnt -= le;
+        if cnt < 28 { refill(); }
+        var ds = 0;
+        let de0 = dist.fast[(buf & (FAST_SIZE - 1)) as! i64] as i64;
+        let dn = de0 >> 9;
+        if dn != 0 && dn <= cnt {
+            buf >>= dn;
+            cnt -= dn;
+            ds = de0 & 511;
+        } else {
+            ds = slow(dist);
+            if b.short { save(); return false; }
+        }
+        if ds < 0 || ds >= 30 { save(); return false; }
+        let de = DIST_EXTRA[ds] as i64;
+        if cnt < de { b.short = true; save(); return false; }
+        let d = DIST_BASE[ds] + (buf & (((1 as u64) << de) - 1)) as i64;
+        buf >>= de;
+        cnt -= de;
+        if d > out.len - start { save(); return false; }
+        let from = out.len - d;
+        if d >= len {
+            out.append(out[from..from + len]);
+        } else {
+            // An overlapping match repeats the last d bytes: each append copies
+            // all that is there so far, so a run doubles instead of going byte by byte.
+            var left = len;
+            while left > 0 {
+                let chunk = min(left, out.len - from);
+                out.append(out[from..from + chunk]);
+                left -= chunk;
+            }
+        }
     }
 }
 
@@ -189,12 +281,26 @@ fn dynamic_tables(b: Bits&, lit: Huff&, dist: Huff&) -> bool {
 
 fn fail(b: const Bits&) -> i64 { if b.short { NEED_INPUT } else { BAD } }
 
+// Adler-32, eight bytes per step so the loop overhead is paid once per
+// eight sequential updates.
 fn adler32(data: const u8[:]) -> u32 {
     var a: u32 = 1;
     var s: u32 = 0;
     var i = 0;
     while i < data.len {
         let end = min(data.len, i + 5552);
+        while i + 8 <= end {
+            let c = data[i..i + 8];
+            a += c[0]; s += a;
+            a += c[1]; s += a;
+            a += c[2]; s += a;
+            a += c[3]; s += a;
+            a += c[4]; s += a;
+            a += c[5]; s += a;
+            a += c[6]; s += a;
+            a += c[7]; s += a;
+            i += 8;
+        }
         while i < end { a += data[i]; s += a; i++; }
         a %= 65521;
         s %= 65521;
@@ -231,10 +337,10 @@ fn inflate(src: const u8[:], out: u8[>..]&) -> i64, i64 {
             b.pos += len;
         } else if kind == 1 {
             fixed_tables(lit, dist);
-            if !codes(b, lit, dist, out) { return 0, fail(b); }
+            if !codes(b, lit, dist, out, start) { return 0, fail(b); }
         } else if kind == 2 {
             if !dynamic_tables(b, lit, dist) { return 0, fail(b); }
-            if !codes(b, lit, dist, out) { return 0, fail(b); }
+            if !codes(b, lit, dist, out, start) { return 0, fail(b); }
         } else {
             return 0, fail(b);
         }
