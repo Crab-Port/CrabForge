@@ -8,22 +8,25 @@ namespace stores;
 struct Release { version: const u8[:], date: const u8[:], title: const u8[:], first: i64, count: i64 }
 
 let RELEASES = [
-    Release { version: "v1.0.0", date: "Current Release", title: "Goose Edition: Linux & Windows, Faster Indexing", first: 0, count: 6 },
-    Release { version: "v0.9.1", date: "Previous Release", title: "Audio Switching Stability & Radio Tab Polish", first: 6, count: 3 },
-    Release { version: "v0.9.0", date: "Previous Release", title: "CrabForge Rebrand, Standalone Audio & Radio Tabs", first: 9, count: 4 },
-    Release { version: "v0.8.3.5", date: "Previous Release", title: "Find in List, Reveal in Archive, Rename Hotkey & Audio Fix", first: 13, count: 4 },
-    Release { version: "v0.8.3.4", date: "Previous Release", title: "Presets, Tag Packs, 3D Mesh Filter & Audio Auto-Start", first: 17, count: 5 },
-    Release { version: "v0.8.3.3", date: "Previous Release", title: "Silent Updater & Update Check Cooldown", first: 22, count: 2 },
-    Release { version: "v0.8.3.2", date: "Previous Release", title: "Audio Waveform, Batch Rename & Color Tags", first: 24, count: 3 },
-    Release { version: "v0.8.3.1", date: "Previous Release", title: "Two-Step Updater & Explorer Polish", first: 27, count: 3 },
-    Release { version: "v0.8.3", date: "Previous Release", title: "Visual Gallery Browser, Datamining Tools & Disk Cache", first: 30, count: 5 },
-    Release { version: "v0.8.2", date: "Previous Release", title: "Virtualized Gallery, #td Thumbnails & Extension Filter Chips", first: 35, count: 4 },
-    Release { version: "v0.8.1", date: "Previous Release", title: "Gallery Mode, Explorer Polish & Inline Audio/Video Preview", first: 39, count: 3 },
-    Release { version: "v0.8.0", date: "Previous Release", title: "3D World Streaming, Ped Assembly & Favorites Manager", first: 42, count: 3 },
+    Release { version: "v1.0.1", date: "Current Release", title: "Linux Opus Fix & Complete Updates", first: 0, count: 2 },
+    Release { version: "v1.0.0", date: "Previous Release", title: "Goose Edition: Linux & Windows, Faster Indexing", first: 2, count: 6 },
+    Release { version: "v0.9.1", date: "Previous Release", title: "Audio Switching Stability & Radio Tab Polish", first: 8, count: 3 },
+    Release { version: "v0.9.0", date: "Previous Release", title: "CrabForge Rebrand, Standalone Audio & Radio Tabs", first: 11, count: 4 },
+    Release { version: "v0.8.3.5", date: "Previous Release", title: "Find in List, Reveal in Archive, Rename Hotkey & Audio Fix", first: 15, count: 4 },
+    Release { version: "v0.8.3.4", date: "Previous Release", title: "Presets, Tag Packs, 3D Mesh Filter & Audio Auto-Start", first: 19, count: 5 },
+    Release { version: "v0.8.3.3", date: "Previous Release", title: "Silent Updater & Update Check Cooldown", first: 24, count: 2 },
+    Release { version: "v0.8.3.2", date: "Previous Release", title: "Audio Waveform, Batch Rename & Color Tags", first: 26, count: 3 },
+    Release { version: "v0.8.3.1", date: "Previous Release", title: "Two-Step Updater & Explorer Polish", first: 29, count: 3 },
+    Release { version: "v0.8.3", date: "Previous Release", title: "Visual Gallery Browser, Datamining Tools & Disk Cache", first: 32, count: 5 },
+    Release { version: "v0.8.2", date: "Previous Release", title: "Virtualized Gallery, #td Thumbnails & Extension Filter Chips", first: 37, count: 4 },
+    Release { version: "v0.8.1", date: "Previous Release", title: "Gallery Mode, Explorer Polish & Inline Audio/Video Preview", first: 41, count: 3 },
+    Release { version: "v0.8.0", date: "Previous Release", title: "3D World Streaming, Ped Assembly & Favorites Manager", first: 44, count: 3 },
 ];
 
 // Each release's highlights are HIGHLIGHTS[first..first + count].
 let HIGHLIGHTS = [
+    "On Linux the GUI loads the Opus library by its runtime name (libopus.so.0), so it starts with only libopus0 or opus installed, without the development package.",
+    "Updates also install the release's licenses folder, as the C# updater copied every folder.",
     "Rewritten in Goose: one native program for Linux and Windows. Indexes, favorites, labels, colors, presets and settings carry over from the C# edition, and both editions read each other's index caches.",
     "Faster indexing: scanning and naming use every core, and a new zlib decoder outruns system zlib on game data. Loading the index, looking up names and searching are several times faster than in 0.9.1, with less memory.",
     "The model lookup and character library are saved beside the index, so World and Peds open without rebuilding them.",

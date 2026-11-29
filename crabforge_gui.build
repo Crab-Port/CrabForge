@@ -1,1 +1,5 @@
 c_sources = ["native/platform.c", "native/dialog.c", "native/window.c"];
+// Opus by its soname: the bare libopus.so is only in the -dev/-devel packages,
+// and a library that fails to load stops the program at start.
+dylibs_linux = ["opus=libopus.so.0"];
+dylibs_windows = ["opus=opus"];

@@ -1,5 +1,6 @@
 import std;
 import core.update.updater;
+import core.fsutil;
 import tests.check;
 
 fn ::test_update() {
@@ -26,4 +27,26 @@ fn ::test_update() {
     check::that(info.asset_url.len > 0, "update finds this platform's asset");
     var none = update::Info { .. };
     check::that(!update::pick_release(buf, "0.9.3", none), "update nothing newer");
+
+    // Installing replaces the program's files and brings the archive's folders along.
+    let root = check::tmp("crabforge_update_install");
+    var src: u8[>..] = [];
+    fsutil::join(src, root, "unpacked");
+    var dst: u8[>..] = [];
+    fsutil::join(dst, root, "app");
+    var src_lic: u8[>..] = [];
+    fsutil::join(src_lic, src, "licenses");
+    for d in [root[..], src[..], src_lic[..], dst[..]] { make_dir(d); }
+    let new_exe = str(src, "/crabforge");
+    let new_lic = str(src_lic, "/SDL-LICENSE.txt");
+    let old_exe = str(dst, "/crabforge");
+    assert(write_file(new_exe, "new program") && write_file(new_lic, "licence text") && write_file(old_exe, "old program"));
+    check::that(update::install_files(src, dst), "update installs the archive");
+    var got: u8[>..] = [];
+    check::that(read_file(old_exe, got) && got == "new program", "update replaces the program");
+    let installed_lic = str(dst, "/licenses/SDL-LICENSE.txt");
+    got.clear();
+    check::that(read_file(installed_lic, got) && got == "licence text", "update installs the licenses folder");
+    for f in [new_exe[..], new_lic[..], old_exe[..], installed_lic[..]] { delete_file(f); }
+    for d in [str(dst, "/licenses")[..], src_lic[..], src[..], dst[..], root[..]] { delete_dir(d); }
 }

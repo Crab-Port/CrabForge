@@ -40,6 +40,11 @@ jobs:
           cp README.md LICENSE COPYING THIRD_PARTY_NOTICES.md dist/
           if [ "$RUNNER_OS" = "Linux" ]; then
             cp packaging/linux/crabforge.png packaging/linux/io.github.crabport.CrabForge.desktop dist/
+            # Both programs must open Opus by its soname: the bare libopus.so is
+            # only in the -dev packages, and a missing library stops a program at start.
+            for b in dist/crabforge_gui dist/crabforge; do
+              grep -q 'libopus\.so\.0' "$b" || { echo "$b does not load libopus.so.0 (add it to its .build file)"; exit 1; }
+            done
           fi
           mkdir -p dist/licenses
           for f in Goose-LICENSE.txt SDL-LICENSE.txt Nuklear-LICENSE.txt opus-COPYING.txt silicon-rans-LICENSE.txt \

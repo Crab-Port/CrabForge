@@ -20,7 +20,7 @@ import core.fsutil;
 import core.platform;
 namespace update;
 
-let VERSION = "1.0.0";
+let VERSION = "1.0.1";
 let REPOSITORY = "Crab-Port/CrabForge";
 let RELEASES_PAGE = "https://github.com/Crab-Port/CrabForge/releases";
 let TAG_PREFIX = "goose-v";
@@ -291,21 +291,51 @@ fn apply<F>(info: const Info&) -> u8[>..] {
     if platform::run(untar) != 0 { err.append("cannot unpack the update"); return err; }
     var names: u8[>..] = [];
     if !list_dir(unpacked, names) { err.append("the update archive is empty"); return err; }
+    let ok = install_files(unpacked, dir);
+    delete_file(archive);
+    if !ok { err.append("cannot replace the program's files (is the folder writable?)"); }
+    return err;
+}
+
+// Moves an unpacked release into the program's folder `dir`: its files, and
+// the files of its folders (licenses/), making those folders as needed.
+// False when a file could not be replaced.
+// shortcut: folders one level deep, as the release archives have; recurse if they nest deeper.
+fn install_files(unpacked: const u8[:], dir: const u8[:]) -> bool {
+    var failed = false;
+    fn move_files(src: const u8[:], dst: const u8[:]) {
+        var files: u8[>..] = [];
+        if !list_dir(src, files) { failed = true; return; }
+        var a: u8[>..] = [];
+        var b: u8[>..] = [];
+        each_split(files, '\n') {
+            if it.len > 0 && !failed {
+                a.clear();
+                fsutil::join(a, src, it);
+                b.clear();
+                fsutil::join(b, dst, it);
+                if !is_dir(a) && !replace_file(a, b) { failed = true; }
+            }
+        };
+    }
+    move_files(unpacked, dir);
+    var names: u8[>..] = [];
+    if !list_dir(unpacked, names) { return false; }
     var from: u8[>..] = [];
     var to: u8[>..] = [];
-    var failed = false;
     each_split(names, '\n') {
         if it.len > 0 && !failed {
             from.clear();
             fsutil::join(from, unpacked, it);
-            to.clear();
-            fsutil::join(to, dir, it);
-            if !is_dir(from) && !replace_file(from, to) { failed = true; }
+            if is_dir(from) {
+                to.clear();
+                fsutil::join(to, dir, it);
+                if !is_dir(to) { make_dir(to); }
+                move_files(from, to);
+            }
         }
     };
-    delete_file(archive);
-    if failed { err.append("cannot replace the program's files (is the folder writable?)"); }
-    return err;
+    return !failed;
 }
 
 // Starts the updated program; the caller exits right after.
