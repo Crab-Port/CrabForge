@@ -15,7 +15,10 @@ runs:
         sudo apt-get install -y --no-install-recommends cmake ninja-build libopus0 libopus-dev \
           libx11-dev libxext-dev libxrandr-dev libxcursor-dev libxi-dev libxss-dev libxtst-dev \
           libxkbcommon-dev libwayland-dev wayland-protocols libegl1-mesa-dev libgl1-mesa-dev \
-          libdrm-dev libgbm-dev libasound2-dev libpulse-dev libpipewire-0.3-dev libudev-dev libdbus-1-dev
+          libdrm-dev libgbm-dev libasound2-dev libpulse-dev libpipewire-0.3-dev libudev-dev libdbus-1-dev \
+          libvulkan1 mesa-vulkan-drivers
+        # mesa-vulkan-drivers brings lavapipe, a CPU Vulkan driver: the runner has no GPU, and
+        # the GUI's GPU test needs a device to create and draw every pipeline.
     - name: libopus (Windows)
       if: runner.os == 'Windows'
       shell: pwsh
