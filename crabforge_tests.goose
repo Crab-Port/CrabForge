@@ -1,0 +1,16 @@
+// Runs every CrabForge test: goose crabforge_tests.goose
+import tests.check;
+import tests.zlib_test;
+import tests.rpf9_test;
+import tests.carve_test;
+import tests.awc_test;
+import tests.shaders_test;
+
+fn main() {
+    test_zlib();
+    test_rpf9();
+    test_carve();
+    test_awc();
+    test_shaders();
+    check::finish();
+}

@@ -1,0 +1,97 @@
+# Porting RageForge (C#) to CrabForge (Goose)
+
+The C# sources stay under `src/` and `tests/RageForge.Core.Tests/` until the
+port is complete; they are the reference. Port behaviour exactly: same
+formats, same heuristics, same constants, same output text. Where C# relied
+on a library, the Goose side either reimplements it in Goose or binds the
+system C library through `extern "lib" { }`.
+
+## Toolchain
+
+* Compiler: `goose` (on PATH, built from `~/projects/crabforge/goose`).
+* Language docs: `~/projects/crabforge/goose/docs/tutorial.md` (read first),
+  `reference.md` (look things up), `stdlib.md` (library), `goose_spec.md`.
+* Run all tests: `goose crabforge_tests.goose` from the repo root.
+* No .NET SDK is installed; the C# cannot be run. Port its xunit tests to
+  Goose tests instead.
+
+## Layout
+
+```
+crabforge.goose            CLI root (fn main)
+crabforge_gui.goose        GUI root
+crabforge_tests.goose      test root: imports tests/*_test.goose, calls each test_<area>()
+core/bytes.goose           bounds-safe LE/BE reads, half floats, C strings  (namespace bytes)
+core/zlib.goose            zlib/DEFLATE decoder                             (namespace zlib)
+core/<area>/<file>.goose   one Goose file per C# file, roughly             (namespace <area>)
+tests/check.goose          check::that / check::eq / check::finish
+tests/<area>_test.goose    fn test_<area>() { ... }
+tests/data/                small synthetic fixtures (never game files)
+```
+
+Imports are resolved from the repo root, because every root file sits there:
+`import core.ttpf.store;`, `import tests.check;`.
+
+Namespaces, one per C# folder: `rpf9`, `carve`, `ttpf`, `imaging`, `awc`
+(Audio; `audio` is taken by the gfx package), `model`, `peds`, `world`,
+`shaders`, `index`, `video`, `hashing`.
+
+## Conventions
+
+* **Untrusted input never aborts.** Indexing out of range aborts a Goose
+  program; C# threw and something caught it. Read file data only through
+  `bytes::u32le(d, at)` and friends (0 when out of range) or check
+  `bytes::fits(d, at, n)` before slicing or indexing with a value that came
+  from the file. A parse that C# would have failed with an exception returns
+  `false` (trailing `bool`) or an empty result instead.
+* **Classes become structs + free functions.** Methods become `fn
+  name(self: T&, ...)`, called with UFCS. `List<T>` is `T[>..]`; a string is
+  `u8[>..]` while built and `u8[]` (or `u8[..N]` when it must be indexable
+  inside an array element) when stored. `string?` is an empty string.
+  Nullable results are `T?` (a reference) or a trailing `bool`.
+* **Exceptions:** `throw new InvalidDataException(msg)` in a parser becomes
+  returning `false`; where the message reaches the user (CLI), return it as a
+  `u8[>..]` error string alongside the result.
+* **Formatting:** C# `x.ToString("x")` is `format_uint(out, x, 16)` or
+  similar in `std` (see stdlib.md "Rendering text"); keep the same output text.
+* **Parallel.For / threads:** port sequentially first unless the brief says
+  otherwise. Goose threads (`thread_fn`) need `goose build`, not `goose run`.
+* **Syntax traps** found so far:
+  * `x as u32 & m` parses `u32&` as a reference type: write `(x as u32) & m`.
+  * A local declared without a value is "used before assigned": write
+    `var h = default<Huff>();`.
+  * Redundant casts warn; keep the build warning-free.
+  * `return v from f` must be provably inside `f` on every compile-time path;
+    a status flag is often simpler.
+  * Root files share one global namespace: two test files each defining
+    `fn put32` collide. Put a test file's helpers in a namespace of its own
+    (`namespace model_test;`) or in `check::`.
+  * Any `thread_fn` reachable from main makes `goose run` refuse the whole
+    program. Keep core sequential; parallel variants live in their own file
+    (`core/carve/parallel.goose`) imported only by the CLI and GUI roots.
+  * `os` functions are global: `read_file(...)`, not `os::read_file(...)`.
+* **Native C** lives in `native/platform.c`, bound in `core/platform.goose`
+  (`platform::stat(path) -> FileInfo { size, mtime_ns }, bool`). Every root
+  file needs the sidecar: copy `crabforge_tests.build` to `<root>.build`
+  (drop its `dylibs_*` lines if the root does not import core/awc/decoder).
+* Comment the why, never the what. No banner comments, no commented-out code.
+* Every ported module gets tests in `tests/<area>_test.goose`: port the C#
+  xunit tests that cover it, plus a check for each non-trivial parser on a
+  synthetic fixture.
+
+## Core APIs already ported
+
+* `core/carve/carver.goose`: `carve::Entry` (offset, csize, usize, raw_size,
+  first, count, kind, sub, ext), `carve::ZStream`, `carve::Kind`,
+  `carve::scan_archive(path, entries&, table&) { done, total => ... }`.
+  An entry's streams are `table[e.first..e.first + e.count]`.
+* `core/carve/resource.goose`: `carve::load(path, streams, sys&, gfx&,
+  with_gfx)`, `carve::read_all(path, entry, table, out&)`, `carve::Res {
+  sys, gfx }` (views) with `u16at/u32at/u64at/f32at/sys_off/gfx_off` (offset
+  or -1), `carve::find_resource_name(sys) -> name, tag` (empty when absent).
+  The C# `RageResource res` parameter becomes `r: carve::Res`.
+* `core/fsutil.goose`: `fsutil::find_files(root, ".ttpf", out&)` appends
+  matching paths one per line; `fsutil::join(out&, dir, name)`.
+* `core/hashing/joaat.goose`: `hashing::joaat(text) -> u32`.
+* `core/awc/*`, `core/shaders/*`, `core/video/bk2.goose`, `core/ttpf/*`,
+  `core/imaging/*`: see the signatures at the top of each file.
