@@ -472,11 +472,12 @@ pre code {
   display: flex;
   flex-direction: column;
   gap: var(--space-3);
-  max-width: 560px;
+  max-width: 720px;
   pointer-events: auto;
 }
 
 .jelly-summary {
+  max-width: 56ch;
   font-size: var(--text-base);
   line-height: 1.5;
   color: var(--text-subtle);
