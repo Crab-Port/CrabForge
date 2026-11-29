@@ -10,6 +10,7 @@ import core.peds.ped_library;
 import core.peds.face_presets;
 import core.peds.ped_assembler;
 import tests.check;
+import tests.fixtures;
 namespace peds_test;
 
 let SYS: u64 = 0x50000000;
@@ -198,9 +199,73 @@ fn test_textures() {
     check::that(shade.len == 8 && shade[0] == 110 && shade[3] == 255 && shade[4] == 206, str("cloth shade: ", shade));
 }
 
+
+let CATALOG_HASH: u64 = 0x1111222233334444;   // the 32x32 RGBA8 texture in data/ttpf_store.bin
+let HEAD = "cs_testguy_head_mr1_lat_000_m_full";
+
+fn test_assemble() {
+    let root = check::tmp("crabforge_peds_test");
+    fixtures::remove_tree(root);
+    assert(make_dir(root));
+    let game = str(root, "/game");
+    let textures = str(root, "/textures");
+    assert(make_dir(game) && make_dir(textures));
+
+    // Every piece is the synthetic drawable; the head and hand have no texture of their own.
+    var file: u8[>..] = [];
+    fixtures::rpf_begin(file);
+    let names = [HEAD, "cs_testguy_shirtcasual_mr1_000_full", "hand_mr1_000_nude_cull", "feet_mr1_000_nude_cull"];
+    for n, k in names {
+        var sys: u8[>..] = [];
+        var gfx: u8[>..] = [];
+        fixtures::named_drawable(sys, gfx, n, k == 1 || k == 3);
+        fixtures::rpf_add(file, sys, gfx);
+    }
+    assert(write_file(str(game, "/peds.rpf"), file));
+    var ix = index::Index { .. };
+    index::index_game(ix, game, str(root, "/index")) { msg => };
+    check::eq(ix.entries.len, 4, "ped game entries");
+
+    var lib = peds::PedLibrary { .. };
+    peds::build_peds(lib, ix);
+    check::eq(lib.characters.len, 1, "ped game characters");
+    if lib.characters.len != 1 { return; }
+    let c = lib.characters[0];
+    check::that(peds::character_name(lib, c) == "cs_testguy" && c.body == "mr1", "ped game character");
+    check::that(piece_names(lib, ix, c) == str(HEAD, "|cs_testguy_shirtcasual_mr1_000_full|hand_mr1_000_nude_cull|feet_mr1_000_nude_cull|"),
+                str("ped game pieces: ", piece_names(lib, ix, c)));
+
+    assert(write_file(str(textures, "/a.ttpf"), embed_file("data/ttpf_store.bin")));
+    var catalog = model::TextureCatalog { .. };
+    model::build_catalog(catalog, textures, 0);
+    var faces = peds::FacePresets { .. };
+    faces.by_drawable.insert(hashing::joaat(HEAD), peds::FaceTextures { albedo: CATALOG_HASH, normal: 0 });
+
+    var set = model::MeshSet { .. };
+    var source: u8[>..] = [];
+    peds::assemble_ped(set, lib, c, ix, game, catalog, faces, source);
+    check::eq(set.meshes.len, 4, "every piece loaded");
+    var groups_ok = set.meshes.len == 4;
+    for m, k in set.meshes { if m.group != k { groups_ok = false; } }
+    check::that(groups_ok, "each mesh's group is its piece");
+    check::that(source == HEAD, "the head wears its own face");
+    check::eq(peds::textured(set), 4, "every piece ends up textured");
+    if set.meshes.len == 4 {
+        let head = set.meshes[0];
+        check::that(head.texture >= 0 && head.texture_hash == CATALOG_HASH && set.textures[head.texture].key == CATALOG_HASH,
+                    "the face preset's albedo is on the head");
+        let hand = set.meshes[2];
+        check::that(hand.texture >= 0 && hand.texture_hash == (peds::SKIN_KEY ^ CATALOG_HASH) && set.textures[hand.texture].width == 4,
+                    "bare skin gets the face's skin tone");
+        check::that(set.meshes[1].texture_name == "test_tex" && set.meshes[3].texture_name == "test_tex", "textured pieces keep their own");
+    }
+    fixtures::remove_tree(root);
+}
+
 fn ::test_peds() {
     peds_test::test_faces();
     peds_test::test_split();
     peds_test::test_library();
     peds_test::test_textures();
+    peds_test::test_assemble();
 }

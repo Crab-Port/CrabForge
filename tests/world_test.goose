@@ -3,6 +3,7 @@ import os;
 import math;
 import vec;
 import binary;
+import core.bytes;
 import core.zlib;
 import core.rpf9.header;
 import core.carve.kind;
@@ -25,6 +26,7 @@ import core.world.scene;
 import core.world.scene_batcher;
 import core.world.scene_export;
 import tests.check;
+import tests.fixtures;
 namespace world_test;
 
 let SYS: u64 = 0x50000000;
@@ -454,41 +456,17 @@ fn test_cache() {
     check::that(n0 == "1,234,567 999 0", "N0 formatting");
 }
 
-// A zlib stream of stored blocks, which the carver inflates like any other.
-fn zstored(data: const u8[:]) -> u8[>..] {
-    var z: u8[>..] = [];
-    z.push(0x78);
-    z.push(0x01);
-    var at = 0;
-    loop {
-        let n = min(data.len - at, 65535);
-        z.push(if at + n == data.len { 1 } else { 0 });
-        binary::write_u16le(z, n as u16);
-        binary::write_u16le(z, (~n & 0xffff) as u16);
-        z.append(data[at..at + n]);
-        at += n;
-        if at == data.len { break; }
-    }
-    binary::write_u32be(z, zlib::adler32(data));
-    return z;
-}
-
-// The first 0x18 bytes a carved resource page starts with.
-fn resource_head(sys: u8[:], version: u32) {
-    for c, i in "0DRP" { sys[0x10 + i] = c; }
-    put32(sys, 0x14, version);
-}
-
 fn drawable_sys() -> u8[>..] {
     var sys = zeros(0x400);
-    resource_head(sys, 0x2b);
+    fixtures::resource_head(sys, 0x2b);
     for c, i in "xa_tower_big_01.#dr" { sys[0x100 + i] = c; }
     return sys;
 }
 
-fn placement_sys() -> u8[>..] {
+// Two entities of `archetype` at (10, 20, 30) and (30, 40, 30).
+fn placement_sys(archetype: const u8[:]) -> u8[>..] {
     var sys = zeros(0x400);
-    resource_head(sys, 0x2b);
+    fixtures::resource_head(sys, 0x2b);
     let table = 0x100;
     let entities = 0x200;
     put64(sys, 0x38, ptr(table));
@@ -501,7 +479,10 @@ fn placement_sys() -> u8[>..] {
         putf(sys, b + 0x38, 10.0 + 20 * i);
         putf(sys, b + 0x3c, 20.0 + 20 * i);
         putf(sys, b + 0x40, 30.0);
-        put32(sys, b + 0x44, hashing::joaat("xa_tower_big_01"));
+        putf(sys, b + 0x1c, 1.0);
+        putf(sys, b + 0x54, 1.0);
+        putf(sys, b + 0x58, 1.0);
+        put32(sys, b + 0x44, hashing::joaat(archetype));
     }
     return sys;
 }
@@ -513,41 +494,13 @@ fn game_archive() -> u8[>..] {
     for c, i in rpf9::MAGIC { file[i] = c; }
     put32(file, 0x04, 0x1c0);
     var arch = archetype_sys();
-    resource_head(arch, 0x2b);
+    fixtures::resource_head(arch, 0x2b);
     let xml = "<?xml version=\"1.0\"?><CMapTypes><name>xa_tower</name></CMapTypes>";
     for k in 4 {
-        let z = match k { 0 => zstored(drawable_sys()), 1 => zstored(placement_sys()), 2 => zstored(arch), _ => zstored(xml) };
+        let z = match k { 0 => fixtures::zstored(drawable_sys()), 1 => fixtures::zstored(placement_sys("xa_tower_big_01")), 2 => fixtures::zstored(arch), _ => fixtures::zstored(xml) };
         for c, i in z { file[RPF_STREAMS[k] + i] = c; }
     }
     return file;
-}
-
-fn remove_tree(root: const u8[:]) {
-    var files: u8[>..] = [];
-    var dirs: u8[>..] = [];
-    var names: u8[>..] = [];
-    var queue: u8[>..] = [];
-    queue.append(root);
-    queue.push('\n');
-    var at = 0;
-    while at < queue.len {
-        let nl = at + find(queue[at..], "\n");
-        dirs.append(queue[at..nl]);
-        dirs.push('\n');
-        names.clear();
-        if list_dir(queue[at..nl], names) {
-            each_split(names, '\n') {
-                if it.len > 0 {
-                    let p = str(queue[at..nl], "/", it);
-                    if is_dir(p) { queue.append(p); queue.push('\n'); } else { delete_file(p); }
-                }
-            };
-        }
-        at = nl + 1;
-    }
-    let parts = split(dirs, '\n');
-    var k = parts.len - 1;
-    while k >= 0 { if parts[k].len > 0 { delete_dir(parts[k]); } k--; }
 }
 
 fn count_with(lines: const u8[:], what: const u8[:]) -> i64 {
@@ -865,8 +818,95 @@ fn test_scene() {
     check::that(missing == 3 && instances.len == 0, "export collects no missing models");
 }
 
+
+// A game folder with one archive: the synthetic drawable and a placement
+// of two of it. Fills the index, model lookup and placement from it.
+fn scene_game(game: const u8[:], index_dir: const u8[:], ix: index::Index&, ml: index::ModelLookup&, mp: world::MapPlacement&) {
+    assert(make_dir(game));
+    var file: u8[>..] = [];
+    fixtures::rpf_begin(file);
+    var sys: u8[>..] = [];
+    var gfx: u8[>..] = [];
+    fixtures::named_drawable(sys, gfx, "xa_box_01");
+    fixtures::rpf_add(file, sys, gfx);
+    fixtures::rpf_add(file, placement_sys("xa_box_01"), "");
+    assert(write_file(path_in(game, "a.rpf"), file));
+    index::index_game(ix, game, index_dir) { msg => };
+    index::build_model_lookup(ml, ix);
+    for e in ix.entries {
+        if e.tag != "mp" { continue; }
+        var page: u8[>..] = [];
+        var none: u8[>..] = [];
+        if carve::load(path_in(game, index::archive_path(ix, e)), index::streams_of(ix, e), page, none, false) {
+            world::parse_placement(res(page), mp);
+        }
+    }
+}
+
+fn test_scene_end_to_end() {
+    let game = scratch("scene_game");
+    var ix = index::Index { .. };
+    var ml = index::ModelLookup { .. };
+    var mp = world::MapPlacement { .. };
+    scene_game(game, scratch("scene_index"), ix, ml, mp);
+    check::eq(ix.entries.len, 2, "scene game: drawable and placement indexed");
+    var drawable = -1;
+    for e, i in ix.entries { if e.tag == "dr" { drawable = i; } }
+    check::that(drawable >= 0 && index::name(ix, ix.entries[drawable]) == "xa_box_01", "the synthetic drawable is named by itself");
+    check::that(drawable >= 0 && index::streams_of(ix, ix.entries[drawable]).len == 2, "the drawable has a system and a graphics stream");
+    check::eq(mp.entities.len, 2, "scene game placement entities");
+
+    var set = model::MeshSet { .. };
+    var sc = world::Scene { .. };
+    var reports = 0;
+    world::build_scene(sc, set, mp.entities, ml, ix, game, null) { done, total => reports++; };
+    check::eq(sc.missing_models, 0, "scene loads every model");
+    check::eq(sc.models.len, 1, "scene models");
+    check::eq(sc.instances.len, 2, "scene instances");
+    check::eq(set.meshes.len, 1, "scene meshes");
+    check::eq(reports, 1, "scene progress reported at the last model");
+    if sc.models.len == 1 {
+        let m = sc.models[0];
+        check::that(world::model_name(sc, m) == "xa_box_01", "scene model name");
+        check::that(near(m.center.x, 0.5) && near(m.center.y, 0.5) && near(m.radius, 0.70710677), "scene model bounds");
+        check::that(set.meshes.len == 1 && set.meshes[0].group == 0, "scene mesh group is its model");
+    }
+    check::eq(sc.batches.len, 1, "both instances bake into one batch");
+    check::that(sc.groups.len == 0 && sc.merged.len == 0, "a cheap model is not instanced");
+    if sc.batches.len == 1 {
+        let b = sc.batches[0];
+        check::eq(b.vertex_count, 8, "scene batch vertices");
+        check::eq(b.index_count, 12, "scene batch indices");
+        check::eq(b.triangles, 4, "scene batch triangles");
+        check::eq(world::batch_indices(sc, b)[6], 4, "second instance's indices follow its vertices");
+        check::that(b.texture == 0 && sc.textures.len == 1, "scene batch texture is the scene's copy");
+        let p0 = float3 { binary::f32_of_bits(vertex_word(sc, b, 0, 0)), binary::f32_of_bits(vertex_word(sc, b, 0, 1)),
+                          binary::f32_of_bits(vertex_word(sc, b, 0, 2)) };
+        check::that(p0 == float3 { 10.0, 20.0, 30.0 }, str("first instance placed: ", p0));
+        check::eq(binary::f32_of_bits(vertex_word(sc, b, 5, 0)), 31.0, "second instance placed");
+    }
+    if sc.textures.len == 1 {
+        let t = sc.textures[0];
+        check::that(t.width == 16 && world::texture_rgba(sc, t)[0..4] == [255 as u8, 0, 0, 255], "scene texture texels");
+    }
+
+    var eset = model::MeshSet { .. };
+    var insts: model::Instance[>..] = [];
+    check::eq(world::collect_scene(eset, insts, mp.entities, ml, ix, game, null), 0, "export misses no model");
+    check::eq(insts.len, 2, "export instances");
+    check::that(eset.meshes.len == 1 && eset.meshes[0].group == 0 && insts[0].model == 0, "export model group");
+    let glb = scratch("scene.glb");
+    check::eq(model::write_scene(eset, insts, glb).len, 0, "scene glb written");
+    var file: u8[>..] = [];
+    check::that(read_file(glb, file) && bytes::u32le(file, 0) == 0x46546c67, "scene glb magic");
+    let json = file[20..20 + bytes::u32le(file, 12)];
+    check::that(find(json, "\"scenes\":[{\"nodes\":[0,1]}]") >= 0, "scene glb has both instances");
+    check::that(find(json, "\"meshes\":[{\"primitives\":[") >= 0 && find(json, "}]},{\"primitives\"") < 0, "scene glb has one mesh");
+    check::that(find(json, "\"matrix\":[1,0,0,0,0,1,0,0,0,0,1,0,10,30,-20,1]") >= 0, "scene glb places the first instance y-up");
+}
+
 fn ::test_world() {
-    world_test::remove_tree(world_test::tmp_root());
+    fixtures::remove_tree(world_test::tmp_root());
     assert(make_dir(world_test::tmp_root()));
     world_test::test_grid();
     world_test::test_placement();
@@ -877,5 +917,6 @@ fn ::test_world() {
     world_test::test_index_game();
     world_test::test_scene_batcher();
     world_test::test_scene();
-    world_test::remove_tree(world_test::tmp_root());
+    world_test::test_scene_end_to_end();
+    fixtures::remove_tree(world_test::tmp_root());
 }

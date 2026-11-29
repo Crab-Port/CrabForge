@@ -23,6 +23,7 @@ import core.model.software_renderer;
 import core.ttpf.format;
 import core.ttpf.decoder;
 import tests.check;
+import tests.fixtures;
 namespace model_test;
 
 let SYS: u64 = 0x50000000;
@@ -143,93 +144,10 @@ fn test_tint() {
     check::that(!model::vertex_alpha(s, m, alpha), "model opaque mesh keeps no vertex alpha");
 }
 
-// A one-mesh drawable: float positions, normals (one invalid), floats uvs,
-// colours, a meshlet index buffer with one flipped and one degenerate
-// triangle, one shader with an embedded 16x16 RGBA8 texture, and a
-// drawable struct whose high LOD names the geometry.
-fn synthetic_drawable(sys: u8[>..]&, gfx: u8[>..]&) {
-    sys.resize(0xc00, 0);
-    gfx.resize(0x600, 0);
-
-    // Vertex blob at gfx 0.
-    put32(gfx, 0, 0x3063);
-    put32(gfx, 1 * 4, ((0xc0 / 2) << 8) | 0x26);
-    put32(gfx, 2 * 4, ((0x90 / 2) << 8) | 0x21);
-    put32(gfx, 3 * 4, ((0xa0 / 2) << 8) | 0x42);
-    let pos: f32[12] = [0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 1.0, 1.0, 0.0, 0.0, 1.0, 0.0];
-    for v, i in pos { putf(gfx, 0x60 + 4 * i, v); }
-    let up: u32 = 0x80000000 | 511 | (511 << 10);
-    put32(gfx, 0x90, up); put32(gfx, 0x94, up); put32(gfx, 0x98, up); put32(gfx, 0x9c, 0);
-    let uv: f32[8] = [0.0, 0.0, 1.0, 0.0, 1.0, 1.0, 0.0, 1.0];
-    for v, i in uv { putf(gfx, 0xa0 + 4 * i, v); }
-    for i in 4 { put32(gfx, 0xc0 + 4 * i, 0xff0000ff); }
-
-    // Index buffer at gfx 0x100: one meshlet, three triangles, four remaps.
-    put16(gfx, 0x100, 1);
-    put16(gfx, 0x104, 3);
-    put16(gfx, 0x108, 4);
-    put16(gfx, 0x110, 0);
-    fn tri(a: u32, b: u32, c: u32) -> u32 { a | b << 7 | c << 14 }
-    put32(gfx, 0x11c, tri(0, 1, 2));
-    put32(gfx, 0x120, tri(0, 3, 2));
-    put32(gfx, 0x124, tri(1, 1, 2));
-    for i in 4 { put16(gfx, 0x128 + 2 * i, i as u16); }
-
-    // Texture texels at gfx 0x200: opaque red.
-    for i in 256 { put32(gfx, 0x200 + 4 * i, 0xff0000ff); }
-
-    // Buffer structs.
-    put32(sys, 0x100 + 8, 0xd0 / 4); put16(sys, 0x10c, 4); put16(sys, 0x10e, 8); put64(sys, 0x118, gp(0));
-    put32(sys, 0x140 + 8, 0x30 / 4); put16(sys, 0x14c, 4); put16(sys, 0x14e, 9); put64(sys, 0x158, gp(0x100));
-    // Geometry record and its index buffer holder.
-    put64(sys, 0x200, sp(0x100));
-    put64(sys, 0x238, sp(0x280));
-    put64(sys, 0x280, sp(0x140));
-
-    // Shader, its array, parameters and slots.
-    sys[0x304] = 'a'; sys[0x305] = 't'; sys[0x306] = 'e'; sys[0x307] = 'm';
-    put32(sys, 0x300, 0x12345678);
-    put64(sys, 0x310, sp(0x800));
-    put64(sys, 0x320, sp(0x480));
-    put64(sys, 0x400, sp(0x300));
-    sys[0x481] = 2;
-    put32(sys, 0x488, 0xc8e8c282);          // DiffuseTex
-    put32(sys, 0x48c, 0);
-    put32(sys, 0x490, 0xdeadbeef);          // a vector value
-    put32(sys, 0x494, 4);
-    put64(sys, 0x800, sp(0x680));
-    putf(sys, 0x808, 0.5); putf(sys, 0x80c, -2.25); putf(sys, 0x810, 1.0 / 3.0);
-
-    // Shader group with the embedded dictionary.
-    put64(sys, 0x508, sp(0x600));
-    put64(sys, 0x510, sp(0x400));
-    put16(sys, 0x518, 1);
-    put64(sys, 0x630, sp(0x640));
-    put16(sys, 0x638, 1);
-    put64(sys, 0x640, sp(0x680));
-    put64(sys, 0x698, gp(0x200));
-    put64(sys, 0x6b0, sp(0x700));
-    put16(sys, 0x6b8, 16);
-    put16(sys, 0x6ba, 16);
-    sys[0x6bf] = 28;
-    sys[0x6c2] = 1;
-    for c, i in "test_tex" { sys[0x700 + i] = c; }
-
-    // Drawable struct: shader group and a high LOD naming the geometry (record - 8).
-    put64(sys, 0x910, sp(0x500));
-    put64(sys, 0x950, sp(0xa00));
-    put64(sys, 0xa00, sp(0xa40));
-    put16(sys, 0xa08, 1);
-    put64(sys, 0xa40, sp(0xa80));
-    put64(sys, 0xa88, sp(0xac0));
-    put16(sys, 0xa90, 1);
-    put64(sys, 0xac0, sp(0x1f8));
-}
-
 fn test_drawable() {
     var sys: u8[>..] = [];
     var gfx: u8[>..] = [];
-    synthetic_drawable(sys, gfx);
+    fixtures::synthetic_drawable(sys, gfx);
     let r = carve::Res { sys: sys, gfx: gfx };
 
     var bufs: model::GfxBuffer[>..] = [];
@@ -494,7 +412,7 @@ fn test_catalog() {
     // The synthetic drawable with its base colour streamed instead of embedded.
     var sys: u8[>..] = [];
     var gfx: u8[>..] = [];
-    synthetic_drawable(sys, gfx);
+    fixtures::synthetic_drawable(sys, gfx);
     put64(sys, 0x800, sp(0xb00));
     put64(sys, 0xb10, 0x980);
     put64(sys, 0xb30, sp(0xb80));
@@ -561,7 +479,7 @@ fn test_fuzz() {
     for round in 300 {
         var sys: u8[>..] = [];
         var gfx: u8[>..] = [];
-        synthetic_drawable(sys, gfx);
+        fixtures::synthetic_drawable(sys, gfx);
         for k in 1 + round % 12 {
             let at = (next() % (sys.len as u32)) as i64;
             sys[at] = (next() >> 24) as! u8;

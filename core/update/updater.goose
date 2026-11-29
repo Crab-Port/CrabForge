@@ -114,7 +114,7 @@ fn temp_file(name: const u8[:]) -> u8[>..] {
 
 // Fetches `url` into `path` with curl. False on any failure.
 fn download(url: const u8[:], path: const u8[:]) -> bool {
-    let args = ["curl", "-fsSL", "--max-time", "600", "-H", "User-Agent: CrabForge-Updater",
+    let args = ["curl", "-fsL", "--max-time", "600", "-H", "User-Agent: CrabForge-Updater",
                 "-H", "Accept: application/vnd.github+json", "-o", path, url];
     return platform::run(args) == 0;
 }
