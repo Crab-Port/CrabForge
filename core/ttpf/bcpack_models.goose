@@ -1,5 +1,6 @@
 // BCPack rANS model tables (frequency, cumulative base and the reciprocal
 // division used by the inverse lookup), indexed (bits * 16 + model) * 10 + segment.
+// The tables are mdu_minirans.v's from microsoft/silicon-rans (MIT; see THIRD_PARTY_NOTICES.md).
 
 namespace ttpf;
 

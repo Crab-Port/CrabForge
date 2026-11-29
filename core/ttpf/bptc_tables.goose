@@ -2,6 +2,7 @@
 // 64 two- and three-subset partitions, and each subset's anchor pixel (the
 // one whose index is stored with one bit fewer). BC6H uses the first 32
 // two-subset rows.
+// From BCnEncoder.NET 2.2.1 (MIT OR Unlicense; see THIRD_PARTY_NOTICES.md).
 
 namespace ttpf;
 

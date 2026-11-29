@@ -7,6 +7,8 @@
 // (with +2 / +3 rounding only for the BC4 palettes), BC4 lands in red and
 // BC5 in red and green with the rest 0 and alpha 255, and an invalid BC7
 // or BC6H mode decodes to magenta. Pixel i of a block is (i % 4, i / 4).
+//
+// Ported from BCnEncoder.NET 2.2.1 by Nomi Lakkala (MIT OR Unlicense; see THIRD_PARTY_NOTICES.md).
 
 import std;
 import core.bytes;

@@ -1,23 +1,20 @@
 # Third-party notices
 
-RageForge is licensed under LGPL-3.0-only (see [LICENSE](LICENSE) and [COPYING](COPYING)).
-The release packages bundle the third-party components listed below. Full licence and notice
-texts are in the [`licenses/`](licenses) folder, which the release workflow copies into both
-packages next to this file.
+CrabForge is licensed under LGPL-3.0-only (see [LICENSE](LICENSE) and [COPYING](COPYING)).
+This file covers the Goose builds (release tags `goose-v*`). The executables contain the
+third-party code listed below, compiled in. Full licence texts are in the
+[`licenses/`](licenses) folder, which the release workflow copies into every package next to
+this file.
 
-Package versions are those pinned in `Directory.Packages.props` and resolved for `win-x64`;
-licences were read from each package's `.nuspec` and licence files, and from the upstream
-repositories where the package only gives an SPDX expression.
-
-## Code included in the RageForge sources
+## Code included in the CrabForge sources
 
 ### Microsoft silicon-rans
 
-`src/RageForge.Core/Ttpf/BcPackModels.cs` holds the five rANS model tables (`base_table`,
+`core/ttpf/bcpack_models.goose` holds the five rANS model tables (`base_table`,
 `freq_table`, `rf_table`, `rs_table`, `rn_table`, 9 x 16 x 10 entries each) of
-`mdu_minirans.v` from https://github.com/microsoft/silicon-rans, as the arrays `Base`, `Freq`,
-`Reciprocal`, `Shift` and `Offset`. The 7,200 values were compared one by one with the upstream
-file and are identical. Used under the MIT License ([licenses/silicon-rans-LICENSE.txt](licenses/silicon-rans-LICENSE.txt)):
+`mdu_minirans.v` from https://github.com/microsoft/silicon-rans. They were carried over
+unchanged from the C# edition, where the 7,200 values were compared one by one with the
+upstream file. Used under the MIT License ([licenses/silicon-rans-LICENSE.txt](licenses/silicon-rans-LICENSE.txt)):
 
 ```
 MIT License
@@ -43,69 +40,39 @@ MIT License
     SOFTWARE
 ```
 
-## Components bundled in the release packages
+### BCnEncoder.NET
 
-| Component | Version | Shipped in | Licence | Copyright | Text |
+`core/ttpf/bcn.goose` (the BC1 to BC7 and BC6H block decoders) and
+`core/ttpf/bptc_tables.goose` (the BC7/BC6H partition and anchor tables) are a port of the
+decoders of BCnEncoder.NET 2.2.1 (https://github.com/Nominom/BCnEncoder.NET), which the C#
+edition used as a library. BCnEncoder.NET is dual-licensed MIT OR Unlicense; it is used under
+the Unlicense, and the MIT text is included as well
+([licenses/BCnEncoder-LICENSE-MIT.txt](licenses/BCnEncoder-LICENSE-MIT.txt), Copyright 2020
+Nomi Lakkala).
+
+### Fonts, embedded in the GUI executable
+
+| Font | Version | Licence | Copyright | Text |
+|---|---|---|---|---|
+| Inter (Regular, SemiBold) | 4.1 | SIL Open Font License 1.1 | © 2016 The Inter Project Authors | [licence](licenses/Inter-OFL-1.1.txt) |
+| JetBrains Mono (Regular) | 2.304 | SIL Open Font License 1.1 | © 2020 The JetBrains Mono Project Authors | [licence](licenses/JetBrainsMono-OFL-1.1.txt) |
+| Lucide icons (`lucide.ttf`) | lucide-static, 2026 | ISC | © 2026 Lucide Icons and Contributors | [licence](licenses/Lucide-LICENSE.txt) |
+
+The font files are in `gui/fonts/` with their licences beside them.
+
+## Components compiled into the executables
+
+| Component | Version | In | Licence | Copyright | Text |
 |---|---|---|---|---|---|
-| .NET runtime (self-contained) | 10.0.x | GUI, CLI | MIT, plus third-party notices | © .NET Foundation and Contributors | [licence](licenses/dotnet-runtime-LICENSE.txt), [notices](licenses/dotnet-runtime-THIRD-PARTY-NOTICES.txt) |
-| Avalonia (Avalonia, Desktop, Skia, HarfBuzz, Win32, X11, FreeDesktop, Native, Themes.Fluent, Remote.Protocol...) | 12.1.6 | GUI | MIT | © AvaloniaUI OÜ | [licence](licenses/Avalonia-LICENSE.txt) |
-| ANGLE (`av_libglesv2.dll`, from Avalonia.Angle.Windows.Natives) | 2.1.27548.20260419 | GUI | BSD-3-Clause | © The ANGLE Project Authors | [licence](licenses/ANGLE-LICENSE.txt) |
-| SkiaSharp (managed + `libSkiaSharp.dll`) | 3.119.4 | GUI | MIT | © Xamarin, Inc.; © Microsoft Corporation | [licence](licenses/SkiaSharp-LICENSE.txt) |
-| Skia and its native components (FreeType, libpng, libjpeg-turbo, libwebp, expat, ICU, zlib, DNG SDK, piex, sfntly, SPIR-V...) inside `libSkiaSharp.dll` | as built by SkiaSharp 3.119.4 | GUI | BSD-3-Clause and the licences listed in the notice file | see notice file | [notices](licenses/SkiaSharp-HarfBuzzSharp-THIRD-PARTY-NOTICES.txt) |
-| HarfBuzzSharp (managed + `libHarfBuzzSharp.dll`) | 8.3.1.3 | GUI | MIT (wrapper); HarfBuzz under the "Old MIT" licence | © Microsoft Corporation; HarfBuzz: © Google, Inc., Mozilla Foundation, Codethink Limited and others | [licence](licenses/SkiaSharp-LICENSE.txt), [notices](licenses/SkiaSharp-HarfBuzzSharp-THIRD-PARTY-NOTICES.txt) |
-| Inter typeface (embedded in Avalonia.Fonts.Inter 12.1.6) | Inter 3.019 | GUI | SIL Open Font License 1.1 | © 2020 The Inter Project Authors (https://github.com/rsms/inter) | [licence](licenses/Inter-OFL-1.1.txt) |
-| MicroCom.Runtime | 0.11.6 | GUI | MIT | © 2021 Nikita Tsukanov | [licence](licenses/MicroCom-LICENSE.txt) |
-| Tmds.DBus.Protocol | 0.94.1 | GUI (Linux code path, unused on Windows) | MIT | © 2006 Alp Toker; © 2010 Other Contributors; © 2016 Tom Deseyn | [licence](licenses/Tmds.DBus-LICENSE.txt) |
-| CommunityToolkit.Mvvm | 8.4.2 | GUI | MIT | © .NET Foundation and Contributors | [licence](licenses/CommunityToolkit-LICENSE.txt) |
-| CommunityToolkit.HighPerformance | 8.4.0 | GUI, CLI | MIT | © .NET Foundation and Contributors | [licence](licenses/CommunityToolkit-LICENSE.txt) |
-| NAudio.Core, NAudio.WinMM | 2.2.1 | GUI | MIT | © Mark Heath | [licence](licenses/NAudio-LICENSE.txt) |
-| SharpZipLib | 1.4.2 | GUI, CLI | MIT | © SharpZipLib Contributors | [licence](licenses/SharpZipLib-LICENSE.txt) |
-| BCnEncoder.Net | 2.2.0 | GUI, CLI | MIT OR Unlicense (used under the Unlicense) | Nominom and contributors | — |
-| Concentus (Opus) | 2.2.2 | GUI, CLI | BSD-3-Clause | see below | [licence](licenses/Concentus-LICENSE.txt) |
-
-Concentus / Opus licence:
-
-```
-Copyright (c) by various holding parties, including (but not limited to): 
-Skype Limited, Xiph.Org Foundation, CSIRO, Microsoft Corporation,
-Jean-Marc Valin, Gregory Maxwell, Mark Borgerding, Timothy B. Terriberry,
-Logan Stromberg. All rights are reserved by their respective holders.
-
-Redistribution and use in source and binary forms, with or without
-modification, are permitted provided that the following conditions are met:
-
-* Redistributions of source code must retain the above copyright notice, this
-  list of conditions and the following disclaimer.
-
-* Redistributions in binary form must reproduce the above copyright notice,
-  this list of conditions and the following disclaimer in the documentation
-  and/or other materials provided with the distribution.
-
-* Neither the name of Internet Society, IETF or IETF Trust, nor the
-   names of specific contributors, may be used to endorse or promote
-   products derived from this software without specific prior written
-   permission.
-
-THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS"
-AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
-IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE
-DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE LIABLE
-FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL
-DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR
-SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER
-CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY,
-OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
-OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
-
-
-This repository and its redistributable packages contain independently compiled
-versions of the Opus C reference library, which is maintained by Xiph.org and the
-Opus open-source contributors. The source code for these libraries is freely available
-at https://gitlab.xiph.org/xiph/opus/-/tags/v1.5.2, and all binaries are being
-redistributed to you under the same terms of the general Opus license dictated above.
-```
+| Goose runtime (the C the Goose compiler emits around every program) | aardappel/goose `96bc6e2` | GUI, CLI, probe | Apache-2.0 | The Goose authors (https://github.com/aardappel/goose) | [licence](licenses/Goose-LICENSE.txt) |
+| goose_gfx package (the `gfx`, `ui` and `audio` layers) | v2, as pinned by Goose `96bc6e2` | GUI | Apache-2.0 | The goose_gfx authors (https://github.com/aardappel/goose_gfx) | [licence](licenses/Goose-LICENSE.txt) |
+| SDL (windowing, input, GPU, audio device, file dialogs) | 3.4.16, static | GUI | zlib | © 1997-2026 Sam Lantinga | [licence](licenses/SDL-LICENSE.txt) |
+| Nuklear (immediate-mode widgets), with the stb libraries and the ProggyClean font it embeds | master, 36 commits after 4.13.3 | GUI | MIT or public domain (Unlicense); stb: MIT or public domain; ProggyClean: MIT | © 2017 Micha Mettke; stb: © 2017 Sean Barrett; ProggyClean: © 2004, 2005 Tristan Grimmer | [licence](licenses/Nuklear-LICENSE.txt) |
+| libopus (Opus decoding of AWC audio) | Windows: 1.5.x from vcpkg, as `opus.dll` in the package. Linux: the system's `libopus.so.0`, not bundled | GUI, CLI | BSD-3-Clause | © 2001-2023 Xiph.Org, Skype Limited, Octasic, Jean-Marc Valin, Timothy B. Terriberry, CSIRO, Gregory Maxwell, Mark Borgerding, Erik de Castro Lopo, Mozilla, Amazon | [licence](licenses/opus-COPYING.txt) |
 
 ## Not distributed
 
-Test-only packages (xUnit, Microsoft.NET.Test.Sdk,
-coverlet) and `AvaloniaUI.DiagnosticsSupport` (Debug builds only) are not distributed.
+TinyCC, which the Goose compiler embeds to run programs in-process during development, is not
+part of any CrabForge executable. Test fixtures are synthetic. The C# edition's packages
+(.NET, Avalonia, SkiaSharp, NAudio, SharpZipLib, Concentus and the rest) are listed in the
+`THIRD_PARTY_NOTICES.md` of the C# branch, `main`.
