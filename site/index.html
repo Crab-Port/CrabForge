@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>CrabForge: Research, Visualization, and Extraction Toolkit for RAGE Archives</title>
-  <meta name="description" content="Open-source research, visualization, and extraction toolkit for RPF9 archives and TTPF texture stores, with a GUI and CLI.">
+  <meta name="description" content="Open-source research, visualization, and extraction toolkit for RPF9 archives and TTPF texture stores, with a GUI and CLI for Linux and Windows.">
   <link rel="icon" type="image/png" href="assets/favicon.png">
   <script>
     (function () {
@@ -144,7 +144,7 @@
         <div class="hero-copy">
           <h2>Research, visualization, and extraction for RAGE archives.</h2>
           <p class="subtitle">
-            CrabForge is an independent open-source GUI and CLI toolkit for inspecting RPF9 archives and TTPF texture stores. Started as a fork of RageForge on Windows x64 (.NET and Avalonia), it is being ported to the <a href="https://github.com/aardappel/goose">Goose language</a> so native builds run on Linux and Windows.
+            CrabForge is an independent open-source GUI and CLI toolkit for inspecting RPF9 archives and TTPF texture stores. It started as a fork of RageForge, a C# application for Windows (.NET and Avalonia). Since version 1.0.0 it is written in <a href="https://github.com/aardappel/goose">Goose</a> and runs natively on Linux and Windows.
           </p>
           <div class="hero-actions">
             <a class="btn btn-primary" href="https://github.com/Crab-Port/CrabForge/releases">
@@ -167,7 +167,7 @@
               <span>CrabForge Interactive Workspace (Explorer, World, Peds, Audio, Radio, Favorites)</span>
             </div>
             <div style="padding: 24px; color: var(--text-subtle);">
-              Enable JavaScript to interact with the live 1:1 CrabForge GUI preview (Explorer, World 3D, Peds 3D, Audio waveform, Radio playlists, Favorites, and ViewerWindow).
+              Enable JavaScript to interact with the live 1:1 CrabForge GUI preview (Explorer, World 3D, Peds 3D, Audio waveform, Radio playlists, Favorites, and the viewer).
             </div>
           </div>
         </div>
@@ -185,7 +185,7 @@
 
         <div class="code-block">
           <div class="code-head">
-            <span class="mono">rageforge CLI</span>
+            <span class="mono">crabforge CLI</span>
             <button type="button" class="wb-tool-btn" data-copy-target="home-cli-sample">
               <svg class="icon icon-sm" width="14" height="14" viewBox="0 0 24 24" aria-hidden="true">
                 <rect width="14" height="14" x="8" y="8" rx="2" ry="2"/>
@@ -195,22 +195,24 @@
             </button>
           </div>
           <div class="code-body">
-            <pre><code id="home-cli-sample">rageforge index &lt;gameRoot&gt;                        Index every archive (cached)
-rageforge categories &lt;gameRoot&gt;                   Categories with item counts
-rageforge archives &lt;gameRoot&gt;                     Archives with item counts
-rageforge list &lt;gameRoot&gt; [category] [n]          List indexed files of a category
-rageforge search &lt;gameRoot&gt; &lt;text&gt; [n]            Search every archive by name
-rageforge show &lt;gameRoot&gt; &lt;name&gt;                  Describe a model, textures, audio, video, place or text
-rageforge peds &lt;gameRoot&gt; [filter]                Characters and animals with their pieces
-rageforge export &lt;gameRoot&gt; &lt;name&gt; &lt;out&gt;          Export .glb, .png, .wav, .bk2, text, or raw
-rageforge export-all &lt;gameRoot&gt; &lt;category&gt; &lt;out&gt;  Export every file of a category
-rageforge export-area &lt;gameRoot&gt; &lt;block&gt; &lt;radius&gt; &lt;out&gt;  Export a map area as one .glb
-rageforge info &lt;archive.rpf&gt;                      Show an RPF9 header
-rageforge ttpf list &lt;store.ttpf&gt;                  List textures in a store
-rageforge ttpf dump &lt;store.ttpf&gt; &lt;out&gt; [format]   Decode every texture to PNG
-rageforge ttpf dump-all &lt;gameRoot&gt; &lt;out&gt;          Decode every store of the game
-rageforge shaders &lt;shaders.rpf&gt; [n] [--hlsl]      Shader cache summary or one shader's disassembly
-rageforge materials &lt;gameRoot&gt; &lt;model&gt;            Shader parameters and textures of a model</code></pre>
+            <pre><code id="home-cli-sample">crabforge index &lt;gameRoot&gt;                        Index every archive (cached)
+crabforge categories &lt;gameRoot&gt;                   Categories with item counts
+crabforge archives &lt;gameRoot&gt;                     Archives with item counts
+crabforge list &lt;gameRoot&gt; [category] [n]          List indexed files of a category
+crabforge search &lt;gameRoot&gt; &lt;text&gt; [n]            Search every archive by name
+crabforge show &lt;gameRoot&gt; &lt;name&gt;                  Describe a model, textures, audio, video, place or text
+crabforge peds &lt;gameRoot&gt; [filter]                Characters and animals with their pieces
+crabforge export &lt;gameRoot&gt; &lt;name&gt; &lt;out&gt;          Export .glb, .png, .wav, .bk2, text, or raw
+crabforge export-all &lt;gameRoot&gt; &lt;category&gt; &lt;out&gt;  Export every file of a category
+crabforge export-area &lt;gameRoot&gt; &lt;block&gt; &lt;radius&gt; &lt;out&gt;  Export a map area as one .glb
+crabforge info &lt;archive.rpf&gt;                      Show an RPF9 header
+crabforge ttpf list &lt;store.ttpf&gt;                  List textures in a store
+crabforge ttpf dump &lt;store.ttpf&gt; &lt;out&gt; [format]   Decode every texture to PNG
+crabforge ttpf dump-all &lt;gameRoot&gt; &lt;out&gt;          Decode every store of the game
+crabforge shaders &lt;shaders.rpf&gt; [n] [--hlsl]      Shader cache summary or one shader's disassembly
+crabforge materials &lt;gameRoot&gt; &lt;model&gt;            Shader parameters and textures of a model
+crabforge version                                 Show the CrabForge version
+crabforge update [--check]                        Install the latest release, or only check for one</code></pre>
           </div>
         </div>
 
@@ -276,10 +278,10 @@ rageforge materials &lt;gameRoot&gt; &lt;model&gt;            Shader parameters 
                 <polyline points="4 17 10 11 4 5"/>
                 <line x1="12" y1="19" x2="20" y2="19"/>
               </svg>
-              <span>Cross-platform Goose port</span>
+              <span>Native on Linux and Windows</span>
             </h3>
             <p class="spec-desc">
-              Originally implemented in C# with .NET and Avalonia for Windows x64, CrabForge is being ported to the Goose programming language to run on both Linux and Windows.
+              CrabForge 1.0.0 is written in Goose, a memory-safe systems language that compiles to C; the C# edition (.NET and Avalonia, Windows) lives on the <a href="https://github.com/Crab-Port/CrabForge/tree/legacy">legacy</a> branch. On the same synthetic data, the Goose CLI indexes about twice as fast as the C# CLI with about a quarter of the memory, and runs queries on a 1M-entry index 8 to 11 times faster (<a href="https://github.com/Crab-Port/CrabForge/blob/main/docs/PERFORMANCE.md">docs/PERFORMANCE.md</a>).
             </p>
           </li>
         </ul>

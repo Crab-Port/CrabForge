@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Install | CrabForge</title>
-  <meta name="description" content="Download CrabForge for Windows and Linux, set up optional RAD Video Tools and FFmpeg, understand automatic and git updates, or build from source.">
+  <meta name="description" content="Download CrabForge for Windows and Linux, set up optional RAD Video Tools and FFmpeg, update from the app or with git, or build from source with Goose.">
   <link rel="icon" type="image/png" href="assets/favicon.png">
   <script>
     (function () {
@@ -89,7 +89,7 @@
         <div class="page-hero-inner">
           <h1>Install CrabForge</h1>
           <p class="subtitle">
-            Download prebuilt binaries from GitHub Releases or compile directly from source. Release archives bundle the runtime needed to run without extra setup.
+            Download a prebuilt archive from GitHub Releases or build from source. CrabForge no longer needs a .NET runtime; on Linux it needs the system's Opus library.
           </p>
           <div class="hero-actions">
             <a class="btn btn-primary" href="https://github.com/Crab-Port/CrabForge/releases">
@@ -112,7 +112,7 @@
         <div class="section-head">
           <h2>Windows and Linux</h2>
           <p class="subtitle">
-            CrabForge is transitioning from C# (.NET and Avalonia) to the Goose language to support both Linux and Windows natively.
+            CrabForge 1.0.0 is written in <a href="https://github.com/aardappel/goose">Goose</a> and runs natively on both. Download the archive for your system from the <code>goose-v*</code> releases, unpack it anywhere, start <code>crabforge_gui</code>, then choose File &gt; Open Game Folder.
           </p>
         </div>
 
@@ -127,7 +127,7 @@
               <span>Windows (x64)</span>
             </h3>
             <p class="spec-desc">
-              Download the self-contained GUI or CLI zip archive from <a href="https://github.com/Crab-Port/CrabForge/releases">GitHub Releases</a> and extract it to a local folder. The release packages include the .NET 10 runtime and Avalonia dependencies, so no separate runtime installation is required.
+              Download <code>CrabForge-goose-win-x64.zip</code> from <a href="https://github.com/Crab-Port/CrabForge/releases">GitHub Releases</a> and extract it to a local folder. <code>opus.dll</code> is included, and no .NET runtime is needed.
             </p>
           </div>
 
@@ -137,10 +137,10 @@
                 <polyline points="4 17 10 11 4 5"/>
                 <line x1="12" y1="19" x2="20" y2="19"/>
               </svg>
-              <span>Linux and Windows (Goose port)</span>
+              <span>Linux (x64)</span>
             </h3>
             <p class="spec-desc">
-              The ongoing port to the <a href="https://github.com/aardappel/goose">Goose programming language</a> runs on both Linux and Windows. Development takes place on the <code>goose-port</code> branch of <a href="https://github.com/Crab-Port/CrabForge">Crab-Port/CrabForge</a>.
+              Download <code>CrabForge-goose-linux-x64.tar.gz</code> and unpack it anywhere. It needs the system's Opus library: <code>opus</code> on Arch and Fedora, <code>libopus0</code> on Debian and Ubuntu. For a menu entry, copy <code>crabforge.png</code> to <code>~/.local/share/icons/</code> and <code>io.github.crabport.CrabForge.desktop</code> to <code>~/.local/share/applications/</code>, with <code>crabforge_gui</code> on your <code>PATH</code>.
             </p>
           </div>
         </div>
@@ -166,7 +166,7 @@
               <span>RAD Video Tools (<code>radvideo64.exe</code>)</span>
             </h3>
             <p class="spec-desc">
-              Required for in-app <code>.bk2</code> video playback and <code>.mp4</code> / <code>.mov</code> video conversion. Download officially from <a href="https://www.radgametools.com/bnkdown.htm">radgametools.com</a> and either install RAD Video Tools or place <code>radvideo64.exe</code> in the same folder as the CrabForge GUI executable.
+              Required for in-app <code>.bk2</code> video playback and <code>.mp4</code> / <code>.mov</code> video conversion. Download officially from <a href="https://www.radgametools.com/bnkdown.htm">radgametools.com</a> and either install RAD Video Tools or place <code>radvideo64.exe</code> beside <code>crabforge_gui</code>. On Linux it runs through Wine when Wine is installed.
             </p>
           </div>
 
@@ -175,10 +175,10 @@
               <svg class="icon icon-glyph" width="16" height="16" viewBox="0 0 24 24" aria-hidden="true">
                 <polygon points="5 3 19 12 5 21 5 3"/>
               </svg>
-              <span>FFmpeg (<code>ffmpeg.exe</code>)</span>
+              <span>FFmpeg</span>
             </h3>
             <p class="spec-desc">
-              Required only for <code>.mp4</code> / <code>.mov</code> video encoding. Place <code>ffmpeg.exe</code> in your system <code>PATH</code> or in the same folder as the GUI executable. Raw <code>.bk2</code> export works without any external tools.
+              Required only for <code>.mp4</code> / <code>.mov</code> video encoding. Put FFmpeg on your <code>PATH</code> or beside <code>crabforge_gui</code>. Raw <code>.bk2</code> export works without any external tools.
             </p>
           </div>
         </div>
@@ -203,10 +203,10 @@
                 <path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16"/>
                 <path d="M16 16h5v5"/>
               </svg>
-              <span>Auto-updater for prebuilt releases</span>
+              <span>Updating a release</span>
             </h3>
             <p class="spec-desc">
-              The desktop application checks <a href="https://github.com/Crab-Port/CrabForge/releases">GitHub Releases</a> over HTTPS for newer releases and can update itself. Update checks transmit no game files or personal user data.
+              At start-up CrabForge checks the <code>goose-v</code> releases on <a href="https://github.com/Crab-Port/CrabForge/releases">GitHub Releases</a> for a newer version, sending no game or user data. It installs an update only when you choose Settings &gt; Install Update or run <code>crabforge update</code> (add <code>--check</code> to only check). The update is downloaded over HTTPS and replaces the program's files in place.
             </p>
           </div>
 
@@ -221,7 +221,7 @@
               <span>Updating a git checkout</span>
             </h3>
             <p class="spec-desc">
-              If you run CrabForge from source, pull the latest commits with <code>git pull</code> and rebuild using the build commands below.
+              Run from a git checkout, CrabForge updates with <code>git pull --ff-only</code> and rebuilds with <code>goose</code> instead. <code>update.sh</code> (Linux) and <code>update.cmd</code> (Windows) do the same from a shell: they close CrabForge, pull, rebuild and start it again.
             </p>
           </div>
         </div>
@@ -233,55 +233,57 @@
         <div class="section-head">
           <h2>Build from source</h2>
           <p class="subtitle">
-            Building the current C# solution requires the .NET 10 SDK. All unit tests run against synthetic data only.
+            You need the <a href="https://github.com/aardappel/goose">Goose</a> compiler built with its graphics packages at the commit CrabForge is developed against (<code>96bc6e2</code>), a C compiler, CMake and Python 3. On Linux, SDL also needs the X11 or Wayland development packages and the Opus library.
           </p>
         </div>
 
-        <div class="split-grid-even">
-          <div>
-            <h3 style="margin-bottom: var(--space-3);">C# (.NET 10 SDK)</h3>
-            <div class="code-block">
-              <div class="code-head">
-                <span class="mono">Shell</span>
-                <button type="button" class="wb-tool-btn" data-copy-target="build-dotnet">
-                  <svg class="icon icon-sm" width="14" height="14" viewBox="0 0 24 24" aria-hidden="true">
-                    <rect width="14" height="14" x="8" y="8" rx="2" ry="2"/>
-                    <path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/>
-                  </svg>
-                  <span data-copy-label>Copy</span>
-                </button>
-              </div>
-              <div class="code-body">
-                <pre><code id="build-dotnet">git clone https://github.com/Crab-Port/CrabForge.git
-cd CrabForge
-dotnet build RageForge.slnx -c Release
-dotnet test -c Release</code></pre>
-              </div>
-            </div>
+        <h3 style="margin-bottom: var(--space-3);">Goose compiler</h3>
+        <div class="code-block">
+          <div class="code-head">
+            <span class="mono">Shell</span>
+            <button type="button" class="wb-tool-btn" data-copy-target="build-goose">
+              <svg class="icon icon-sm" width="14" height="14" viewBox="0 0 24 24" aria-hidden="true">
+                <rect width="14" height="14" x="8" y="8" rx="2" ry="2"/>
+                <path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/>
+              </svg>
+              <span data-copy-label>Copy</span>
+            </button>
           </div>
-
-          <div>
-            <h3 style="margin-bottom: var(--space-3);">Goose port (Linux and Windows)</h3>
-            <p>
-              The cross-platform port is developed on the <code>goose-port</code> branch using the <a href="https://github.com/aardappel/goose">Goose</a> compiler. Once checked out, update with <code>git pull</code> and rebuild using the <code>goose</code> toolchain.
-            </p>
-            <div class="code-block" style="margin-top: var(--space-4);">
-              <div class="code-head">
-                <span class="mono">Updating a checkout</span>
-                <button type="button" class="wb-tool-btn" data-copy-target="update-git">
-                  <svg class="icon icon-sm" width="14" height="14" viewBox="0 0 24 24" aria-hidden="true">
-                    <rect width="14" height="14" x="8" y="8" rx="2" ry="2"/>
-                    <path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/>
-                  </svg>
-                  <span data-copy-label>Copy</span>
-                </button>
-              </div>
-              <div class="code-body">
-                <pre><code id="update-git">git pull</code></pre>
-              </div>
-            </div>
+          <div class="code-body">
+            <pre><code id="build-goose">git clone https://github.com/aardappel/goose
+cd goose &amp;&amp; git checkout 96bc6e2
+cmake -B build -DCMAKE_BUILD_TYPE=Release -DGOOSE_BUILTIN_LIBS=gfx
+cmake --build build --config Release</code></pre>
           </div>
         </div>
+
+        <h3 style="margin-top: var(--space-8); margin-bottom: var(--space-3);">CrabForge</h3>
+        <p style="margin-bottom: var(--space-4);">
+          Then, with <code>goose</code> on your <code>PATH</code>, in a clone of <a href="https://github.com/Crab-Port/CrabForge">Crab-Port/CrabForge</a>:
+        </p>
+        <div class="code-block">
+          <div class="code-head">
+            <span class="mono">Shell</span>
+            <button type="button" class="wb-tool-btn" data-copy-target="build-crabforge">
+              <svg class="icon icon-sm" width="14" height="14" viewBox="0 0 24 24" aria-hidden="true">
+                <rect width="14" height="14" x="8" y="8" rx="2" ry="2"/>
+                <path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/>
+              </svg>
+              <span data-copy-label>Copy</span>
+            </button>
+          </div>
+          <div class="code-body">
+            <pre><code id="build-crabforge">goose build crabforge_gui.goose -o crabforge_gui
+goose build crabforge.goose -o crabforge
+goose crabforge_tests.goose                    # the test suite, run in-process
+goose build crabforge_gui_tests.goose -o t &amp;&amp; ./t   # the GUI tests (they use threads)
+bash cli/test_cli.sh                           # the CLI end to end on a synthetic game</code></pre>
+          </div>
+        </div>
+
+        <p class="measure" style="margin-top: var(--space-4);">
+          <a href="https://github.com/Crab-Port/CrabForge/blob/main/docs/PORTING.md">docs/PORTING.md</a> describes the code layout, the conventions and the Goose traps met during the port. The C# edition and its .NET build instructions are on the <a href="https://github.com/Crab-Port/CrabForge/tree/legacy">legacy</a> branch.
+        </p>
       </div>
     </section>
 
@@ -290,13 +292,16 @@ dotnet test -c Release</code></pre>
         <div class="section-head">
           <h2>Local files, privacy, and security</h2>
           <p class="subtitle">
-            CrabForge opens archives read-only and stores only local metadata, preferences, and crash diagnostics on disk.
+            CrabForge opens archives read-only and writes only its own index cache, settings, caches and crash log.
           </p>
         </div>
 
         <div class="measure">
           <p>
-            Only the latest release receives security fixes. If you discover a security vulnerability in CrabForge itself (such as a crash or code execution when opening a crafted file), report it privately through GitHub's "Report a vulnerability" button on the <a href="https://github.com/Crab-Port/CrabForge/blob/main/SECURITY.md">CrabForge repository</a> with reproduction steps using synthetic files only. Do not include proprietary game files or encryption keys.
+            The update check asks the GitHub API for the release list; nothing else leaves your machine. Release archives are not signed: HTTPS to github.com is the integrity check.
+          </p>
+          <p>
+            Only the latest release receives security fixes. If you discover a security vulnerability in CrabForge itself (such as a crash or code execution when opening a crafted file, or a problem with the updater), report it privately through GitHub's "Report a vulnerability" button on the <a href="https://github.com/Crab-Port/CrabForge/blob/main/SECURITY.md">CrabForge repository</a> with reproduction steps using synthetic files only. Do not include proprietary game files or encryption keys.
           </p>
         </div>
       </div>
