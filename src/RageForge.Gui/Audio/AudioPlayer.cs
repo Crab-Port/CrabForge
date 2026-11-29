@@ -138,12 +138,21 @@ public sealed class AudioPlayer : IDisposable
     public void Stop()
     {
         var o = _out;
+        var s = _stream;
         _out = null;
         _volumeProvider = null;
-        o?.Stop();
-        o?.Dispose();
-        _stream?.Dispose();
         _stream = null;
+        if (o is null && s is null)
+            return;
+
+        // Dispose WinMM WaveOutEvent off the UI thread so rapid archive switching
+        // never blocks or deadlocks the UI thread inside waveOutReset/waveOutClose.
+        _ = Task.Run(() =>
+        {
+            try { o?.Stop(); } catch { }
+            try { o?.Dispose(); } catch { }
+            try { s?.Dispose(); } catch { }
+        });
     }
 
     public void Dispose() => Stop();
