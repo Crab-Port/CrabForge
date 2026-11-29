@@ -318,7 +318,8 @@
     jellyHero = new window.CrabJellyHero(canvas, {
       onBackend(b) {
         if (backendEl) {
-          backendEl.textContent = b === "webgpu" ? "WebGPU Compute" : "Canvas 2D";
+          backendEl.textContent =
+            b === "webgpu" ? "WebGPU Compute" : b === "webgl2" ? "WebGL2" : "Canvas 2D";
         }
       },
       onPausedChange(paused) {
