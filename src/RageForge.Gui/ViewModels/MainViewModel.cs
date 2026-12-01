@@ -1231,9 +1231,9 @@ public sealed partial class MainViewModel : ViewModelBase, IDisposable
         : "_Download / Prepare Update";
 
     public string UpdateTip => StagedUpdate is { } s
-        ? $"RageForge {s.Info.Tag} is downloaded and ready. Click to apply the update and restart."
+        ? $"CrabForge {s.Info.Tag} is downloaded and ready. Click to apply the update and restart."
         : Update is { } u
-            ? $"RageForge {u.Tag} is available (you have v{RageForge.Gui.Update.Updater.CurrentVersion}). Click to download and stage the update."
+            ? $"CrabForge {u.Tag} is available (you have v{RageForge.Gui.Update.Updater.CurrentVersion}). Click to download and stage the update."
             : string.Empty;
 
     public async Task CheckForUpdateAsync()
@@ -2113,7 +2113,7 @@ public sealed partial class MainViewModel : ViewModelBase, IDisposable
     }
 
     public const string EncryptedTocNotice =
-        "The archive's table of contents is encrypted and RageForge does not decrypt it. Entries were located by scanning for compressed data: archive paths and file names from the table of contents are not available. Displayed names come from data inside each resource, or are generated.";
+        "The archive's table of contents is encrypted and CrabForge does not decrypt it. Entries were located by scanning for compressed data: archive paths and file names from the table of contents are not available. Displayed names come from data inside each resource, or are generated.";
 
     partial void OnSelectedTreeNodeChanged(TreeNode? value)
     {

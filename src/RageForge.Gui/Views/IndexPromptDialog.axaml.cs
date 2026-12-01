@@ -28,7 +28,7 @@ public partial class IndexPromptDialog : Window
     {
         var dlg = new IndexPromptDialog
         {
-            Title = "Welcome to RageForge",
+            Title = "Welcome to CrabForge",
         };
         dlg.IconGlyph.Text = "\uE8B7";
         dlg.HeadlineText.Text = "Select Game Folder & Build Asset Index";

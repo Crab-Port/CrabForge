@@ -219,7 +219,7 @@ if (args is ["info", var path])
     Console.WriteLine($"  tail_size   : {h.TailSize}");
     Console.WriteLine($"  toc_hash    : {h.TocHashHex}");
     Console.WriteLine($"  layout ok   : {h.ConstantsMatch}");
-    Console.WriteLine("  toc         : encrypted, not decrypted by RageForge (entries are located by scanning; paths and file names from the table of contents are unavailable, displayed names come from resource data or are generated)");
+    Console.WriteLine("  toc         : encrypted, not decrypted by CrabForge (entries are located by scanning; paths and file names from the table of contents are unavailable, displayed names come from resource data or are generated)");
     return 0;
 }
 

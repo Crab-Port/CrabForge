@@ -1727,8 +1727,8 @@ public partial class MainWindow : Window
         }
 
         var suggested = opts.CategoryKey is null
-            ? "rageforge-tags.json"
-            : $"rageforge-tags-{opts.CategoryKey.ToLowerInvariant()}.json";
+            ? "crabforge-tags.json"
+            : $"crabforge-tags-{opts.CategoryKey.ToLowerInvariant()}.json";
 
         var file = await StorageProvider.SaveFilePickerAsync(new FilePickerSaveOptions
         {
@@ -1773,7 +1773,7 @@ public partial class MainWindow : Window
         }
         if (pack is null)
         {
-            vm.Status = "Selected file is not a valid RageForge tag pack.";
+            vm.Status = "Selected file is not a valid CrabForge tag pack.";
             return;
         }
 

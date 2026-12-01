@@ -10,7 +10,7 @@
         <StackPanel Spacing="12">
             <StackPanel Spacing="2">
                 <TextBlock Text="RAD Video Tools (Bink 2)" FontSize="17" FontWeight="SemiBold" />
-                <TextBlock Text="Required for previewing .bk2 / .bik game videos inside RageForge."
+                <TextBlock Text="Required for previewing .bk2 / .bik game videos inside CrabForge."
                            Foreground="{DynamicResource RfSubtle}" FontSize="12" TextWrapping="Wrap" />
             </StackPanel>
 
@@ -20,7 +20,7 @@
                     <TextBlock Name="StatusText" FontWeight="SemiBold" FontSize="13" TextWrapping="Wrap" />
                     <TextBlock Name="InfoText" TextWrapping="Wrap" FontSize="12" LineHeight="18"
                                Foreground="{DynamicResource RfSubtle}"
-                               Text="RageForge cannot bundle RAD Video Tools (Bink 2) for licensing reasons. Download and install the free RAD Video Tools from RAD Game Tools, then click Rescan or locate radvideo64.exe manually." />
+                               Text="CrabForge cannot bundle RAD Video Tools (Bink 2) for licensing reasons. Download and install the free RAD Video Tools from RAD Game Tools, then click Rescan or locate radvideo64.exe manually." />
                     <Border Background="{DynamicResource RfChrome}" BorderBrush="{DynamicResource RfBorder}"
                             BorderThickness="1" CornerRadius="4" Padding="8,6">
                         <SelectableTextBlock Name="UrlText" FontFamily="{StaticResource RfMono}" FontSize="11"

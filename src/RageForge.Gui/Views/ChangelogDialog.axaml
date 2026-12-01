@@ -7,11 +7,11 @@
         Icon="/Assets/rageforge.ico"
         Width="540" Height="520" MinWidth="440" MinHeight="360"
         WindowStartupLocation="CenterOwner"
-        Title="What's New in RageForge">
+        Title="What's New in CrabForge">
 
     <DockPanel Margin="16">
         <StackPanel DockPanel.Dock="Top" Spacing="2" Margin="0,0,0,12">
-            <TextBlock Text="What's New in RageForge" FontSize="17" FontWeight="SemiBold" />
+            <TextBlock Text="What's New in CrabForge" FontSize="17" FontWeight="SemiBold" />
             <TextBlock Text="Recent highlights, performance improvements, and fixes."
                        Foreground="{DynamicResource RfSubtle}" FontSize="12" />
         </StackPanel>
