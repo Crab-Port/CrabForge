@@ -403,6 +403,8 @@ public partial class MainWindow : Window
             ModelPreviewViewport.Wireframe = ModelPreviewWireframe.IsChecked == true;
         ModelPreviewTextures.IsCheckedChanged += (_, _) =>
             ModelPreviewViewport.ShowTextures = ModelPreviewTextures.IsChecked == true;
+        ModelPreviewLockCamera.IsCheckedChanged += (_, _) =>
+            ModelPreviewViewport.LockCamera = ModelPreviewLockCamera.IsChecked == true;
         ModelPreviewResetButton.Click += (_, _) => ModelPreviewViewport.ResetView(clearSaved: true);
         WorldFirstPersonToggle.IsCheckedChanged += (_, _) =>
         {

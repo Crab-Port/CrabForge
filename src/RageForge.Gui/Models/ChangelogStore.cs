@@ -14,8 +14,16 @@ public static class ChangelogStore
     public static IReadOnlyList<ChangelogRelease> Releases { get; } =
     [
         new(
-            "v0.9.2",
+            "v0.9.3",
             "Current Release",
+            "3D Preview Auto-Rotate & Lock Camera Hotfix",
+            [
+                "Fixed 3D Preview Auto-Rotate stalling after orbiting, panning, zooming, or moving the camera manually; it now pauses during interaction and smoothly resumes after 1.5s with a cubic-bezier ease-in curve.",
+                "Added a Lock Cam toggle button to the right-hand 3D Model Preview Sidebar to keep the current camera angle when switching between models.",
+            ]),
+        new(
+            "v0.9.2",
+            "Previous Release",
             "3D Models Tab & Preview Sidebar, First-Person Camera, Windows Column Resizing & Smooth Startup",
             [
                 "Added standalone Models tab (Ctrl+4) and a resizable ~4:3 right-hand 3D Model Preview Sidebar with live orbit/pan/zoom, Rotate/Wireframe/Textures/Reset controls, LOD/layer switcher, mesh & material stats, favorite toggle, pop-out Viewer Window button, and batch .glb export.",
