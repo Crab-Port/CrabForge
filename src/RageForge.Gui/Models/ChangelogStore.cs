@@ -14,8 +14,19 @@ public static class ChangelogStore
     public static IReadOnlyList<ChangelogRelease> Releases { get; } =
     [
         new(
-            "v0.9.1",
+            "v0.9.2",
             "Current Release",
+            "3D Models Tab & Preview Sidebar, First-Person Camera, Windows Column Resizing & Smooth Startup",
+            [
+                "Added standalone Models tab (Ctrl+4) and a resizable ~4:3 right-hand 3D Model Preview Sidebar with live orbit/pan/zoom, Rotate/Wireframe/Textures/Reset controls, LOD/layer switcher, mesh & material stats, favorite toggle, pop-out Viewer Window button, and batch .glb export.",
+                "Added First-Person fly camera mode (F) in World and all 3D viewports with mouse look, WASD movement, Space up, Ctrl down, Shift boost, mouse wheel speed control, and Esc cursor release.",
+                "Added Radio Host Voice Lines support: Unassigned Host Banks group, Host Lines filter, and Label as Host Lines assignment.",
+                "Upgraded all list views (Explorer, Models, Audio, Radio Banks/Songs/Station Tracks, Favorites) to 1:1 Windows Explorer resizable columns with horizontal scroll header sync, double-click divider auto-fit, and right-click Size Column / Size All Columns to Fit + visibility toggles.",
+                "Added new soft-edge CrabForge logo & splash screen while archives, index, and .ttpf texture stores load in parallel off-thread (eliminating post-boot tree stutter), raised Explorer Audio cap to 200,000 rows, unified all left sidebars to 260px, and auto-closed the right preview pane on Explorer category changes.",
+            ]),
+        new(
+            "v0.9.1",
+            "Previous Release",
             "Audio Switching Stability & Radio Tab Polish",
             [
                 "Fixed crashes and UI-thread hangs when rapidly switching audio archives by serializing WinMM playback/teardown on a dedicated background worker, removing cross-thread waveOutGetPosition calls, and making Opus decoding cancellable.",

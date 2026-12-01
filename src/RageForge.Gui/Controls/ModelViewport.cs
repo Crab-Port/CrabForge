@@ -320,6 +320,98 @@ public sealed class ModelViewport : OpenGlControlBase, Avalonia.Rendering.ICusto
         }
     }
 
+    private bool _autoRotate;
+
+    public bool AutoRotate
+    {
+        get => _autoRotate;
+        set
+        {
+            if (_autoRotate == value) return;
+            _autoRotate = value;
+            RequestNextFrameRendering();
+        }
+    }
+
+    private bool _showTextures = true;
+
+    public bool ShowTextures
+    {
+        get => _showTextures;
+        set
+        {
+            if (_showTextures == value) return;
+            _showTextures = value;
+            RequestNextFrameRendering();
+        }
+    }
+
+    private bool _firstPerson;
+    private Vector3 _fpPos;
+    private float _fpSpeedMultiplier = 1f;
+    private bool _fpMouseLocked;
+    private PixelPoint _fpLockCenter;
+
+    public event Action<bool>? FirstPersonModeChanged;
+
+    public bool FirstPersonMode
+    {
+        get => _firstPerson;
+        set
+        {
+            if (_firstPerson == value) return;
+            if (value)
+            {
+                var offset = new Vector3(
+                    MathF.Cos(_pitch) * MathF.Sin(_yaw),
+                    MathF.Sin(_pitch),
+                    MathF.Cos(_pitch) * MathF.Cos(_yaw));
+                _fpPos = _center + _pan + offset * _distance;
+                _firstPerson = true;
+                _panning = false;
+                _last = null;
+            }
+            else
+            {
+                UnlockFirstPersonMouse();
+                var forward = -new Vector3(
+                    MathF.Cos(_pitch) * MathF.Sin(_yaw),
+                    MathF.Sin(_pitch),
+                    MathF.Cos(_pitch) * MathF.Cos(_yaw));
+                _pan = (_fpPos + forward * _distance) - _center;
+                _firstPerson = false;
+            }
+            FirstPersonModeChanged?.Invoke(_firstPerson);
+            RequestNextFrameRendering();
+        }
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct WinPoint { public int X; public int Y; }
+
+    [DllImport("user32.dll")]
+    private static extern bool SetCursorPos(int x, int y);
+
+    [DllImport("user32.dll")]
+    private static extern bool GetCursorPos(out WinPoint lpPoint);
+
+    private void LockFirstPersonMouse()
+    {
+        if (!_firstPerson || _fpMouseLocked || !OperatingSystem.IsWindows()) return;
+        if (Bounds.Width < 4 || Bounds.Height < 4) return;
+        _fpLockCenter = this.PointToScreen(new Point(Bounds.Width * 0.5, Bounds.Height * 0.5));
+        _fpMouseLocked = true;
+        Cursor = new Cursor(StandardCursorType.None);
+        SetCursorPos(_fpLockCenter.X, _fpLockCenter.Y);
+    }
+
+    private void UnlockFirstPersonMouse()
+    {
+        if (!_fpMouseLocked) return;
+        _fpMouseLocked = false;
+        Cursor = Cursor.Default;
+    }
+
     public Func<ulong, uint, MipChain?>? TextureSource { get; set; }
 
     public bool IsNative(TtpfFormat format) => Volatile.Read(ref _native).ContainsKey(format);
@@ -1494,6 +1586,11 @@ public sealed class ModelViewport : OpenGlControlBase, Avalonia.Rendering.ICusto
         float dt = (float)Math.Clamp(now - _lastFrame, 0, 0.1);
         _lastFrame = now;
         bool moving = ApplyMovement(dt);
+        if (AutoRotate && _last is null)
+        {
+            _yaw += dt * 0.35f;
+            moving = true;
+        }
         if (_benchLog is not null && _benchFly && _streaming)
         {
             _pan.X += dt * 40f;
@@ -1520,13 +1617,26 @@ public sealed class ModelViewport : OpenGlControlBase, Avalonia.Rendering.ICusto
         gl.Enable(GL_DEPTH_TEST);
         gl.DepthFunc(GL_LEQUAL);
 
-        var target = _center + _pan;
-        var eye = target + new Vector3(
-            MathF.Cos(_pitch) * MathF.Sin(_yaw),
-            MathF.Sin(_pitch),
-            MathF.Cos(_pitch) * MathF.Cos(_yaw)) * _distance;
+        Vector3 target, eye;
+        if (_firstPerson)
+        {
+            var forward = -new Vector3(
+                MathF.Cos(_pitch) * MathF.Sin(_yaw),
+                MathF.Sin(_pitch),
+                MathF.Cos(_pitch) * MathF.Cos(_yaw));
+            eye = _fpPos;
+            target = eye + forward;
+        }
+        else
+        {
+            target = _center + _pan;
+            eye = target + new Vector3(
+                MathF.Cos(_pitch) * MathF.Sin(_yaw),
+                MathF.Sin(_pitch),
+                MathF.Cos(_pitch) * MathF.Cos(_yaw)) * _distance;
+        }
         var view = Matrix4x4.CreateLookAt(eye, target, Vector3.UnitY);
-        float near = MathF.Max(_distance * 0.005f, 0.05f);
+        float near = _firstPerson ? 0.05f : MathF.Max(_distance * 0.005f, 0.05f);
         float far = _streaming ? _distance + MathF.Max(7000f, _viewRadius * 1.2f) : _distance + _radius * 4f;
         var proj = Matrix4x4.CreatePerspectiveFieldOfView(0.8f, w / (float)h, near, far);
         var model = new Matrix4x4(
@@ -1817,7 +1927,7 @@ public sealed class ModelViewport : OpenGlControlBase, Avalonia.Rendering.ICusto
     private void Bind(GlInterface gl, GpuMesh m, ref DrawState s)
     {
         int texture = m.Texture?.Name ?? 0, normal = m.Normal?.Name ?? 0;
-        int ht = texture != 0 ? 1 : 0, hn = normal != 0 ? 1 : 0, ct = m.Cutout ? 1 : 0;
+        int ht = ShowTextures && texture != 0 ? 1 : 0, hn = ShowTextures && normal != 0 ? 1 : 0, ct = m.Cutout ? 1 : 0;
         if (ht != s.HasTexture) { gl.Uniform1i(_uHasTex, ht); s.HasTexture = ht; }
         if (hn != s.HasNormal) { gl.Uniform1i(_uHasNormal, hn); s.HasNormal = hn; }
         if (ct != s.Cutout) { gl.Uniform1i(_uCutout, ct); s.Cutout = ct; }
@@ -1833,7 +1943,7 @@ public sealed class ModelViewport : OpenGlControlBase, Avalonia.Rendering.ICusto
             gl.BindTexture(GL_TEXTURE_2D, normal);
             s.Normal = normal;
         }
-        int layers = m.Mask is not null ? m.Layers.Length : 0;
+        int layers = ShowTextures && m.Mask is not null ? m.Layers.Length : 0;
         if (layers != s.Layers) { gl.Uniform1i(_uLayers, layers); s.Layers = layers; }
         if (layers == 0) return;
         BindUnit(gl, 2, m.Mask!.Name, ref s.Mask);
@@ -1876,14 +1986,25 @@ public sealed class ModelViewport : OpenGlControlBase, Avalonia.Rendering.ICusto
         if (_keys.Contains(Key.S) || _keys.Contains(Key.Down)) move -= forward;
         if (_keys.Contains(Key.D) || _keys.Contains(Key.Right)) move += right;
         if (_keys.Contains(Key.A) || _keys.Contains(Key.Q) || _keys.Contains(Key.Left)) move -= right;
+        if (_firstPerson)
+        {
+            if (_keys.Contains(Key.Space) || _keys.Contains(Key.E)) move += Vector3.UnitY;
+            if (_keys.Contains(Key.LeftCtrl) || _keys.Contains(Key.RightCtrl) || _keys.Contains(Key.C)) move -= Vector3.UnitY;
+            if (move == Vector3.Zero) return false;
+            float baseSpeed = (_streaming ? 10f : MathF.Max(_radius * 0.25f, 2.5f)) * _fpSpeedMultiplier;
+            bool fpFast = _keys.Contains(Key.LeftShift) || _keys.Contains(Key.RightShift);
+            float speed = baseSpeed * (fpFast ? 3.5f : 1f);
+            _fpPos += Vector3.Normalize(move) * speed * dt;
+            return true;
+        }
         if (_keys.Contains(Key.E) || _keys.Contains(Key.Space)) move += Vector3.UnitY;
         if (_keys.Contains(Key.C)) move -= Vector3.UnitY;
         if (move == Vector3.Zero) return false;
-        float baseSpeed = _streaming ? 2.5f * Math.Clamp(_distance, 2f, 40f) : MathF.Max(_radius * 0.35f, 2f);
+        float orbitBase = _streaming ? 2.5f * Math.Clamp(_distance, 2f, 40f) : MathF.Max(_radius * 0.35f, 2f);
         bool fast = _keys.Contains(Key.LeftShift) || _keys.Contains(Key.RightShift);
-        bool slow = _keys.Contains(Key.LeftCtrl) || _keys.Contains(Key.RightCtrl);
-        float speed = baseSpeed * (fast ? 4f : 1f) * (slow ? 0.25f : 1f);
-        _pan += Vector3.Normalize(move) * speed * dt;
+        bool orbitSlow = _keys.Contains(Key.LeftCtrl) || _keys.Contains(Key.RightCtrl);
+        float orbitSpeed = orbitBase * (fast ? 4f : 1f) * (orbitSlow ? 0.25f : 1f);
+        _pan += Vector3.Normalize(move) * orbitSpeed * dt;
         return true;
     }
 
@@ -1893,9 +2014,26 @@ public sealed class ModelViewport : OpenGlControlBase, Avalonia.Rendering.ICusto
     protected override void OnKeyDown(KeyEventArgs e)
     {
         base.OnKeyDown(e);
+        if (e.Key == Key.Escape && _fpMouseLocked)
+        {
+            UnlockFirstPersonMouse();
+            e.Handled = true;
+            return;
+        }
+        if (e.Key == Key.F && e.KeyModifiers == KeyModifiers.None)
+        {
+            FirstPersonMode = !FirstPersonMode;
+            if (FirstPersonMode) LockFirstPersonMouse();
+            e.Handled = true;
+            return;
+        }
         if (e.Key is Key.LeftCtrl or Key.RightCtrl)
         {
-            _keys.Add(e.Key);
+            if (_keys.Add(e.Key) && _firstPerson)
+            {
+                _lastFrame = _clock.Elapsed.TotalSeconds;
+                RequestNextFrameRendering();
+            }
             return;
         }
         bool shortcut = e.KeyModifiers.HasFlag(KeyModifiers.Control) && e.Key is Key.S or Key.E;
@@ -1919,6 +2057,7 @@ public sealed class ModelViewport : OpenGlControlBase, Avalonia.Rendering.ICusto
     {
         base.OnLostFocus(e);
         _keys.Clear();
+        UnlockFirstPersonMouse();
     }
 
     protected override void OnOpenGlDeinit(GlInterface gl)
@@ -1946,6 +2085,21 @@ public sealed class ModelViewport : OpenGlControlBase, Avalonia.Rendering.ICusto
     {
         base.OnPointerPressed(e);
         var props = e.GetCurrentPoint(this).Properties;
+        if (_firstPerson)
+        {
+            Focus();
+            if (props.IsLeftButtonPressed)
+            {
+                if (OperatingSystem.IsWindows())
+                    LockFirstPersonMouse();
+                else
+                {
+                    _last = e.GetPosition(this);
+                    e.Pointer.Capture(this);
+                }
+            }
+            return;
+        }
         _panning = props.IsRightButtonPressed || props.IsMiddleButtonPressed;
         _last = e.GetPosition(this);
         e.Pointer.Capture(this);
@@ -1958,16 +2112,40 @@ public sealed class ModelViewport : OpenGlControlBase, Avalonia.Rendering.ICusto
     {
         base.OnPointerReleased(e);
         _last = null;
-        e.Pointer.Capture(null);
+        if (e.Pointer.Captured == this)
+            e.Pointer.Capture(null);
     }
 
     protected override void OnPointerMoved(PointerEventArgs e)
     {
         base.OnPointerMoved(e);
+        if (_firstPerson && _fpMouseLocked && OperatingSystem.IsWindows())
+        {
+            if (GetCursorPos(out var cur))
+            {
+                int dx = cur.X - _fpLockCenter.X;
+                int dy = cur.Y - _fpLockCenter.Y;
+                if (dx != 0 || dy != 0)
+                {
+                    _yaw -= dx * 0.0025f;
+                    _pitch = Math.Clamp(_pitch + dy * 0.0025f, -1.55f, 1.55f);
+                    SetCursorPos(_fpLockCenter.X, _fpLockCenter.Y);
+                    RequestNextFrameRendering();
+                }
+            }
+            return;
+        }
         if (_last is not { } last) return;
         var p = e.GetPosition(this);
-        float dx = (float)(p.X - last.X), dy = (float)(p.Y - last.Y);
+        float dxF = (float)(p.X - last.X), dyF = (float)(p.Y - last.Y);
         _last = p;
+        if (_firstPerson)
+        {
+            _yaw -= dxF * 0.004f;
+            _pitch = Math.Clamp(_pitch + dyF * 0.004f, -1.55f, 1.55f);
+            RequestNextFrameRendering();
+            return;
+        }
         if (_panning)
         {
             var right = new Vector3(MathF.Cos(_yaw), 0, -MathF.Sin(_yaw));
@@ -1975,15 +2153,15 @@ public sealed class ModelViewport : OpenGlControlBase, Avalonia.Rendering.ICusto
             if (_streaming)
             {
                 var ahead = -new Vector3(MathF.Sin(_yaw), 0, MathF.Cos(_yaw));
-                _pan += (-right * dx + ahead * dy) * k;
+                _pan += (-right * dxF + ahead * dyF) * k;
             }
             else
-                _pan += (-right * dx + Vector3.UnitY * dy) * k;
+                _pan += (-right * dxF + Vector3.UnitY * dyF) * k;
         }
         else
         {
-            _yaw -= dx * 0.008f;
-            _pitch = Math.Clamp(_pitch + dy * 0.008f, -1.55f, 1.55f);
+            _yaw -= dxF * 0.008f;
+            _pitch = Math.Clamp(_pitch + dyF * 0.008f, -1.55f, 1.55f);
         }
         RequestNextFrameRendering();
     }
@@ -1991,6 +2169,12 @@ public sealed class ModelViewport : OpenGlControlBase, Avalonia.Rendering.ICusto
     protected override void OnPointerWheelChanged(PointerWheelEventArgs e)
     {
         base.OnPointerWheelChanged(e);
+        if (_firstPerson)
+        {
+            _fpSpeedMultiplier = Math.Clamp(_fpSpeedMultiplier * (e.Delta.Y > 0 ? 1.25f : 0.8f), 0.1f, 30f);
+            e.Handled = true;
+            return;
+        }
         float max = _streaming ? MathF.Max(4000f, _viewRadius * 0.8f) : _radius * 40f;
         _distance = Math.Clamp(_distance * (e.Delta.Y > 0 ? 1f / 1.1f : 1.1f), MathF.Min(_radius * 0.05f, 1f), max);
         RequestNextFrameRendering();

@@ -1,0 +1,22 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        x:Class="RageForge.Gui.Views.SplashWindow"
+        Title="CrabForge"
+        Width="200"
+        Height="200"
+        WindowStartupLocation="CenterScreen"
+        WindowDecorations="None"
+        CanResize="False"
+        ShowInTaskbar="False"
+        Topmost="True"
+        TransparencyLevelHint="Transparent"
+        Background="Transparent">
+    <Grid HorizontalAlignment="Center" VerticalAlignment="Center">
+        <Image Source="avares://RageForge.Gui/Assets/crab.png"
+               Width="180" Height="180"
+               Stretch="Uniform"
+               RenderOptions.BitmapInterpolationMode="HighQuality"
+               HorizontalAlignment="Center"
+               VerticalAlignment="Center" />
+    </Grid>
+</Window>

@@ -24,12 +24,26 @@ public partial class App : Application
             var vm = new MainViewModel();
             CrashLog.Report = message => Avalonia.Threading.Dispatcher.UIThread.Post(() => vm.Status = message);
             var window = new MainWindow { DataContext = vm };
+            var splash = new SplashWindow();
             var args = desktop.Args ?? [];
             int at = Array.IndexOf(args, "--open");
             string? open = at >= 0 && at + 1 < args.Length ? args[at + 1] : null;
-            window.Opened += async (_, _) =>
+
+            desktop.ShutdownMode = Avalonia.Controls.ShutdownMode.OnExplicitShutdown;
+            desktop.MainWindow = splash;
+
+            splash.Opened += async (_, _) =>
             {
-                await vm.InitializeAsync();
+                await vm.InitializeAsync(allowPrompts: false);
+                desktop.MainWindow = window;
+                desktop.ShutdownMode = Avalonia.Controls.ShutdownMode.OnMainWindowClose;
+                window.Show();
+                splash.Close();
+            };
+
+            window.Opened += (_, _) =>
+            {
+                vm.RaiseStartupPromptsIfNeeded();
                 if (open is not null)
                     vm.OpenByName(open);
                 int t = Array.IndexOf(args, "--time");
@@ -44,7 +58,6 @@ public partial class App : Application
                     await Avalonia.Threading.Dispatcher.UIThread.InvokeAsync(vm.CheckForUpdateAsync);
                 });
             };
-            desktop.MainWindow = window;
         }
 
         base.OnFrameworkInitializationCompleted();

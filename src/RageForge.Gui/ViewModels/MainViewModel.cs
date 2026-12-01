@@ -21,6 +21,7 @@ namespace RageForge.Gui.ViewModels;
 public sealed partial class MainViewModel : ViewModelBase, IDisposable
 {
     private const int MaxRows = 50000;
+    private const int MaxAudioRows = 200000;
 
     private static readonly string SettingsPath =
         Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "RageForge", "lastfolder.txt");
@@ -57,15 +58,26 @@ public sealed partial class MainViewModel : ViewModelBase, IDisposable
         Roots = [_categoriesRoot, _archivesRoot];
         World = new WorldViewModel(() => FolderPath, () => _all, ModelEntries, GetCatalogAsync, s => Status = s);
         Peds = new PedsViewModel(() => FolderPath, () => _all, GetCatalogAsync, s => Status = s);
+        Models = new ModelsViewModel(() => _all, AnnotateFavorite, s => Status = s);
         AudioLibrary = new AudioLibraryViewModel(FavoritesStore, () => FolderPath, () => _all, s => Status = s);
         Radio = new RadioViewModel(FavoritesStore, () => FolderPath, () => _all, s => Status = s, RadioCatalogStore.Get());
         Favorites = new FavoritesViewModel(FavoritesStore, () => FolderPath, () => _all, () => _stores);
         AudioPreview = new AudioPreviewViewModel(() => FolderPath, FavoritesStore, s => Status = s);
+        ModelPreview = new ModelPreviewViewModel(() => FolderPath, GetCatalogAsync, ModelEntries, FavoritesStore);
+        ModelPreview.PropertyChanged += (_, e) =>
+        {
+            if (e.PropertyName != nameof(ModelPreviewViewModel.IsOpen)) return;
+            OnPropertyChanged(nameof(ShowModelPreviewPane));
+            OnPropertyChanged(nameof(ShowPreviewPane));
+        };
         AudioPreview.PropertyChanged += (_, e) =>
         {
             if (e.PropertyName == nameof(AudioPreviewViewModel.IsOpen))
             {
                 OnPropertyChanged(nameof(ShowAudioPreviewPane));
+                OnPropertyChanged(nameof(ShowPreviewPane));
+                if (AudioPreview.IsOpen)
+                    ModelPreview.Close();
                 if (!AudioPreview.IsOpen && Radio.IsRadioPlaying)
                     Radio.StopRadio();
             }
@@ -93,8 +105,23 @@ public sealed partial class MainViewModel : ViewModelBase, IDisposable
                 && IsAudioMode
                 && AudioLibrary.SelectedItem is { } item)
             {
-                AudioPreview.LoadRow(item.Row);
+                UpdatePreviewForRow(item.Row);
             }
+        };
+        Models.PropertyChanged += (_, e) =>
+        {
+            if (e.PropertyName == nameof(ModelsViewModel.SelectedItem)
+                && IsModelsMode
+                && Models.SelectedItem is { } item)
+                UpdatePreviewForRow(item);
+        };
+        Favorites.PropertyChanged += (_, e) =>
+        {
+            if (e.PropertyName == nameof(FavoritesViewModel.SelectedItem)
+                && IsFavoritesMode
+                && Favorites.SelectedItem is { Entry: { } entry } item
+                && ModelsViewModel.IsModelCategory(entry.Category))
+                UpdatePreviewForRow(item);
         };
         Radio.PropertyChanged += (_, e) =>
         {
@@ -105,7 +132,7 @@ public sealed partial class MainViewModel : ViewModelBase, IDisposable
                 if (Radio.IsRadioPlaying)
                     Radio.StopRadio();
                 _pendingSongStreamId = 0;
-                AudioPreview.LoadRow(bank.Row);
+                UpdatePreviewForRow(bank.Row);
             }
             else if (e.PropertyName == nameof(RadioViewModel.SelectedSong)
                 && IsRadioMode
@@ -115,7 +142,7 @@ public sealed partial class MainViewModel : ViewModelBase, IDisposable
                 if (Radio.IsRadioPlaying)
                     Radio.StopRadio();
                 _pendingSongStreamId = song.StreamId;
-                AudioPreview.LoadRow(row);
+                UpdatePreviewForRow(row);
             }
             else if (e.PropertyName == nameof(RadioViewModel.SelectedStationTrack)
                 && IsRadioMode
@@ -124,7 +151,7 @@ public sealed partial class MainViewModel : ViewModelBase, IDisposable
                 if (Radio.IsRadioPlaying)
                     Radio.StopRadio();
                 _pendingStationTrack = stationTrack;
-                AudioPreview.LoadRow(stationRow);
+                UpdatePreviewForRow(stationRow);
             }
         };
         Radio.PlaybackRequested += PlayRadioQueueItem;
@@ -153,12 +180,80 @@ public sealed partial class MainViewModel : ViewModelBase, IDisposable
         {
         }
         var cols = ColumnLayoutStore.Load();
+        _autoFitColumns = cols.AutoFit;
+        _showNumberColumn = cols.ShowNumber;
         _showTypeColumn = cols.ShowType;
         _showSizeColumn = cols.ShowSize;
         _showLocationColumn = cols.ShowLocation;
+        _numberColumnWidth = cols.NumberWidth;
+        _nameColumnWidth = cols.NameWidth;
         _typeColumnWidth = cols.TypeWidth;
         _sizeColumnWidth = cols.SizeWidth;
         _locationColumnWidth = cols.LocationWidth;
+        _radioAutoFitColumns = cols.RadioAutoFit;
+        _radioShowNumberColumn = cols.RadioShowNumber;
+        _radioShowTitleColumn = cols.RadioShowTitle;
+        _radioShowArtistColumn = cols.RadioShowArtist;
+        _radioShowKindColumn = cols.RadioShowKind;
+        _radioShowDurationColumn = cols.RadioShowDuration;
+        _radioShowSizeColumn = cols.RadioShowSize;
+        _radioShowArchiveColumn = cols.RadioShowArchive;
+        _radioNumberColumnWidth = cols.RadioNumberWidth;
+        _radioTitleColumnWidth = cols.RadioTitleWidth;
+        _radioArtistColumnWidth = cols.RadioArtistWidth;
+        _radioKindColumnWidth = cols.RadioKindWidth;
+        _radioDurationColumnWidth = cols.RadioDurationWidth;
+        _radioSizeColumnWidth = cols.RadioSizeWidth;
+        _radioArchiveColumnWidth = cols.RadioArchiveWidth;
+        _favoritesAutoFitColumns = cols.FavoritesAutoFit;
+        _favoritesShowNameColumn = cols.FavoritesShowName;
+        _favoritesShowTypeColumn = cols.FavoritesShowType;
+        _favoritesShowSizeColumn = cols.FavoritesShowSize;
+        _favoritesShowLocationColumn = cols.FavoritesShowLocation;
+        _favoritesNameColumnWidth = cols.FavoritesNameWidth;
+        _favoritesTypeColumnWidth = cols.FavoritesTypeWidth;
+        _favoritesSizeColumnWidth = cols.FavoritesSizeWidth;
+        _favoritesLocationColumnWidth = cols.FavoritesLocationWidth;
+        _modelsShowTypeColumn = cols.ModelsShowType;
+        _modelsShowSizeColumn = cols.ModelsShowSize;
+        _modelsShowArchiveColumn = cols.ModelsShowArchive;
+        _modelsNameColumnWidth = cols.ModelsNameWidth;
+        _modelsTypeColumnWidth = cols.ModelsTypeWidth;
+        _modelsSizeColumnWidth = cols.ModelsSizeWidth;
+        _modelsArchiveColumnWidth = cols.ModelsArchiveWidth;
+        _audioShowGroupColumn = cols.AudioShowGroup;
+        _audioShowTracksColumn = cols.AudioShowTracks;
+        _audioShowLengthColumn = cols.AudioShowLength;
+        _audioShowFormatColumn = cols.AudioShowFormat;
+        _audioShowSizeColumn = cols.AudioShowSize;
+        _audioShowArchiveColumn = cols.AudioShowArchive;
+        _audioNameColumnWidth = cols.AudioNameWidth;
+        _audioGroupColumnWidth = cols.AudioGroupWidth;
+        _audioTracksColumnWidth = cols.AudioTracksWidth;
+        _audioLengthColumnWidth = cols.AudioLengthWidth;
+        _audioFormatColumnWidth = cols.AudioFormatWidth;
+        _audioSizeColumnWidth = cols.AudioSizeWidth;
+        _audioArchiveColumnWidth = cols.AudioArchiveWidth;
+        _radioBankShowTypeColumn = cols.RadioBankShowType;
+        _radioBankShowTracksColumn = cols.RadioBankShowTracks;
+        _radioBankShowLengthColumn = cols.RadioBankShowLength;
+        _radioBankShowSizeColumn = cols.RadioBankShowSize;
+        _radioBankShowArchiveColumn = cols.RadioBankShowArchive;
+        _radioBankNameColumnWidth = cols.RadioBankNameWidth;
+        _radioBankTypeColumnWidth = cols.RadioBankTypeWidth;
+        _radioBankTracksColumnWidth = cols.RadioBankTracksWidth;
+        _radioBankLengthColumnWidth = cols.RadioBankLengthWidth;
+        _radioBankSizeColumnWidth = cols.RadioBankSizeWidth;
+        _radioBankArchiveColumnWidth = cols.RadioBankArchiveWidth;
+        _radioSongShowArtistColumn = cols.RadioSongShowArtist;
+        _radioSongShowDurationColumn = cols.RadioSongShowDuration;
+        _radioSongShowSizeColumn = cols.RadioSongShowSize;
+        _radioSongShowArchiveColumn = cols.RadioSongShowArchive;
+        _radioSongNameColumnWidth = cols.RadioSongNameWidth;
+        _radioSongArtistColumnWidth = cols.RadioSongArtistWidth;
+        _radioSongDurationColumnWidth = cols.RadioSongDurationWidth;
+        _radioSongSizeColumnWidth = cols.RadioSongSizeWidth;
+        _radioSongArchiveColumnWidth = cols.RadioSongArchiveWidth;
         ApplyTheme(_isDark);
     }
 
@@ -172,6 +267,8 @@ public sealed partial class MainViewModel : ViewModelBase, IDisposable
 
     public PedsViewModel Peds { get; }
 
+    public ModelsViewModel Models { get; }
+
     public AudioLibraryViewModel AudioLibrary { get; }
 
     public RadioViewModel Radio { get; }
@@ -180,6 +277,8 @@ public sealed partial class MainViewModel : ViewModelBase, IDisposable
 
     public AudioPreviewViewModel AudioPreview { get; }
 
+    public ModelPreviewViewModel ModelPreview { get; }
+
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(IsExplorerMode), nameof(ShowAudioPreviewPane))]
     private bool _isWorldMode;
@@ -187,6 +286,10 @@ public sealed partial class MainViewModel : ViewModelBase, IDisposable
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(IsExplorerMode), nameof(ShowAudioPreviewPane))]
     private bool _isPedsMode;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(IsExplorerMode))]
+    private bool _isModelsMode;
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(IsExplorerMode), nameof(ShowAudioPreviewPane))]
@@ -201,10 +304,12 @@ public sealed partial class MainViewModel : ViewModelBase, IDisposable
     private bool _isFavoritesMode;
 
     public bool ShowAudioPreviewPane => AudioPreview.IsOpen && (IsExplorerMode || IsAudioMode || IsRadioMode);
+    public bool ShowModelPreviewPane => ModelPreview.IsOpen && (IsExplorerMode || IsModelsMode || IsFavoritesMode);
+    public bool ShowPreviewPane => ShowAudioPreviewPane || ShowModelPreviewPane;
 
     public bool IsExplorerMode
     {
-        get => !IsWorldMode && !IsPedsMode && !IsAudioMode && !IsRadioMode && !IsFavoritesMode;
+        get => !IsWorldMode && !IsPedsMode && !IsModelsMode && !IsAudioMode && !IsRadioMode && !IsFavoritesMode;
         set
         {
             if (!value)
@@ -214,29 +319,54 @@ public sealed partial class MainViewModel : ViewModelBase, IDisposable
             }
             IsWorldMode = false;
             IsPedsMode = false;
+            IsModelsMode = false;
             IsAudioMode = false;
             IsRadioMode = false;
             IsFavoritesMode = false;
+            NotifyPreviewPaneVisibility();
         }
+    }
+
+    private void NotifyPreviewPaneVisibility()
+    {
+        OnPropertyChanged(nameof(ShowAudioPreviewPane));
+        OnPropertyChanged(nameof(ShowModelPreviewPane));
+        OnPropertyChanged(nameof(ShowPreviewPane));
     }
 
     partial void OnIsWorldModeChanged(bool value)
     {
         if (!value) return;
         IsPedsMode = false;
+        IsModelsMode = false;
         IsAudioMode = false;
         IsRadioMode = false;
         IsFavoritesMode = false;
+        NotifyPreviewPaneVisibility();
     }
 
     partial void OnIsPedsModeChanged(bool value)
     {
         if (!value) return;
         IsWorldMode = false;
+        IsModelsMode = false;
         IsAudioMode = false;
         IsRadioMode = false;
         IsFavoritesMode = false;
         Peds.Activate();
+        NotifyPreviewPaneVisibility();
+    }
+
+    partial void OnIsModelsModeChanged(bool value)
+    {
+        if (!value) return;
+        IsWorldMode = false;
+        IsPedsMode = false;
+        IsAudioMode = false;
+        IsRadioMode = false;
+        IsFavoritesMode = false;
+        Models.Activate();
+        NotifyPreviewPaneVisibility();
     }
 
     partial void OnIsAudioModeChanged(bool value)
@@ -244,11 +374,13 @@ public sealed partial class MainViewModel : ViewModelBase, IDisposable
         if (!value) return;
         IsWorldMode = false;
         IsPedsMode = false;
+        IsModelsMode = false;
         IsRadioMode = false;
         IsFavoritesMode = false;
         AudioLibrary.Activate();
         if (AudioLibrary.SelectedItem is { } item)
             AudioPreview.LoadRow(item.Row);
+        NotifyPreviewPaneVisibility();
     }
 
     partial void OnIsRadioModeChanged(bool value)
@@ -261,11 +393,13 @@ public sealed partial class MainViewModel : ViewModelBase, IDisposable
         }
         IsWorldMode = false;
         IsPedsMode = false;
+        IsModelsMode = false;
         IsAudioMode = false;
         IsFavoritesMode = false;
         Radio.Activate();
         if (Radio.SelectedBank is { } bank)
             AudioPreview.LoadRow(bank.Row);
+        NotifyPreviewPaneVisibility();
     }
 
     partial void OnIsFavoritesModeChanged(bool value)
@@ -273,9 +407,11 @@ public sealed partial class MainViewModel : ViewModelBase, IDisposable
         if (!value) return;
         IsWorldMode = false;
         IsPedsMode = false;
+        IsModelsMode = false;
         IsAudioMode = false;
         IsRadioMode = false;
         Favorites.Refresh();
+        NotifyPreviewPaneVisibility();
     }
 
     private void SelectPreviewSongTrack(uint streamId)
@@ -371,6 +507,7 @@ public sealed partial class MainViewModel : ViewModelBase, IDisposable
             Favorites.Refresh();
             AudioLibrary.RefreshTagsInPlace();
             Radio.RefreshTagsInPlace();
+            Models.RefreshAnnotations();
             if (IsExplorerMode)
                 Refresh();
         });
@@ -384,6 +521,7 @@ public sealed partial class MainViewModel : ViewModelBase, IDisposable
             Favorites.Refresh();
             AudioLibrary.RefreshTagsInPlace();
             Radio.RefreshTagsInPlace();
+            Models.RefreshAnnotations();
             if (IsExplorerMode)
                 Refresh();
         });
@@ -469,20 +607,112 @@ public sealed partial class MainViewModel : ViewModelBase, IDisposable
     {
         if (oldValue is not null) oldValue.IsSelected = false;
         if (newValue is not null) newValue.IsSelected = true;
-        if (newValue?.Entry?.Kind is ResourceKind.Audio or ResourceKind.Video)
-            AudioPreview.LoadRow(newValue);
+        UpdatePreviewForRow(newValue);
     }
+
+    private void UpdatePreviewForRow(RowItem? row)
+    {
+        if (row?.Entry is { } entry && ModelsViewModel.IsModelCategory(entry.Category))
+        {
+            ModelPreview.Load(row);
+            if (AudioPreview.IsOpen)
+                AudioPreview.Close();
+            return;
+        }
+
+        if (row?.Entry?.Kind is not (ResourceKind.Audio or ResourceKind.Video))
+            return;
+
+        AudioPreview.LoadRow(row);
+        if (ModelPreview.IsOpen)
+            ModelPreview.Close();
+    }
+
     [ObservableProperty] private string _searchText = string.Empty;
     [ObservableProperty] private string _sortColumn = "Name";
     [ObservableProperty] private bool _sortDescending;
     [ObservableProperty] private bool _isDark;
 
+    [ObservableProperty] private bool _autoFitColumns;
+    [ObservableProperty] private bool _showNumberColumn = true;
     [ObservableProperty] private bool _showTypeColumn = true;
     [ObservableProperty] private bool _showSizeColumn = true;
     [ObservableProperty] private bool _showLocationColumn = true;
-    [ObservableProperty] private double _typeColumnWidth = 160;
-    [ObservableProperty] private double _sizeColumnWidth = 90;
+    [ObservableProperty] private double _numberColumnWidth = 48;
+    [ObservableProperty] private double _nameColumnWidth = 340;
+    [ObservableProperty] private double _typeColumnWidth = 140;
+    [ObservableProperty] private double _sizeColumnWidth = 85;
     [ObservableProperty] private double _locationColumnWidth = 180;
+
+    [ObservableProperty] private bool _radioAutoFitColumns;
+    [ObservableProperty] private bool _radioShowNumberColumn = true;
+    [ObservableProperty] private bool _radioShowTitleColumn = true;
+    [ObservableProperty] private bool _radioShowArtistColumn = true;
+    [ObservableProperty] private bool _radioShowKindColumn = true;
+    [ObservableProperty] private bool _radioShowDurationColumn = true;
+    [ObservableProperty] private bool _radioShowSizeColumn = true;
+    [ObservableProperty] private bool _radioShowArchiveColumn = true;
+    [ObservableProperty] private double _radioNumberColumnWidth = 40;
+    [ObservableProperty] private double _radioTitleColumnWidth = 280;
+    [ObservableProperty] private double _radioArtistColumnWidth = 170;
+    [ObservableProperty] private double _radioKindColumnWidth = 68;
+    [ObservableProperty] private double _radioDurationColumnWidth = 70;
+    [ObservableProperty] private double _radioSizeColumnWidth = 82;
+    [ObservableProperty] private double _radioArchiveColumnWidth = 155;
+
+    [ObservableProperty] private bool _favoritesAutoFitColumns;
+    [ObservableProperty] private bool _favoritesShowNameColumn = true;
+    [ObservableProperty] private bool _favoritesShowTypeColumn = true;
+    [ObservableProperty] private bool _favoritesShowSizeColumn = true;
+    [ObservableProperty] private bool _favoritesShowLocationColumn = true;
+    [ObservableProperty] private double _favoritesNameColumnWidth = 320;
+    [ObservableProperty] private double _favoritesTypeColumnWidth = 140;
+    [ObservableProperty] private double _favoritesSizeColumnWidth = 85;
+    [ObservableProperty] private double _favoritesLocationColumnWidth = 200;
+
+    [ObservableProperty] private bool _modelsShowTypeColumn = true;
+    [ObservableProperty] private bool _modelsShowSizeColumn = true;
+    [ObservableProperty] private bool _modelsShowArchiveColumn = true;
+    [ObservableProperty] private double _modelsNameColumnWidth = 240;
+    [ObservableProperty] private double _modelsTypeColumnWidth = 110;
+    [ObservableProperty] private double _modelsSizeColumnWidth = 82;
+    [ObservableProperty] private double _modelsArchiveColumnWidth = 155;
+
+    [ObservableProperty] private bool _audioShowGroupColumn = true;
+    [ObservableProperty] private bool _audioShowTracksColumn = true;
+    [ObservableProperty] private bool _audioShowLengthColumn = true;
+    [ObservableProperty] private bool _audioShowFormatColumn = true;
+    [ObservableProperty] private bool _audioShowSizeColumn = true;
+    [ObservableProperty] private bool _audioShowArchiveColumn = true;
+    [ObservableProperty] private double _audioNameColumnWidth = 260;
+    [ObservableProperty] private double _audioGroupColumnWidth = 145;
+    [ObservableProperty] private double _audioTracksColumnWidth = 56;
+    [ObservableProperty] private double _audioLengthColumnWidth = 64;
+    [ObservableProperty] private double _audioFormatColumnWidth = 135;
+    [ObservableProperty] private double _audioSizeColumnWidth = 82;
+    [ObservableProperty] private double _audioArchiveColumnWidth = 160;
+
+    [ObservableProperty] private bool _radioBankShowTypeColumn = true;
+    [ObservableProperty] private bool _radioBankShowTracksColumn = true;
+    [ObservableProperty] private bool _radioBankShowLengthColumn = true;
+    [ObservableProperty] private bool _radioBankShowSizeColumn = true;
+    [ObservableProperty] private bool _radioBankShowArchiveColumn = true;
+    [ObservableProperty] private double _radioBankNameColumnWidth = 260;
+    [ObservableProperty] private double _radioBankTypeColumnWidth = 115;
+    [ObservableProperty] private double _radioBankTracksColumnWidth = 58;
+    [ObservableProperty] private double _radioBankLengthColumnWidth = 64;
+    [ObservableProperty] private double _radioBankSizeColumnWidth = 82;
+    [ObservableProperty] private double _radioBankArchiveColumnWidth = 155;
+
+    [ObservableProperty] private bool _radioSongShowArtistColumn = true;
+    [ObservableProperty] private bool _radioSongShowDurationColumn = true;
+    [ObservableProperty] private bool _radioSongShowSizeColumn = true;
+    [ObservableProperty] private bool _radioSongShowArchiveColumn = true;
+    [ObservableProperty] private double _radioSongNameColumnWidth = 260;
+    [ObservableProperty] private double _radioSongArtistColumnWidth = 170;
+    [ObservableProperty] private double _radioSongDurationColumnWidth = 70;
+    [ObservableProperty] private double _radioSongSizeColumnWidth = 82;
+    [ObservableProperty] private double _radioSongArchiveColumnWidth = 155;
 
     [ObservableProperty] private string _treeFilter = string.Empty;
 
@@ -708,32 +938,242 @@ public sealed partial class MainViewModel : ViewModelBase, IDisposable
         return selfMatch || childMatch;
     }
 
+    partial void OnAutoFitColumnsChanged(bool value) => SaveColumnLayout();
+    partial void OnShowNumberColumnChanged(bool value) => SaveColumnLayout();
     partial void OnShowTypeColumnChanged(bool value) => SaveColumnLayout();
     partial void OnShowSizeColumnChanged(bool value) => SaveColumnLayout();
     partial void OnShowLocationColumnChanged(bool value) => SaveColumnLayout();
+    partial void OnNumberColumnWidthChanged(double value) => SaveColumnLayout();
+    partial void OnNameColumnWidthChanged(double value) => SaveColumnLayout();
     partial void OnTypeColumnWidthChanged(double value) => SaveColumnLayout();
     partial void OnSizeColumnWidthChanged(double value) => SaveColumnLayout();
     partial void OnLocationColumnWidthChanged(double value) => SaveColumnLayout();
 
+    partial void OnRadioAutoFitColumnsChanged(bool value) => SaveColumnLayout();
+    partial void OnRadioShowNumberColumnChanged(bool value) => SaveColumnLayout();
+    partial void OnRadioShowTitleColumnChanged(bool value) => SaveColumnLayout();
+    partial void OnRadioShowArtistColumnChanged(bool value) => SaveColumnLayout();
+    partial void OnRadioShowKindColumnChanged(bool value) => SaveColumnLayout();
+    partial void OnRadioShowDurationColumnChanged(bool value) => SaveColumnLayout();
+    partial void OnRadioShowSizeColumnChanged(bool value) => SaveColumnLayout();
+    partial void OnRadioShowArchiveColumnChanged(bool value) => SaveColumnLayout();
+    partial void OnRadioNumberColumnWidthChanged(double value) => SaveColumnLayout();
+    partial void OnRadioTitleColumnWidthChanged(double value) => SaveColumnLayout();
+    partial void OnRadioArtistColumnWidthChanged(double value) => SaveColumnLayout();
+    partial void OnRadioKindColumnWidthChanged(double value) => SaveColumnLayout();
+    partial void OnRadioDurationColumnWidthChanged(double value) => SaveColumnLayout();
+    partial void OnRadioSizeColumnWidthChanged(double value) => SaveColumnLayout();
+    partial void OnRadioArchiveColumnWidthChanged(double value) => SaveColumnLayout();
+
+    partial void OnFavoritesAutoFitColumnsChanged(bool value) => SaveColumnLayout();
+    partial void OnFavoritesShowNameColumnChanged(bool value) => SaveColumnLayout();
+    partial void OnFavoritesShowTypeColumnChanged(bool value) => SaveColumnLayout();
+    partial void OnFavoritesShowSizeColumnChanged(bool value) => SaveColumnLayout();
+    partial void OnFavoritesShowLocationColumnChanged(bool value) => SaveColumnLayout();
+    partial void OnFavoritesNameColumnWidthChanged(double value) => SaveColumnLayout();
+    partial void OnFavoritesTypeColumnWidthChanged(double value) => SaveColumnLayout();
+    partial void OnFavoritesSizeColumnWidthChanged(double value) => SaveColumnLayout();
+    partial void OnFavoritesLocationColumnWidthChanged(double value) => SaveColumnLayout();
+
+    partial void OnModelsShowTypeColumnChanged(bool value) => SaveColumnLayout();
+    partial void OnModelsShowSizeColumnChanged(bool value) => SaveColumnLayout();
+    partial void OnModelsShowArchiveColumnChanged(bool value) => SaveColumnLayout();
+    partial void OnModelsNameColumnWidthChanged(double value) => SaveColumnLayout();
+    partial void OnModelsTypeColumnWidthChanged(double value) => SaveColumnLayout();
+    partial void OnModelsSizeColumnWidthChanged(double value) => SaveColumnLayout();
+    partial void OnModelsArchiveColumnWidthChanged(double value) => SaveColumnLayout();
+
+    partial void OnAudioShowGroupColumnChanged(bool value) => SaveColumnLayout();
+    partial void OnAudioShowTracksColumnChanged(bool value) => SaveColumnLayout();
+    partial void OnAudioShowLengthColumnChanged(bool value) => SaveColumnLayout();
+    partial void OnAudioShowFormatColumnChanged(bool value) => SaveColumnLayout();
+    partial void OnAudioShowSizeColumnChanged(bool value) => SaveColumnLayout();
+    partial void OnAudioShowArchiveColumnChanged(bool value) => SaveColumnLayout();
+    partial void OnAudioNameColumnWidthChanged(double value) => SaveColumnLayout();
+    partial void OnAudioGroupColumnWidthChanged(double value) => SaveColumnLayout();
+    partial void OnAudioTracksColumnWidthChanged(double value) => SaveColumnLayout();
+    partial void OnAudioLengthColumnWidthChanged(double value) => SaveColumnLayout();
+    partial void OnAudioFormatColumnWidthChanged(double value) => SaveColumnLayout();
+    partial void OnAudioSizeColumnWidthChanged(double value) => SaveColumnLayout();
+    partial void OnAudioArchiveColumnWidthChanged(double value) => SaveColumnLayout();
+
+    partial void OnRadioBankShowTypeColumnChanged(bool value) => SaveColumnLayout();
+    partial void OnRadioBankShowTracksColumnChanged(bool value) => SaveColumnLayout();
+    partial void OnRadioBankShowLengthColumnChanged(bool value) => SaveColumnLayout();
+    partial void OnRadioBankShowSizeColumnChanged(bool value) => SaveColumnLayout();
+    partial void OnRadioBankShowArchiveColumnChanged(bool value) => SaveColumnLayout();
+    partial void OnRadioBankNameColumnWidthChanged(double value) => SaveColumnLayout();
+    partial void OnRadioBankTypeColumnWidthChanged(double value) => SaveColumnLayout();
+    partial void OnRadioBankTracksColumnWidthChanged(double value) => SaveColumnLayout();
+    partial void OnRadioBankLengthColumnWidthChanged(double value) => SaveColumnLayout();
+    partial void OnRadioBankSizeColumnWidthChanged(double value) => SaveColumnLayout();
+    partial void OnRadioBankArchiveColumnWidthChanged(double value) => SaveColumnLayout();
+
+    partial void OnRadioSongShowArtistColumnChanged(bool value) => SaveColumnLayout();
+    partial void OnRadioSongShowDurationColumnChanged(bool value) => SaveColumnLayout();
+    partial void OnRadioSongShowSizeColumnChanged(bool value) => SaveColumnLayout();
+    partial void OnRadioSongShowArchiveColumnChanged(bool value) => SaveColumnLayout();
+    partial void OnRadioSongNameColumnWidthChanged(double value) => SaveColumnLayout();
+    partial void OnRadioSongArtistColumnWidthChanged(double value) => SaveColumnLayout();
+    partial void OnRadioSongDurationColumnWidthChanged(double value) => SaveColumnLayout();
+    partial void OnRadioSongSizeColumnWidthChanged(double value) => SaveColumnLayout();
+    partial void OnRadioSongArchiveColumnWidthChanged(double value) => SaveColumnLayout();
+
     [RelayCommand]
     private void ResetColumns()
     {
+        AutoFitColumns = false;
+        ShowNumberColumn = true;
         ShowTypeColumn = true;
         ShowSizeColumn = true;
         ShowLocationColumn = true;
-        TypeColumnWidth = 160;
-        SizeColumnWidth = 90;
+        NumberColumnWidth = 48;
+        NameColumnWidth = 340;
+        TypeColumnWidth = 140;
+        SizeColumnWidth = 85;
         LocationColumnWidth = 180;
+        RadioAutoFitColumns = false;
+        RadioShowNumberColumn = true;
+        RadioShowTitleColumn = true;
+        RadioShowArtistColumn = true;
+        RadioShowKindColumn = true;
+        RadioShowDurationColumn = true;
+        RadioShowSizeColumn = true;
+        RadioShowArchiveColumn = true;
+        RadioNumberColumnWidth = 40;
+        RadioTitleColumnWidth = 280;
+        RadioArtistColumnWidth = 170;
+        RadioKindColumnWidth = 68;
+        RadioDurationColumnWidth = 70;
+        RadioSizeColumnWidth = 82;
+        RadioArchiveColumnWidth = 155;
+        FavoritesAutoFitColumns = false;
+        FavoritesShowNameColumn = true;
+        FavoritesShowTypeColumn = true;
+        FavoritesShowSizeColumn = true;
+        FavoritesShowLocationColumn = true;
+        FavoritesNameColumnWidth = 320;
+        FavoritesTypeColumnWidth = 140;
+        FavoritesSizeColumnWidth = 85;
+        FavoritesLocationColumnWidth = 200;
+        ModelsShowTypeColumn = true;
+        ModelsShowSizeColumn = true;
+        ModelsShowArchiveColumn = true;
+        ModelsNameColumnWidth = 240;
+        ModelsTypeColumnWidth = 110;
+        ModelsSizeColumnWidth = 82;
+        ModelsArchiveColumnWidth = 155;
+        AudioShowGroupColumn = true;
+        AudioShowTracksColumn = true;
+        AudioShowLengthColumn = true;
+        AudioShowFormatColumn = true;
+        AudioShowSizeColumn = true;
+        AudioShowArchiveColumn = true;
+        AudioNameColumnWidth = 260;
+        AudioGroupColumnWidth = 145;
+        AudioTracksColumnWidth = 56;
+        AudioLengthColumnWidth = 64;
+        AudioFormatColumnWidth = 135;
+        AudioSizeColumnWidth = 82;
+        AudioArchiveColumnWidth = 160;
+        RadioBankShowTypeColumn = true;
+        RadioBankShowTracksColumn = true;
+        RadioBankShowLengthColumn = true;
+        RadioBankShowSizeColumn = true;
+        RadioBankShowArchiveColumn = true;
+        RadioBankNameColumnWidth = 260;
+        RadioBankTypeColumnWidth = 115;
+        RadioBankTracksColumnWidth = 58;
+        RadioBankLengthColumnWidth = 64;
+        RadioBankSizeColumnWidth = 82;
+        RadioBankArchiveColumnWidth = 155;
+        RadioSongShowArtistColumn = true;
+        RadioSongShowDurationColumn = true;
+        RadioSongShowSizeColumn = true;
+        RadioSongShowArchiveColumn = true;
+        RadioSongNameColumnWidth = 260;
+        RadioSongArtistColumnWidth = 170;
+        RadioSongDurationColumnWidth = 70;
+        RadioSongSizeColumnWidth = 82;
+        RadioSongArchiveColumnWidth = 155;
     }
 
     private void SaveColumnLayout() => ColumnLayoutStore.Save(new ColumnLayout
     {
+        AutoFit = AutoFitColumns,
+        ShowNumber = ShowNumberColumn,
         ShowType = ShowTypeColumn,
         ShowSize = ShowSizeColumn,
         ShowLocation = ShowLocationColumn,
+        NumberWidth = NumberColumnWidth,
+        NameWidth = NameColumnWidth,
         TypeWidth = TypeColumnWidth,
         SizeWidth = SizeColumnWidth,
         LocationWidth = LocationColumnWidth,
+        RadioAutoFit = RadioAutoFitColumns,
+        RadioShowNumber = RadioShowNumberColumn,
+        RadioShowTitle = RadioShowTitleColumn,
+        RadioShowArtist = RadioShowArtistColumn,
+        RadioShowKind = RadioShowKindColumn,
+        RadioShowDuration = RadioShowDurationColumn,
+        RadioShowSize = RadioShowSizeColumn,
+        RadioShowArchive = RadioShowArchiveColumn,
+        RadioNumberWidth = RadioNumberColumnWidth,
+        RadioTitleWidth = RadioTitleColumnWidth,
+        RadioArtistWidth = RadioArtistColumnWidth,
+        RadioKindWidth = RadioKindColumnWidth,
+        RadioDurationWidth = RadioDurationColumnWidth,
+        RadioSizeWidth = RadioSizeColumnWidth,
+        RadioArchiveWidth = RadioArchiveColumnWidth,
+        FavoritesAutoFit = FavoritesAutoFitColumns,
+        FavoritesShowName = FavoritesShowNameColumn,
+        FavoritesShowType = FavoritesShowTypeColumn,
+        FavoritesShowSize = FavoritesShowSizeColumn,
+        FavoritesShowLocation = FavoritesShowLocationColumn,
+        FavoritesNameWidth = FavoritesNameColumnWidth,
+        FavoritesTypeWidth = FavoritesTypeColumnWidth,
+        FavoritesSizeWidth = FavoritesSizeColumnWidth,
+        FavoritesLocationWidth = FavoritesLocationColumnWidth,
+        ModelsShowType = ModelsShowTypeColumn,
+        ModelsShowSize = ModelsShowSizeColumn,
+        ModelsShowArchive = ModelsShowArchiveColumn,
+        ModelsNameWidth = ModelsNameColumnWidth,
+        ModelsTypeWidth = ModelsTypeColumnWidth,
+        ModelsSizeWidth = ModelsSizeColumnWidth,
+        ModelsArchiveWidth = ModelsArchiveColumnWidth,
+        AudioShowGroup = AudioShowGroupColumn,
+        AudioShowTracks = AudioShowTracksColumn,
+        AudioShowLength = AudioShowLengthColumn,
+        AudioShowFormat = AudioShowFormatColumn,
+        AudioShowSize = AudioShowSizeColumn,
+        AudioShowArchive = AudioShowArchiveColumn,
+        AudioNameWidth = AudioNameColumnWidth,
+        AudioGroupWidth = AudioGroupColumnWidth,
+        AudioTracksWidth = AudioTracksColumnWidth,
+        AudioLengthWidth = AudioLengthColumnWidth,
+        AudioFormatWidth = AudioFormatColumnWidth,
+        AudioSizeWidth = AudioSizeColumnWidth,
+        AudioArchiveWidth = AudioArchiveColumnWidth,
+        RadioBankShowType = RadioBankShowTypeColumn,
+        RadioBankShowTracks = RadioBankShowTracksColumn,
+        RadioBankShowLength = RadioBankShowLengthColumn,
+        RadioBankShowSize = RadioBankShowSizeColumn,
+        RadioBankShowArchive = RadioBankShowArchiveColumn,
+        RadioBankNameWidth = RadioBankNameColumnWidth,
+        RadioBankTypeWidth = RadioBankTypeColumnWidth,
+        RadioBankTracksWidth = RadioBankTracksColumnWidth,
+        RadioBankLengthWidth = RadioBankLengthColumnWidth,
+        RadioBankSizeWidth = RadioBankSizeColumnWidth,
+        RadioBankArchiveWidth = RadioBankArchiveColumnWidth,
+        RadioSongShowArtist = RadioSongShowArtistColumn,
+        RadioSongShowDuration = RadioSongShowDurationColumn,
+        RadioSongShowSize = RadioSongShowSizeColumn,
+        RadioSongShowArchive = RadioSongShowArchiveColumn,
+        RadioSongNameWidth = RadioSongNameColumnWidth,
+        RadioSongArtistWidth = RadioSongArtistColumnWidth,
+        RadioSongDurationWidth = RadioSongDurationColumnWidth,
+        RadioSongSizeWidth = RadioSongSizeColumnWidth,
+        RadioSongArchiveWidth = RadioSongArchiveColumnWidth,
     });
 
     [ObservableProperty]
@@ -1006,11 +1446,11 @@ public sealed partial class MainViewModel : ViewModelBase, IDisposable
         await InitializeAsync();
     }
 
-    public async Task InitializeAsync()
+    public async Task InitializeAsync(bool allowPrompts = true)
     {
         try
         {
-            await InitializeCoreAsync();
+            await InitializeCoreAsync(allowPrompts);
         }
         catch (Exception ex)
         {
@@ -1019,7 +1459,18 @@ public sealed partial class MainViewModel : ViewModelBase, IDisposable
         }
     }
 
-    private async Task InitializeCoreAsync()
+    public void RaiseStartupPromptsIfNeeded()
+    {
+        if (!Directory.Exists(FolderPath))
+        {
+            FirstLaunchPromptRequested?.Invoke();
+            return;
+        }
+        if (_archiveNodes.Count > 0 && !HasIndex)
+            IndexScanPromptRequested?.Invoke(_archiveNodes.Count);
+    }
+
+    private async Task InitializeCoreAsync(bool allowPrompts)
     {
         _back.Clear();
         _forward.Clear();
@@ -1027,10 +1478,11 @@ public sealed partial class MainViewModel : ViewModelBase, IDisposable
         _all = [];
         _byCategory = [];
         _byArchive = [];
+        _stores = [];
         _catalogTask = null;
         foreach (var r in Roots)
         {
-            r.Children.Clear();
+            r.ReplaceChildren([]);
             r.Count = -1;
         }
 
@@ -1038,50 +1490,295 @@ public sealed partial class MainViewModel : ViewModelBase, IDisposable
         {
             Status = "Use File > Open game folder to start.";
             Navigate(_archivesRoot);
-            FirstLaunchPromptRequested?.Invoke();
+            if (allowPrompts)
+                FirstLaunchPromptRequested?.Invoke();
             return;
         }
 
+        var root = FolderPath;
         _archiveNodes.Clear();
-        _folderDirs = new Dictionary<string, TreeNode>(StringComparer.OrdinalIgnoreCase);
-        foreach (var file in RageForge.Core.Index.GameIndexer.FindFiles(FolderPath, "*.rpf")
-                     .OrderBy(f => f, StringComparer.OrdinalIgnoreCase))
-        {
-            var rel = Path.GetRelativePath(FolderPath, file).Replace('\\', '/');
-            int slash = rel.LastIndexOf('/');
-            var parent = DirectoryNode(_folderDirs, slash < 0 ? string.Empty : rel[..slash]);
-            ulong size = 0;
-            try { size = (ulong)new FileInfo(file).Length; } catch { }
-            var node = new TreeNode { Kind = NodeKind.Archive, Name = rel[(slash + 1)..], Archive = rel, Parent = parent, FileSize = size };
-            parent.Children.Add(node);
-            _archiveNodes.Add(node);
-        }
-        _archivesRoot.Count = _archiveNodes.Count;
-        _archivesRoot.IsExpanded = true;
-        Navigate(_archivesRoot);
+        _folderDirs = new Dictionary<string, TreeNode>(StringComparer.OrdinalIgnoreCase) { [string.Empty] = _archivesRoot };
 
-        await LoadIndexAsync();
-        _ = LoadTextureStoresAsync();
-        if (_archiveNodes.Count > 0 && !HasIndex)
+        var (showNotes, notes) = NoteSnapshot();
+        var catalogTask = GetCatalogAsync();
+        IsBusy = true;
+        Status = "Loading game folder...";
+
+        TreeBuildResult skeleton;
+        List<IndexEntry>? cachedIndex = null;
+        IndexBuildResult? indexBuild = null;
+        TextureCatalog? catalog = null;
+        string? indexError = null;
+        try
+        {
+            var skeletonTask = Task.Run(() => BuildArchiveTree(root, _archivesRoot, showNotes, notes));
+            var indexTask = Task.Run(() =>
+            {
+                try { return (Entries: GameIndexer.LoadCached(root, GameIndexer.DefaultIndexDir), Error: (string?)null); }
+                catch (Exception ex) { return (Entries: (List<IndexEntry>?)null, Error: ex.Message); }
+            });
+
+            await Task.WhenAll(skeletonTask, indexTask, catalogTask);
+            skeleton = skeletonTask.Result;
+            (cachedIndex, indexError) = indexTask.Result;
+            catalog = catalogTask.Result;
+
+            if (root != FolderPath) return;
+
+            var storeList = catalog.Stores;
+            indexBuild = await Task.Run(() =>
+            {
+                if (storeList.Count > 0)
+                    MergeStoresIntoDetachedTree(root, storeList, skeleton, _archivesRoot, showNotes, notes);
+
+                if (cachedIndex is null)
+                    return (IndexBuildResult?)null;
+
+                var built = BuildIndexNodes(cachedIndex, skeleton.ArchiveNodes, _categoriesRoot, showNotes, notes);
+                foreach (var arc in skeleton.ArchiveNodes)
+                {
+                    if (arc.Archive is not null && built.ArchiveChildren.TryGetValue(arc.Archive, out var info))
+                    {
+                        arc.ReplaceChildren(info.Children);
+                        arc.Count = info.Count;
+                    }
+                }
+                return built;
+            });
+        }
+        finally
+        {
+            IsBusy = false;
+        }
+        if (root != FolderPath) return;
+
+        _stores = catalog is not null ? [.. catalog.Stores] : [];
+        _folderDirs = skeleton.FolderDirs;
+        _archiveNodes.AddRange(skeleton.ArchiveNodes);
+        _archivesRoot.Count = _archiveNodes.Count;
+        _archivesRoot.ReplaceChildren(skeleton.RootChildren);
+        _archivesRoot.IsExpanded = true;
+
+        if (cachedIndex is not null && indexBuild is { } builtIndex)
+        {
+            _all = cachedIndex;
+            _byCategory = builtIndex.ByCategory;
+            _byArchive = builtIndex.ByArchive;
+            OnPropertyChanged(nameof(HasIndex));
+            World.Refresh();
+
+            _categoriesRoot.ReplaceChildren(builtIndex.CategoryChildren);
+            _categoriesRoot.Count = cachedIndex.Count > 0 ? cachedIndex.Count : -1;
+            _categoriesRoot.IsExpanded = cachedIndex.Count > 0;
+
+            Navigate(cachedIndex.Count > 0 ? _categoriesRoot : _archivesRoot, record: false);
+            Favorites.Refresh();
+
+            Status = cachedIndex.Count == 0
+                ? "No index for this folder yet. Use Index > Build index (one-time scan, cached per archive)."
+                : $"Index loaded: {cachedIndex.Count:N0} entries found by scanning (tables of contents are encrypted and not decrypted; names come from resource data or are generated).";
+        }
+        else
+        {
+            Navigate(_archivesRoot, record: false);
+            Favorites.Refresh();
+            if (indexError is not null)
+                Status = $"Cannot load the index: {indexError}";
+        }
+
+        if (allowPrompts && _archiveNodes.Count > 0 && !HasIndex)
             IndexScanPromptRequested?.Invoke(_archiveNodes.Count);
     }
 
-    private TreeNode DirectoryNode(Dictionary<string, TreeNode> dirs, string rel)
+    private static void MergeStoresIntoDetachedTree(
+        string root,
+        IReadOnlyList<TtpfStore> stores,
+        TreeBuildResult skeleton,
+        TreeNode archivesRoot,
+        bool showNotes,
+        Dictionary<string, string>? notes)
     {
-        if (rel.Length == 0) return _archivesRoot;
-        if (dirs.TryGetValue(rel, out var existing)) return existing;
-        int slash = rel.LastIndexOf('/');
-        var parent = DirectoryNode(dirs, slash < 0 ? string.Empty : rel[..slash]);
-        var node = new TreeNode { Kind = NodeKind.Directory, Name = rel[(slash + 1)..], Parent = parent };
-        int at = parent.Children.TakeWhile(c => c.Kind == NodeKind.Directory && string.Compare(c.Name, node.Name, StringComparison.OrdinalIgnoreCase) < 0).Count();
-        parent.Children.Insert(at, node);
-        dirs[rel] = node;
-        return node;
+        var merge = BuildStoreMerge(root, stores, skeleton.FolderDirs, archivesRoot, showNotes, notes);
+        if (merge.AffectedParents.Count == 0)
+            return;
+
+        foreach (var (rel, node) in merge.NewDirectories)
+            skeleton.FolderDirs[rel] = node;
+
+        foreach (var rel in merge.AffectedParents)
+        {
+            if (merge.NewDirectories.ContainsKey(rel))
+                continue;
+
+            if (rel.Length == 0)
+            {
+                if (merge.NewDirectoriesByParent.TryGetValue(rel, out var newDirs))
+                {
+                    newDirs.Sort(TreeNodeNameComparison);
+                    foreach (var dir in newDirs)
+                        InsertSortedDetachedChild(skeleton.RootChildren, dir);
+                }
+                if (merge.StoresByParent.TryGetValue(rel, out var newStores))
+                {
+                    newStores.Sort(TreeNodeNameComparison);
+                    foreach (var storeNode in newStores)
+                        InsertSortedDetachedChild(skeleton.RootChildren, storeNode);
+                }
+                continue;
+            }
+
+            if (!skeleton.FolderDirs.TryGetValue(rel, out var parent))
+                continue;
+
+            if (merge.NewDirectoriesByParent.TryGetValue(rel, out var dirs))
+            {
+                dirs.Sort(TreeNodeNameComparison);
+                foreach (var dir in dirs)
+                    InsertSortedTreeChild(parent.Children, dir);
+            }
+            if (merge.StoresByParent.TryGetValue(rel, out var storeNodes))
+            {
+                storeNodes.Sort(TreeNodeNameComparison);
+                foreach (var storeNode in storeNodes)
+                    InsertSortedTreeChild(parent.Children, storeNode);
+            }
+        }
     }
 
-    private async Task LoadTextureStoresAsync()
+    private static void InsertSortedDetachedChild(List<TreeNode> children, TreeNode item)
     {
-        var task = GetCatalogAsync();
+        int itemGroup = TreeChildGroupOrder(item.Kind);
+        int idx = 0;
+        while (idx < children.Count)
+        {
+            int curGroup = TreeChildGroupOrder(children[idx].Kind);
+            if (curGroup > itemGroup)
+                break;
+            if (curGroup == itemGroup && TreeNodeNameComparison(children[idx], item) > 0)
+                break;
+            idx++;
+        }
+        children.Insert(idx, item);
+    }
+
+    private readonly record struct TreeBuildResult(
+        List<TreeNode> RootChildren,
+        Dictionary<string, TreeNode> FolderDirs,
+        List<TreeNode> ArchiveNodes);
+
+    private static TreeBuildResult BuildArchiveTree(string root, TreeNode archivesRoot, bool showNotes, Dictionary<string, string>? notes)
+    {
+        var folderDirs = new Dictionary<string, TreeNode>(StringComparer.OrdinalIgnoreCase) { [string.Empty] = archivesRoot };
+        var archiveNodes = new List<TreeNode>();
+        var childDirs = new Dictionary<string, List<TreeNode>>(StringComparer.OrdinalIgnoreCase);
+        var childArchives = new Dictionary<string, List<TreeNode>>(StringComparer.OrdinalIgnoreCase);
+
+        var files = RageForge.Core.Index.GameIndexer.FindFiles(root, "*.rpf")
+            .Select(f => (Full: f, Rel: Path.GetRelativePath(root, f).Replace('\\', '/')))
+            .OrderBy(x => x.Rel, StringComparer.OrdinalIgnoreCase)
+            .ToList();
+
+        var dirSet = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var (_, rel) in files)
+        {
+            var dir = ParentOf(rel);
+            while (dir.Length > 0 && dirSet.Add(dir))
+                dir = ParentOf(dir);
+        }
+
+        foreach (var rel in dirSet.OrderBy(DepthOf).ThenBy(d => d, StringComparer.OrdinalIgnoreCase))
+        {
+            var parentRel = ParentOf(rel);
+            var node = new TreeNode { Kind = NodeKind.Directory, Name = NameOf(rel), Parent = folderDirs[parentRel] };
+            if (showNotes) node.Note = notes?.GetValueOrDefault(node.Path);
+            folderDirs[rel] = node;
+            GetList(childDirs, parentRel).Add(node);
+        }
+
+        foreach (var (full, rel) in files)
+        {
+            ulong size = 0;
+            try { size = (ulong)new FileInfo(full).Length; } catch { }
+            var parentRel = ParentOf(rel);
+            var node = new TreeNode
+            {
+                Kind = NodeKind.Archive,
+                Name = NameOf(rel),
+                Archive = rel,
+                Parent = folderDirs[parentRel],
+                FileSize = size,
+            };
+            if (showNotes) node.Note = notes?.GetValueOrDefault(node.Path);
+            GetList(childArchives, parentRel).Add(node);
+            archiveNodes.Add(node);
+        }
+
+        var rootChildren = new List<TreeNode>();
+        AppendSorted(rootChildren, childDirs, string.Empty);
+        AppendSorted(rootChildren, childArchives, string.Empty);
+
+        foreach (var (rel, node) in folderDirs)
+        {
+            if (rel.Length == 0) continue;
+            var combined = new List<TreeNode>();
+            AppendSorted(combined, childDirs, rel);
+            AppendSorted(combined, childArchives, rel);
+            node.ReplaceChildren(combined);
+        }
+
+        return new TreeBuildResult(rootChildren, folderDirs, archiveNodes);
+    }
+
+    private static string ParentOf(string rel)
+    {
+        int slash = rel.LastIndexOf('/');
+        return slash < 0 ? string.Empty : rel[..slash];
+    }
+
+    private static string NameOf(string rel)
+    {
+        int slash = rel.LastIndexOf('/');
+        return slash < 0 ? rel : rel[(slash + 1)..];
+    }
+
+    private static int DepthOf(string rel) => rel.Count(c => c == '/');
+
+    private static List<TreeNode> GetList(Dictionary<string, List<TreeNode>> map, string key)
+    {
+        if (!map.TryGetValue(key, out var list))
+        {
+            list = [];
+            map[key] = list;
+        }
+        return list;
+    }
+
+    private static void AppendSorted(List<TreeNode> target, Dictionary<string, List<TreeNode>> map, string key)
+    {
+        if (!map.TryGetValue(key, out var list)) return;
+        list.Sort(TreeNodeNameComparison);
+        target.AddRange(list);
+    }
+
+    private static readonly Comparison<TreeNode> TreeNodeNameComparison =
+        (a, b) => string.Compare(a.Name, b.Name, StringComparison.OrdinalIgnoreCase);
+
+    private (bool ShowNotes, Dictionary<string, string>? Notes) NoteSnapshot()
+    {
+        bool showNotes = TagVisibility.ShowCustomNames
+            && TagVisibility.IsCategoryEnabled(TagVisibilitySettings.FoldersCategoryKey);
+        return (showNotes, showNotes ? FavoritesStore.GetAllNotesSnapshot() : null);
+    }
+
+    private readonly record struct StoreMergeResult(
+        Dictionary<string, TreeNode> NewDirectories,
+        Dictionary<string, List<TreeNode>> NewDirectoriesByParent,
+        Dictionary<string, List<TreeNode>> StoresByParent,
+        List<string> AffectedParents);
+
+    private async Task LoadTextureStoresAsync(Task<TextureCatalog>? catalogTask = null)
+    {
+        var task = catalogTask ?? GetCatalogAsync();
         TextureCatalog catalog;
         try
         {
@@ -1094,31 +1791,158 @@ public sealed partial class MainViewModel : ViewModelBase, IDisposable
             return;
         }
         if (task != _catalogTask) return;
-        _stores = [.. catalog.Stores];
-        foreach (var s in catalog.Stores.OrderBy(s => s.Path, StringComparer.OrdinalIgnoreCase))
+
+        var root = FolderPath;
+        var existingDirs = _folderDirs;
+        var (showNotes, notes) = NoteSnapshot();
+
+        StoreMergeResult merge;
+        try
         {
-            var rel = Path.GetRelativePath(FolderPath, s.Path).Replace('\\', '/');
-            int slash = rel.LastIndexOf('/');
-            var parent = DirectoryNode(_folderDirs, slash < 0 ? string.Empty : rel[..slash]);
+            merge = await Task.Run(() => BuildStoreMerge(root, catalog.Stores, existingDirs, _archivesRoot, showNotes, notes));
+        }
+        catch (Exception ex)
+        {
+            CrashLog.Write("texture store tree", ex);
+            Status = $"Cannot build the texture store tree: {ex.Message} (details in {CrashLog.PathName})";
+            return;
+        }
+        if (root != FolderPath || task != _catalogTask) return;
+
+        _stores = [.. catalog.Stores];
+        if (merge.AffectedParents.Count == 0)
+            return;
+
+        foreach (var (rel, node) in merge.NewDirectories)
+            _folderDirs[rel] = node;
+
+        var affectedNodes = new HashSet<TreeNode>();
+        foreach (var rel in merge.AffectedParents)
+        {
+            if (merge.NewDirectories.ContainsKey(rel))
+                continue;
+            TreeNode? parent = rel.Length == 0
+                ? _archivesRoot
+                : _folderDirs.GetValueOrDefault(rel);
+            if (parent is null) continue;
+            affectedNodes.Add(parent);
+
+            if (merge.NewDirectoriesByParent.TryGetValue(rel, out var newDirs))
+            {
+                newDirs.Sort(TreeNodeNameComparison);
+                foreach (var dir in newDirs)
+                    InsertSortedTreeChild(parent.Children, dir);
+            }
+            if (merge.StoresByParent.TryGetValue(rel, out var newStores))
+            {
+                newStores.Sort(TreeNodeNameComparison);
+                foreach (var storeNode in newStores)
+                    InsertSortedTreeChild(parent.Children, storeNode);
+            }
+        }
+
+        if (!string.IsNullOrWhiteSpace(TreeFilter))
+            OnTreeFilterChanged(TreeFilter);
+        Favorites.Refresh();
+        if (CurrentNode is not null && affectedNodes.Contains(CurrentNode))
+            Refresh();
+    }
+
+    private static int TreeChildGroupOrder(NodeKind kind) => kind switch
+    {
+        NodeKind.Directory => 0,
+        NodeKind.Archive => 1,
+        NodeKind.TextureStore => 2,
+        _ => 3,
+    };
+
+    private static void InsertSortedTreeChild(ObservableCollection<TreeNode> children, TreeNode item)
+    {
+        int itemGroup = TreeChildGroupOrder(item.Kind);
+        int idx = 0;
+        while (idx < children.Count)
+        {
+            int curGroup = TreeChildGroupOrder(children[idx].Kind);
+            if (curGroup > itemGroup)
+                break;
+            if (curGroup == itemGroup && TreeNodeNameComparison(children[idx], item) > 0)
+                break;
+            idx++;
+        }
+        children.Insert(idx, item);
+    }
+
+    private static StoreMergeResult BuildStoreMerge(
+        string root,
+        IReadOnlyList<TtpfStore> stores,
+        Dictionary<string, TreeNode> existingDirs,
+        TreeNode archivesRoot,
+        bool showNotes,
+        Dictionary<string, string>? notes)
+    {
+        var newDirs = new Dictionary<string, TreeNode>(StringComparer.OrdinalIgnoreCase);
+        var newDirsByParent = new Dictionary<string, List<TreeNode>>(StringComparer.OrdinalIgnoreCase);
+        var storesByParent = new Dictionary<string, List<TreeNode>>(StringComparer.OrdinalIgnoreCase);
+        var neededDirs = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+        var ordered = stores.OrderBy(s => s.Path, StringComparer.OrdinalIgnoreCase).ToList();
+
+        foreach (var store in ordered)
+        {
+            var rel = Path.GetRelativePath(root, store.Path).Replace('\\', '/');
+            var parentRel = ParentOf(rel);
+            var dir = parentRel;
+            while (dir.Length > 0 && !existingDirs.ContainsKey(dir) && neededDirs.Add(dir))
+                dir = ParentOf(dir);
+        }
+
+        foreach (var rel in neededDirs.OrderBy(DepthOf).ThenBy(d => d, StringComparer.OrdinalIgnoreCase))
+        {
+            var parentRel = ParentOf(rel);
+            var parent = parentRel.Length == 0
+                ? archivesRoot
+                : existingDirs.TryGetValue(parentRel, out var existing) ? existing : newDirs[parentRel];
+            var node = new TreeNode { Kind = NodeKind.Directory, Name = NameOf(rel), Parent = parent };
+            if (showNotes) node.Note = notes?.GetValueOrDefault(node.Path);
+            newDirs[rel] = node;
+            GetList(newDirsByParent, parentRel).Add(node);
+        }
+
+        foreach (var store in ordered)
+        {
+            var rel = Path.GetRelativePath(root, store.Path).Replace('\\', '/');
+            var parentRel = ParentOf(rel);
+            var parent = parentRel.Length == 0
+                ? archivesRoot
+                : existingDirs.TryGetValue(parentRel, out var existing) ? existing : newDirs[parentRel];
             ulong size = 0;
-            try { size = (ulong)new FileInfo(s.Path).Length; } catch { }
+            try { size = (ulong)new FileInfo(store.Path).Length; } catch { }
             var node = new TreeNode
             {
                 Kind = NodeKind.TextureStore,
-                Name = rel[(slash + 1)..],
-                Store = s,
+                Name = NameOf(rel),
+                Store = store,
                 Parent = parent,
-                Count = s.Textures.Count,
+                Count = store.Textures.Count,
                 FileSize = size,
             };
-            parent.Children.Add(node);
+            if (showNotes) node.Note = notes?.GetValueOrDefault(node.Path);
+            GetList(storesByParent, parentRel).Add(node);
         }
-        if (!string.IsNullOrWhiteSpace(TreeFilter))
-            OnTreeFilterChanged(TreeFilter);
-        ApplyNotesToTree();
-        Favorites.Refresh();
-        if (CurrentNode == _archivesRoot || CurrentNode?.Kind == NodeKind.Directory)
-            Refresh();
+
+        foreach (var (rel, node) in newDirs)
+        {
+            var combined = new List<TreeNode>();
+            AppendSorted(combined, newDirsByParent, rel);
+            AppendSorted(combined, storesByParent, rel);
+            node.ReplaceChildren(combined);
+        }
+
+        var affected = new HashSet<string>(newDirsByParent.Keys, StringComparer.OrdinalIgnoreCase);
+        foreach (var key in storesByParent.Keys)
+            affected.Add(key);
+
+        return new StoreMergeResult(newDirs, newDirsByParent, storesByParent, [.. affected]);
     }
 
     [RelayCommand]
@@ -1184,46 +2008,108 @@ public sealed partial class MainViewModel : ViewModelBase, IDisposable
     [RelayCommand]
     private void CancelIndex() => _indexCts?.Cancel();
 
+    private readonly record struct IndexBuildResult(
+        Dictionary<AssetCategory, List<IndexEntry>> ByCategory,
+        Dictionary<(string, AssetCategory), List<IndexEntry>> ByArchive,
+        List<TreeNode> CategoryChildren,
+        Dictionary<string, (List<TreeNode> Children, int Count)> ArchiveChildren);
+
     private async Task SetIndexAsync(List<IndexEntry> all)
     {
-        var (byCat, byArc) = await Task.Run(() =>
-        {
-            var c = all.GroupBy(e => e.Category).ToDictionary(g => g.Key, g => g.ToList());
-            var a = all.GroupBy(e => (e.Archive, e.Category)).ToDictionary(g => g.Key, g => g.ToList());
-            return (c, a);
-        });
+        var archiveSnapshot = _archiveNodes.ToList();
+        var (showNotes, notes) = NoteSnapshot();
+
+        var build = await Task.Run(() => BuildIndexNodes(all, archiveSnapshot, _categoriesRoot, showNotes, notes));
+
         _all = all;
-        _byCategory = byCat;
-        _byArchive = byArc;
+        _byCategory = build.ByCategory;
+        _byArchive = build.ByArchive;
         OnPropertyChanged(nameof(HasIndex));
         World.Refresh();
 
-        _categoriesRoot.Children.Clear();
-        foreach (var (cat, list) in byCat.OrderBy(k => k.Key))
-            _categoriesRoot.Children.Add(new TreeNode { Kind = NodeKind.Category, Name = Categorizer.Label(cat), Category = cat, Parent = _categoriesRoot, Count = list.Count });
+        _categoriesRoot.ReplaceChildren(build.CategoryChildren);
         _categoriesRoot.Count = all.Count > 0 ? all.Count : -1;
         _categoriesRoot.IsExpanded = all.Count > 0;
 
-        var perArchive = byArc.GroupBy(k => k.Key.Item1).ToDictionary(g => g.Key, g => g.OrderBy(k => k.Key.Item2).ToList());
         foreach (var arc in _archiveNodes)
         {
-            arc.Children.Clear();
-            if (arc.Archive is null || !perArchive.TryGetValue(arc.Archive, out var groups))
+            if (arc.Archive is not null && build.ArchiveChildren.TryGetValue(arc.Archive, out var info))
             {
-                arc.Count = -1;
-                continue;
+                arc.ReplaceChildren(info.Children);
+                arc.Count = info.Count;
             }
-            foreach (var g in groups)
-                arc.Children.Add(new TreeNode { Kind = NodeKind.ArchiveCategory, Name = Categorizer.Label(g.Key.Item2), Category = g.Key.Item2, Archive = arc.Archive, Parent = arc, Count = g.Value.Count });
-            arc.Count = groups.Sum(g => g.Value.Count);
+            else
+            {
+                arc.ReplaceChildren([]);
+                arc.Count = -1;
+            }
         }
 
         if (all.Count > 0 && CurrentNode == _archivesRoot)
             Navigate(_categoriesRoot, record: false);
         else
             Refresh();
-        ApplyNotesToTree();
         Favorites.Refresh();
+    }
+
+    private static IndexBuildResult BuildIndexNodes(
+        List<IndexEntry> all,
+        List<TreeNode> archiveSnapshot,
+        TreeNode categoriesRoot,
+        bool showNotes,
+        Dictionary<string, string>? notes)
+    {
+        var byCategory = all.GroupBy(e => e.Category).ToDictionary(g => g.Key, g => g.ToList());
+        var byArchive = all.GroupBy(e => (e.Archive, e.Category)).ToDictionary(g => g.Key, g => g.ToList());
+
+        var categoryChildren = new List<TreeNode>(byCategory.Count);
+        foreach (var (category, list) in byCategory.OrderBy(k => k.Key))
+        {
+            var node = new TreeNode
+            {
+                Kind = NodeKind.Category,
+                Name = Categorizer.Label(category),
+                Category = category,
+                Parent = categoriesRoot,
+                Count = list.Count,
+            };
+            if (showNotes) node.Note = notes?.GetValueOrDefault(node.Path);
+            categoryChildren.Add(node);
+        }
+
+        var perArchive = byArchive
+            .GroupBy(kv => kv.Key.Item1, StringComparer.OrdinalIgnoreCase)
+            .ToDictionary(
+                g => g.Key,
+                g => g.OrderBy(kv => kv.Key.Item2).ToList(),
+                StringComparer.OrdinalIgnoreCase);
+
+        var archiveChildren = new Dictionary<string, (List<TreeNode>, int)>(StringComparer.OrdinalIgnoreCase);
+        foreach (var arc in archiveSnapshot)
+        {
+            if (arc.Archive is null || !perArchive.TryGetValue(arc.Archive, out var groups))
+                continue;
+            var children = new List<TreeNode>(groups.Count);
+            int count = 0;
+            foreach (var group in groups)
+            {
+                var node = new TreeNode
+                {
+                    Kind = NodeKind.ArchiveCategory,
+                    Name = Categorizer.Label(group.Key.Item2),
+                    Category = group.Key.Item2,
+                    Archive = arc.Archive,
+                    Parent = arc,
+                    Count = group.Value.Count,
+                };
+                if (showNotes) node.Note = notes?.GetValueOrDefault(node.Path);
+                children.Add(node);
+                count += group.Value.Count;
+            }
+            archiveChildren[arc.Archive] = (children, count);
+        }
+
+        return new IndexBuildResult(byCategory, byArchive, categoryChildren, archiveChildren);
     }
 
     public const string EncryptedTocNotice =
@@ -1244,6 +2130,11 @@ public sealed partial class MainViewModel : ViewModelBase, IDisposable
 
     public void Navigate(TreeNode node, bool record, bool autoRefresh)
     {
+        if (CurrentNode is { } prev && prev != node)
+        {
+            if (AudioPreview.IsOpen) AudioPreview.Close();
+            if (ModelPreview.IsOpen) ModelPreview.Close();
+        }
         if (record && CurrentNode is { } cur && cur != node)
         {
             _back.Push(cur);
@@ -1444,7 +2335,8 @@ public sealed partial class MainViewModel : ViewModelBase, IDisposable
         };
         Comparison<RowItem> rowOrder = desc ? (a, b) => rowCmp(b, a) : rowCmp;
         folderRows.Sort(rowOrder);
-        int room = Math.Max(0, MaxRows - folderRows.Count);
+        int maxRows = node.Category == AssetCategory.Audio ? MaxAudioRows : MaxRows;
+        int room = Math.Max(0, maxRows - folderRows.Count);
 
         if (node.Kind == NodeKind.FavoritesRoot)
         {
@@ -1799,6 +2691,7 @@ public sealed partial class MainViewModel : ViewModelBase, IDisposable
             UpdateRow(r);
         AudioLibrary.RefreshTagsInPlace();
         Radio.RefreshTagsInPlace();
+        Models.RefreshAnnotations();
         if (touchedFolders)
             ApplyNotesToTree();
         if (IsFavoritesMode)
@@ -2098,10 +2991,208 @@ public sealed partial class MainViewModel : ViewModelBase, IDisposable
         }
     }
 
+    public async Task ExportAllTexturesFromStoreAsync(TtpfStore store, string outDir)
+    {
+        if (store.Textures.Count == 0)
+        {
+            Status = $"{Path.GetFileName(store.Path)} has no textures.";
+            return;
+        }
+
+        IsBusy = true;
+        int ok = 0, failed = 0;
+        IProgress<string> progress = new Progress<string>(s => Status = s);
+        try
+        {
+            await Task.Run(() =>
+            {
+                Directory.CreateDirectory(outDir);
+                var usedNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                for (int idx = 0; idx < store.Textures.Count; idx++)
+                {
+                    var t = store.Textures[idx];
+                    try
+                    {
+                        string stem = SafeName(HashNamesStore.TryGet(t.HashHex) ?? t.HashHex);
+                        if (stem.Length == 0) stem = $"tex_{t.Virt:x}";
+                        if (!usedNames.Add(stem)) stem = $"{stem}_{t.Virt:x}";
+                        var decoded = TtpfDecoder.Decode(store, t);
+                        Png.Write(Path.Combine(outDir, stem + ".png"), decoded.Rgba, decoded.Width, decoded.Height);
+                        ok++;
+                    }
+                    catch
+                    {
+                        failed++;
+                    }
+                    if ((idx + 1) % 50 == 0 || idx + 1 == store.Textures.Count)
+                        progress.Report($"Exporting textures... {idx + 1:N0}/{store.Textures.Count:N0} ({ok:N0} file(s), {failed:N0} failed)");
+                }
+            });
+            Status = $"Exported {ok:N0} texture file(s) from {Path.GetFileName(store.Path)}"
+                + (failed > 0 ? $" ({failed:N0} failed)" : string.Empty) + $" to {outDir}";
+        }
+        catch (Exception ex)
+        {
+            Status = $"Texture store export failed: {ex.Message}";
+        }
+        finally
+        {
+            IsBusy = false;
+        }
+    }
+
     private static string SafeName(string s)
     {
         foreach (var c in Path.GetInvalidFileNameChars()) s = s.Replace(c, '_');
         return s;
+    }
+
+    public async Task ExportAllAudioFromArchiveAsync(string archive, string outDir)
+    {
+        var entries = _all
+            .Where(e => e.Category == AssetCategory.Audio
+                && e.Archive.Equals(archive, StringComparison.OrdinalIgnoreCase))
+            .OrderBy(e => e.Offset)
+            .ToList();
+        if (entries.Count == 0)
+        {
+            Status = $"No audio entries found in {archive}.";
+            return;
+        }
+
+        IsBusy = true;
+        int ok = 0, failed = 0, awc = 0;
+        var root = FolderPath;
+        IProgress<string> progress = new Progress<string>(s => Status = s);
+        try
+        {
+            await Task.Run(() =>
+            {
+                Directory.CreateDirectory(outDir);
+                var usedNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                for (int idx = 0; idx < entries.Count; idx++)
+                {
+                    var e = entries[idx];
+                    try
+                    {
+                        var data = RageResource.ReadAll(Path.Combine(root, e.Archive), e.ToCarved());
+                        var tracks = AwcDecoder.Decode(data);
+                        string stem = SafeName(e.Display);
+                        if (stem.Length == 0) stem = $"awc_{e.Offset:x}";
+                        if (!usedNames.Add(stem)) stem = $"{stem}_{e.Offset:x}";
+                        awc++;
+                        if (tracks.Count > 0)
+                        {
+                            for (int ti = 0; ti < tracks.Count; ti++)
+                            {
+                                string name = tracks.Count == 1 ? $"{stem}.wav" : $"{stem}_track{ti:D2}.wav";
+                                using var fs = File.Create(Path.Combine(outDir, name));
+                                AwcDecoder.WriteWav(fs, tracks[ti]);
+                                ok++;
+                            }
+                        }
+                        else
+                        {
+                            File.WriteAllBytes(Path.Combine(outDir, AppendExtensionIfMissing(stem, ".awc")), data);
+                            ok++;
+                        }
+                    }
+                    catch
+                    {
+                        failed++;
+                    }
+                    if ((idx + 1) % 25 == 0 || idx + 1 == entries.Count)
+                        progress.Report($"Exporting audio... {idx + 1:N0}/{entries.Count:N0} ({ok:N0} file(s), {failed:N0} failed)");
+                }
+            });
+            Status = $"Exported {ok:N0} audio file(s) from {awc:N0} AWC(s) in {archive}"
+                + (failed > 0 ? $" ({failed:N0} failed)" : string.Empty) + $" to {outDir}";
+        }
+        catch (Exception ex)
+        {
+            Status = $"Audio archive export failed: {ex.Message}";
+        }
+        finally
+        {
+            IsBusy = false;
+        }
+    }
+
+    public async Task ExportAllTexturesFromArchiveAsync(string archive, string outDir)
+    {
+        var entries = _all
+            .Where(e => e.Archive.Equals(archive, StringComparison.OrdinalIgnoreCase)
+                && e.Category is AssetCategory.TextureDicts or AssetCategory.Resources)
+            .OrderBy(e => e.Offset)
+            .ToList();
+        if (entries.Count == 0)
+        {
+            Status = $"No texture resources found in {archive}.";
+            return;
+        }
+
+        IsBusy = true;
+        int ok = 0, failed = 0;
+        var root = FolderPath;
+        IProgress<string> progress = new Progress<string>(s => Status = s);
+        try
+        {
+            await Task.Run(() =>
+            {
+                Directory.CreateDirectory(outDir);
+                var usedNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                for (int idx = 0; idx < entries.Count; idx++)
+                {
+                    var e = entries[idx];
+                    try
+                    {
+                        string stem = SafeName(e.Display);
+                        if (stem.Length == 0) stem = $"tex_{e.Offset:x}";
+                        if (!usedNames.Add(stem)) stem = $"{stem}_{e.Offset:x}";
+                        string archivePath = Path.Combine(root, e.Archive);
+
+                        if (e.Kind is ResourceKind.Dds or ResourceKind.Png)
+                        {
+                            var raw = RageResource.ReadAll(archivePath, e.ToCarved());
+                            string ext = e.Kind == ResourceKind.Png ? ".png" : ".dds";
+                            File.WriteAllBytes(Path.Combine(outDir, AppendExtensionIfMissing(stem, ext)), raw);
+                            ok++;
+                        }
+                        else
+                        {
+                            var res = RageResource.Load(archivePath, e.ToCarved(), withGfx: true);
+                            var dict = TextureDictionary.Read(res);
+                            foreach (var pair in dict)
+                            {
+                                var decoded = pair.Value.Decode();
+                                if (decoded is not { } texture) continue;
+                                string name = SafeName(pair.Value.Name);
+                                if (name.Length == 0) name = $"{stem}_{pair.Key:x}";
+                                if (!usedNames.Add(name)) name = $"{name}_{pair.Key:x}";
+                                Png.Write(Path.Combine(outDir, name + ".png"), texture.Rgba, texture.Width, texture.Height);
+                                ok++;
+                            }
+                        }
+                    }
+                    catch
+                    {
+                        failed++;
+                    }
+                    if ((idx + 1) % 50 == 0 || idx + 1 == entries.Count)
+                        progress.Report($"Exporting textures... {idx + 1:N0}/{entries.Count:N0} ({ok:N0} file(s), {failed:N0} failed)");
+                }
+            });
+            Status = $"Exported {ok:N0} texture file(s) from {archive}"
+                + (failed > 0 ? $" ({failed:N0} failed)" : string.Empty) + $" to {outDir}";
+        }
+        catch (Exception ex)
+        {
+            Status = $"Texture archive export failed: {ex.Message}";
+        }
+        finally
+        {
+            IsBusy = false;
+        }
     }
 
     private static string RawExtension(IndexEntry e) => e.Kind switch
@@ -2126,8 +3217,10 @@ public sealed partial class MainViewModel : ViewModelBase, IDisposable
         TagVisibility.Changed -= OnTagVisibilityChanged;
         Thumbnails.Dispose();
         AudioPreview.Dispose();
+        ModelPreview.Dispose();
         AudioLibrary.Dispose();
         Radio.Dispose();
+        Models.Dispose();
         World.Dispose();
         Peds.Dispose();
         _rowsCts?.Cancel();
