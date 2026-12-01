@@ -42,7 +42,21 @@ public sealed partial class TreeNode : ObservableObject
     [ObservableProperty] private bool _isVisible = true;
     [ObservableProperty] private string? _note;
 
-    public ObservableCollection<TreeNode> Children { get; } = [];
+    private ObservableCollection<TreeNode> _children = [];
+
+    public ObservableCollection<TreeNode> Children
+    {
+        get => _children;
+        set
+        {
+            if (ReferenceEquals(_children, value)) return;
+            _children = value;
+            OnPropertyChanged();
+        }
+    }
+
+    public void ReplaceChildren(IEnumerable<TreeNode> children) =>
+        Children = new ObservableCollection<TreeNode>(children);
 
     public string Glyph => Kind switch
     {

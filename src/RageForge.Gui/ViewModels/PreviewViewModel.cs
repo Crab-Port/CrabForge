@@ -553,6 +553,21 @@ public sealed partial class PreviewViewModel : ViewModelBase, IDisposable
         ApplyMeshFilter();
     }
 
+    public void ShowMeshLayer(int index)
+    {
+        _suppressMeshFilter = true;
+        try
+        {
+            for (int i = 0; i < MeshLayers.Count; i++)
+                MeshLayers[i].IsVisible = index < 0 || i == index;
+        }
+        finally
+        {
+            _suppressMeshFilter = false;
+        }
+        ApplyMeshFilter();
+    }
+
     public async Task CycleMeshTextureAsync(MeshLayerItem? item)
     {
         if (item is null || _allMeshes is null || _originalTextures is null || _meshSlotHashes is null)
@@ -1733,6 +1748,7 @@ public sealed partial class PreviewViewModel : ViewModelBase, IDisposable
 
     public void Dispose()
     {
+        if (_disposed) return;
         _disposed = true;
         if (_favorites is not null)
             _favorites.Changed -= OnFavoritesChanged;

@@ -21,7 +21,9 @@ public partial class MainWindow : Window
     private static readonly IBrush ActivePaneBrush = new SolidColorBrush(Color.Parse("#3B82F6"));
     private bool _audioPaneActive;
     private bool _isScrubbingAudio;
-    private double _audioPaneWidth = 340;
+    private double _audioPaneWidth = 360;
+    private double _modelPaneWidth;
+    private bool _lastPreviewWasModel;
 
     private readonly System.Collections.Generic.List<int> _findMatchIndices = [];
     private int _findMatchPos = -1;
@@ -78,6 +80,10 @@ public partial class MainWindow : Window
         {
             if (Tree.SelectedItem is TreeNode n) Vm?.SetNodeNote(n, null);
         };
+        TreeCtxExportAudio.Click += async (_, _) => await ExportAllAudioFromSelectedArchiveAsync();
+        TreeCtxExportTextures.Click += async (_, _) => await ExportAllTexturesFromSelectedArchiveAsync();
+        ExplorerExportAudioItem.Click += async (_, _) => await ExportAllAudioFromSelectedArchiveAsync();
+        ExplorerExportTexturesItem.Click += async (_, _) => await ExportAllTexturesFromSelectedArchiveAsync();
         Tree.KeyDown += async (_, e) =>
         {
             if (e.Key == Key.F2 && Tree.SelectedItem is TreeNode n)
@@ -196,9 +202,154 @@ public partial class MainWindow : Window
                     vm.Thumbnails.RequestThumbnail(item, () => vm.FolderPath);
             }
         };
-        AttachColumnResizer(ResizeTypeHandle, () => Vm?.TypeColumnWidth ?? 160, w => { if (Vm is { } v) v.TypeColumnWidth = w; }, 60, 500);
-        AttachColumnResizer(ResizeSizeHandle, () => Vm?.SizeColumnWidth ?? 90, w => { if (Vm is { } v) v.SizeColumnWidth = w; }, 55, 300);
-        AttachColumnResizer(ResizeLocationHandle, () => Vm?.LocationColumnWidth ?? 180, w => { if (Vm is { } v) v.LocationColumnWidth = w; }, 70, 600);
+        var expColumns = new[]
+        {
+            new WinColumnSpec("#", ResizeNumberHandle, () => Vm?.ShowNumberColumn ?? true, v => { if (Vm is { } vm) vm.ShowNumberColumn = v; },
+                () => Vm?.NumberColumnWidth ?? 48, w => { if (Vm is { } vm) vm.NumberColumnWidth = w; }, 32, 160,
+                () => FitExplorerColumn("#", r => r.RowNumberText, 32, 160, mono: true)),
+            new WinColumnSpec("Name", ResizeNameHandle, null, null,
+                () => Vm?.NameColumnWidth ?? 340, w => { if (Vm is { } vm) vm.NameColumnWidth = w; }, 80, 1400,
+                () => FitExplorerColumn("Name", r => r.DisplayName, 80, 1400, extraPadding: 54)),
+            new WinColumnSpec("Type", ResizeTypeHandle, () => Vm?.ShowTypeColumn ?? true, v => { if (Vm is { } vm) vm.ShowTypeColumn = v; },
+                () => Vm?.TypeColumnWidth ?? 140, w => { if (Vm is { } vm) vm.TypeColumnWidth = w; }, 50, 800,
+                () => FitExplorerColumn("Type", r => r.Type, 50, 800)),
+            new WinColumnSpec("Size", ResizeSizeHandle, () => Vm?.ShowSizeColumn ?? true, v => { if (Vm is { } vm) vm.ShowSizeColumn = v; },
+                () => Vm?.SizeColumnWidth ?? 85, w => { if (Vm is { } vm) vm.SizeColumnWidth = w; }, 50, 400,
+                () => FitExplorerColumn("Size", r => r.SizeText, 50, 400)),
+            new WinColumnSpec("Location", ResizeLocationHandle, () => Vm?.ShowLocationColumn ?? true, v => { if (Vm is { } vm) vm.ShowLocationColumn = v; },
+                () => Vm?.LocationColumnWidth ?? 180, w => { if (Vm is { } vm) vm.LocationColumnWidth = w; }, 60, 1200,
+                () => FitExplorerColumn("Location", r => r.Location, 60, 1200)),
+        };
+        AttachWinTableColumns(ExplorerHeaderBar, List, expColumns);
+
+        var radioColumns = new[]
+        {
+            new WinColumnSpec("#", ResizeRadioNumberHandle, () => Vm?.RadioShowNumberColumn ?? true, v => { if (Vm is { } vm) vm.RadioShowNumberColumn = v; },
+                () => Vm?.RadioNumberColumnWidth ?? 40, w => { if (Vm is { } vm) vm.RadioNumberColumnWidth = w; }, 32, 160,
+                () => FitRadioColumn("#", t => t.Number.ToString(), 32, 160, mono: true)),
+            new WinColumnSpec("Title", ResizeRadioTitleHandle, () => Vm?.RadioShowTitleColumn ?? true, v => { if (Vm is { } vm) vm.RadioShowTitleColumn = v; },
+                () => Vm?.RadioTitleColumnWidth ?? 280, w => { if (Vm is { } vm) vm.RadioTitleColumnWidth = w; }, 80, 1400,
+                () => FitRadioColumn("Title", t => t.Title, 80, 1400)),
+            new WinColumnSpec("Artist", ResizeRadioArtistHandle, () => Vm?.RadioShowArtistColumn ?? true, v => { if (Vm is { } vm) vm.RadioShowArtistColumn = v; },
+                () => Vm?.RadioArtistColumnWidth ?? 170, w => { if (Vm is { } vm) vm.RadioArtistColumnWidth = w; }, 60, 1000,
+                () => FitRadioColumn("Artist", t => t.ArtistText, 60, 1000)),
+            new WinColumnSpec("Kind", ResizeRadioKindHandle, () => Vm?.RadioShowKindColumn ?? true, v => { if (Vm is { } vm) vm.RadioShowKindColumn = v; },
+                () => Vm?.RadioKindColumnWidth ?? 68, w => { if (Vm is { } vm) vm.RadioKindColumnWidth = w; }, 50, 400,
+                () => FitRadioColumn("Kind", t => t.Kind, 50, 400)),
+            new WinColumnSpec("Duration", ResizeRadioDurationHandle, () => Vm?.RadioShowDurationColumn ?? true, v => { if (Vm is { } vm) vm.RadioShowDurationColumn = v; },
+                () => Vm?.RadioDurationColumnWidth ?? 70, w => { if (Vm is { } vm) vm.RadioDurationColumnWidth = w; }, 50, 260,
+                () => FitRadioColumn("Duration", t => t.DurationText, 50, 260, mono: true)),
+            new WinColumnSpec("Size", ResizeRadioSizeHandle, () => Vm?.RadioShowSizeColumn ?? true, v => { if (Vm is { } vm) vm.RadioShowSizeColumn = v; },
+                () => Vm?.RadioSizeColumnWidth ?? 82, w => { if (Vm is { } vm) vm.RadioSizeColumnWidth = w; }, 50, 300,
+                () => FitRadioColumn("Size", t => t.SizeText, 50, 300)),
+            new WinColumnSpec("Archive", ResizeRadioArchiveHandle, () => Vm?.RadioShowArchiveColumn ?? true, v => { if (Vm is { } vm) vm.RadioShowArchiveColumn = v; },
+                () => Vm?.RadioArchiveColumnWidth ?? 155, w => { if (Vm is { } vm) vm.RadioArchiveColumnWidth = w; }, 60, 1000,
+                () => FitRadioColumn("Archive", t => t.ArchiveText, 60, 1000)),
+        };
+        AttachWinTableColumns(RadioStationHeaderBar, RadioStationTrackList, radioColumns);
+
+        var favColumns = new[]
+        {
+            new WinColumnSpec("Name", ResizeFavoritesNameHandle, () => Vm?.FavoritesShowNameColumn ?? true, v => { if (Vm is { } vm) vm.FavoritesShowNameColumn = v; },
+                () => Vm?.FavoritesNameColumnWidth ?? 320, w => { if (Vm is { } vm) vm.FavoritesNameColumnWidth = w; }, 80, 1400,
+                () => FitFavoritesColumn("Name", r => r.DisplayName, 80, 1400, extraPadding: 54)),
+            new WinColumnSpec("Type", ResizeFavoritesTypeHandle, () => Vm?.FavoritesShowTypeColumn ?? true, v => { if (Vm is { } vm) vm.FavoritesShowTypeColumn = v; },
+                () => Vm?.FavoritesTypeColumnWidth ?? 140, w => { if (Vm is { } vm) vm.FavoritesTypeColumnWidth = w; }, 50, 800,
+                () => FitFavoritesColumn("Type", r => r.Type, 50, 800)),
+            new WinColumnSpec("Size", ResizeFavoritesSizeHandle, () => Vm?.FavoritesShowSizeColumn ?? true, v => { if (Vm is { } vm) vm.FavoritesShowSizeColumn = v; },
+                () => Vm?.FavoritesSizeColumnWidth ?? 85, w => { if (Vm is { } vm) vm.FavoritesSizeColumnWidth = w; }, 50, 400,
+                () => FitFavoritesColumn("Size", r => r.SizeText, 50, 400)),
+            new WinColumnSpec("Location", ResizeFavoritesLocationHandle, () => Vm?.FavoritesShowLocationColumn ?? true, v => { if (Vm is { } vm) vm.FavoritesShowLocationColumn = v; },
+                () => Vm?.FavoritesLocationColumnWidth ?? 200, w => { if (Vm is { } vm) vm.FavoritesLocationColumnWidth = w; }, 60, 1200,
+                () => FitFavoritesColumn("Location", r => r.Location, 60, 1200)),
+        };
+        AttachWinTableColumns(FavoritesHeaderBar, FavList, favColumns);
+
+        var modelsColumns = new[]
+        {
+            new WinColumnSpec("Name", ResizeModelsNameHandle, null, null,
+                () => Vm?.ModelsNameColumnWidth ?? 240, w => { if (Vm is { } vm) vm.ModelsNameColumnWidth = w; }, 80, 1400,
+                () => FitModelsColumn("Name", r => r.DisplayName, 80, 1400, extraPadding: 54)),
+            new WinColumnSpec("Type", ResizeModelsTypeHandle, () => Vm?.ModelsShowTypeColumn ?? true, v => { if (Vm is { } vm) vm.ModelsShowTypeColumn = v; },
+                () => Vm?.ModelsTypeColumnWidth ?? 110, w => { if (Vm is { } vm) vm.ModelsTypeColumnWidth = w; }, 50, 800,
+                () => FitModelsColumn("Type", r => r.Type, 50, 800)),
+            new WinColumnSpec("Size", ResizeModelsSizeHandle, () => Vm?.ModelsShowSizeColumn ?? true, v => { if (Vm is { } vm) vm.ModelsShowSizeColumn = v; },
+                () => Vm?.ModelsSizeColumnWidth ?? 82, w => { if (Vm is { } vm) vm.ModelsSizeColumnWidth = w; }, 50, 400,
+                () => FitModelsColumn("Size", r => r.SizeText, 50, 400)),
+            new WinColumnSpec("Archive", ResizeModelsArchiveHandle, () => Vm?.ModelsShowArchiveColumn ?? true, v => { if (Vm is { } vm) vm.ModelsShowArchiveColumn = v; },
+                () => Vm?.ModelsArchiveColumnWidth ?? 155, w => { if (Vm is { } vm) vm.ModelsArchiveColumnWidth = w; }, 60, 1000,
+                () => FitModelsColumn("Archive", r => r.Location, 60, 1000)),
+        };
+        AttachWinTableColumns(ModelsHeaderBar, ModelsList, modelsColumns);
+
+        var audioColumns = new[]
+        {
+            new WinColumnSpec("Name", ResizeAudioNameHandle, null, null,
+                () => Vm?.AudioNameColumnWidth ?? 260, w => { if (Vm is { } vm) vm.AudioNameColumnWidth = w; }, 80, 1400,
+                () => FitAudioColumn("Name", r => r.DisplayName, 80, 1400, extraPadding: 54)),
+            new WinColumnSpec("Group", ResizeAudioGroupHandle, () => Vm?.AudioShowGroupColumn ?? true, v => { if (Vm is { } vm) vm.AudioShowGroupColumn = v; },
+                () => Vm?.AudioGroupColumnWidth ?? 145, w => { if (Vm is { } vm) vm.AudioGroupColumnWidth = w; }, 60, 600,
+                () => FitAudioColumn("Group", r => r.GroupLabel, 60, 600)),
+            new WinColumnSpec("Tracks", ResizeAudioTracksHandle, () => Vm?.AudioShowTracksColumn ?? true, v => { if (Vm is { } vm) vm.AudioShowTracksColumn = v; },
+                () => Vm?.AudioTracksColumnWidth ?? 56, w => { if (Vm is { } vm) vm.AudioTracksColumnWidth = w; }, 44, 200,
+                () => FitAudioColumn("Tracks", r => r.TracksText, 44, 200, mono: true)),
+            new WinColumnSpec("Length", ResizeAudioLengthHandle, () => Vm?.AudioShowLengthColumn ?? true, v => { if (Vm is { } vm) vm.AudioShowLengthColumn = v; },
+                () => Vm?.AudioLengthColumnWidth ?? 64, w => { if (Vm is { } vm) vm.AudioLengthColumnWidth = w; }, 50, 220,
+                () => FitAudioColumn("Length", r => r.DurationText, 50, 220, mono: true)),
+            new WinColumnSpec("Format", ResizeAudioFormatHandle, () => Vm?.AudioShowFormatColumn ?? true, v => { if (Vm is { } vm) vm.AudioShowFormatColumn = v; },
+                () => Vm?.AudioFormatColumnWidth ?? 135, w => { if (Vm is { } vm) vm.AudioFormatColumnWidth = w; }, 60, 600,
+                () => FitAudioColumn("Format", r => r.FormatText, 60, 600, mono: true)),
+            new WinColumnSpec("Size", ResizeAudioSizeHandle, () => Vm?.AudioShowSizeColumn ?? true, v => { if (Vm is { } vm) vm.AudioShowSizeColumn = v; },
+                () => Vm?.AudioSizeColumnWidth ?? 82, w => { if (Vm is { } vm) vm.AudioSizeColumnWidth = w; }, 50, 300,
+                () => FitAudioColumn("Size", r => r.SizeText, 50, 300)),
+            new WinColumnSpec("Archive", ResizeAudioArchiveHandle, () => Vm?.AudioShowArchiveColumn ?? true, v => { if (Vm is { } vm) vm.AudioShowArchiveColumn = v; },
+                () => Vm?.AudioArchiveColumnWidth ?? 160, w => { if (Vm is { } vm) vm.AudioArchiveColumnWidth = w; }, 60, 1000,
+                () => FitAudioColumn("Archive", r => r.ArchiveText, 60, 1000)),
+        };
+        AttachWinTableColumns(AudioHeaderBar, AudioLibraryList, audioColumns);
+
+        var radioBankColumns = new[]
+        {
+            new WinColumnSpec("Name", ResizeRadioBankNameHandle, null, null,
+                () => Vm?.RadioBankNameColumnWidth ?? 260, w => { if (Vm is { } vm) vm.RadioBankNameColumnWidth = w; }, 80, 1400,
+                () => FitRadioBankColumn("Name", r => r.DisplayName, 80, 1400, extraPadding: 54)),
+            new WinColumnSpec("Type", ResizeRadioBankTypeHandle, () => Vm?.RadioBankShowTypeColumn ?? true, v => { if (Vm is { } vm) vm.RadioBankShowTypeColumn = v; },
+                () => Vm?.RadioBankTypeColumnWidth ?? 115, w => { if (Vm is { } vm) vm.RadioBankTypeColumnWidth = w; }, 55, 500,
+                () => FitRadioBankColumn("Type", r => r.TypeText, 55, 500)),
+            new WinColumnSpec("Tracks", ResizeRadioBankTracksHandle, () => Vm?.RadioBankShowTracksColumn ?? true, v => { if (Vm is { } vm) vm.RadioBankShowTracksColumn = v; },
+                () => Vm?.RadioBankTracksColumnWidth ?? 58, w => { if (Vm is { } vm) vm.RadioBankTracksColumnWidth = w; }, 44, 200,
+                () => FitRadioBankColumn("Tracks", r => r.TracksText, 44, 200, mono: true)),
+            new WinColumnSpec("Length", ResizeRadioBankLengthHandle, () => Vm?.RadioBankShowLengthColumn ?? true, v => { if (Vm is { } vm) vm.RadioBankShowLengthColumn = v; },
+                () => Vm?.RadioBankLengthColumnWidth ?? 64, w => { if (Vm is { } vm) vm.RadioBankLengthColumnWidth = w; }, 50, 220,
+                () => FitRadioBankColumn("Length", r => r.DurationText, 50, 220, mono: true)),
+            new WinColumnSpec("Size", ResizeRadioBankSizeHandle, () => Vm?.RadioBankShowSizeColumn ?? true, v => { if (Vm is { } vm) vm.RadioBankShowSizeColumn = v; },
+                () => Vm?.RadioBankSizeColumnWidth ?? 82, w => { if (Vm is { } vm) vm.RadioBankSizeColumnWidth = w; }, 50, 300,
+                () => FitRadioBankColumn("Size", r => r.SizeText, 50, 300)),
+            new WinColumnSpec("Archive", ResizeRadioBankArchiveHandle, () => Vm?.RadioBankShowArchiveColumn ?? true, v => { if (Vm is { } vm) vm.RadioBankShowArchiveColumn = v; },
+                () => Vm?.RadioBankArchiveColumnWidth ?? 155, w => { if (Vm is { } vm) vm.RadioBankArchiveColumnWidth = w; }, 60, 1000,
+                () => FitRadioBankColumn("Archive", r => r.ArchiveText, 60, 1000)),
+        };
+        AttachWinTableColumns(RadioBankHeaderBar, RadioBankList, radioBankColumns);
+
+        var radioSongColumns = new[]
+        {
+            new WinColumnSpec("Song", ResizeRadioSongNameHandle, null, null,
+                () => Vm?.RadioSongNameColumnWidth ?? 260, w => { if (Vm is { } vm) vm.RadioSongNameColumnWidth = w; }, 80, 1400,
+                () => FitRadioSongColumn("Song", r => r.DisplayName, 80, 1400, extraPadding: 34)),
+            new WinColumnSpec("Artist", ResizeRadioSongArtistHandle, () => Vm?.RadioSongShowArtistColumn ?? true, v => { if (Vm is { } vm) vm.RadioSongShowArtistColumn = v; },
+                () => Vm?.RadioSongArtistColumnWidth ?? 170, w => { if (Vm is { } vm) vm.RadioSongArtistColumnWidth = w; }, 60, 1000,
+                () => FitRadioSongColumn("Artist", r => r.ArtistText, 60, 1000)),
+            new WinColumnSpec("Duration", ResizeRadioSongDurationHandle, () => Vm?.RadioSongShowDurationColumn ?? true, v => { if (Vm is { } vm) vm.RadioSongShowDurationColumn = v; },
+                () => Vm?.RadioSongDurationColumnWidth ?? 70, w => { if (Vm is { } vm) vm.RadioSongDurationColumnWidth = w; }, 50, 260,
+                () => FitRadioSongColumn("Duration", r => r.DurationText, 50, 260, mono: true)),
+            new WinColumnSpec("Size", ResizeRadioSongSizeHandle, () => Vm?.RadioSongShowSizeColumn ?? true, v => { if (Vm is { } vm) vm.RadioSongShowSizeColumn = v; },
+                () => Vm?.RadioSongSizeColumnWidth ?? 82, w => { if (Vm is { } vm) vm.RadioSongSizeColumnWidth = w; }, 50, 300,
+                () => FitRadioSongColumn("Size", r => r.SizeText, 50, 300)),
+            new WinColumnSpec("Archive", ResizeRadioSongArchiveHandle, () => Vm?.RadioSongShowArchiveColumn ?? true, v => { if (Vm is { } vm) vm.RadioSongShowArchiveColumn = v; },
+                () => Vm?.RadioSongArchiveColumnWidth ?? 155, w => { if (Vm is { } vm) vm.RadioSongArchiveColumnWidth = w; }, 60, 1000,
+                () => FitRadioSongColumn("Archive", r => r.ArchiveText, 60, 1000)),
+        };
+        AttachWinTableColumns(RadioSongHeaderBar, RadioSongList, radioSongColumns);
         List.AddHandler(PointerPressedEvent, (_, _) => SetAudioPaneActive(false, focusControl: false), RoutingStrategies.Tunnel);
         List.GotFocus += (_, _) => SetAudioPaneActive(false, focusControl: false);
         GalleryList.AddHandler(PointerPressedEvent, (_, _) => SetAudioPaneActive(false, focusControl: false), RoutingStrategies.Tunnel);
@@ -232,6 +383,41 @@ public partial class MainWindow : Window
         };
         AudioCtxRevealInArchive.Click += async (_, _) => await RevealSelectedInArchiveAsync();
         AudioCtxExportWav.Click += async (_, _) => await ExportAudioPreviewWavAsync();
+        AudioCtxExportArchive.Click += async (_, _) => await ExportAllAudioFromSelectedArchiveAsync();
+        AudioExportArchiveButton.Click += async (_, _) => await ExportAllAudioFromSelectedArchiveAsync();
+        ModelPreviewFavButton.Click += (_, _) => Vm?.ModelPreview.ToggleFavorite();
+        ModelPreviewOpenButton.Click += (_, _) =>
+        {
+            if (Vm?.ModelPreview.CurrentRow is { } row)
+                Vm.Open(row);
+        };
+        ModelPreviewExportButton.Click += async (_, _) =>
+        {
+            if (Vm is not { ModelPreview.CurrentRow: { } row } vm) return;
+            if (await PickOutputFolderAsync("Export model .glb to folder") is { } dir)
+                await vm.BatchExportConvertedAsync([row], dir);
+        };
+        ModelPreviewAutoRotate.IsCheckedChanged += (_, _) =>
+            ModelPreviewViewport.AutoRotate = ModelPreviewAutoRotate.IsChecked == true;
+        ModelPreviewWireframe.IsCheckedChanged += (_, _) =>
+            ModelPreviewViewport.Wireframe = ModelPreviewWireframe.IsChecked == true;
+        ModelPreviewTextures.IsCheckedChanged += (_, _) =>
+            ModelPreviewViewport.ShowTextures = ModelPreviewTextures.IsChecked == true;
+        ModelPreviewResetButton.Click += (_, _) => ModelPreviewViewport.ResetView(clearSaved: true);
+        WorldFirstPersonToggle.IsCheckedChanged += (_, _) =>
+        {
+            bool fp = WorldFirstPersonToggle.IsChecked == true;
+            WorldViewport.FirstPersonMode = fp;
+            if (fp) WorldViewport.Focus();
+        };
+        WorldViewport.FirstPersonModeChanged += fp =>
+        {
+            if (WorldFirstPersonToggle.IsChecked != fp)
+                WorldFirstPersonToggle.IsChecked = fp;
+            WorldControlsHint.Text = fp
+                ? "FPS Mode · Click viewport for mouse look · WASD: move · Space: up · Ctrl: down · Shift: faster · Wheel: speed · Esc: release mouse · F: Orbit"
+                : "Left drag: look · Right drag: pan · Wheel: zoom · WASD: move · E/Space: up · C: down · Shift: faster · F: First Person";
+        };
         AudioCtxRename.Click += async (_, _) => await RenameSelectedAsync();
         AudioCtxFavorite.Click += async (_, _) => await FavoriteRowAsync(ActiveSelectedRow());
         AudioCtxUnfavorite.Click += (_, _) => UnfavoriteRow(ActiveSelectedRow());
@@ -246,6 +432,50 @@ public partial class MainWindow : Window
             if (e.Key != Key.Down || Vm is not { AudioLibrary.Items.Count: > 0 } vm) return;
             vm.AudioLibrary.SelectedItem ??= vm.AudioLibrary.Items[0];
             SetAudioPaneActive(false, focusControl: true);
+            e.Handled = true;
+        };
+        ModelsList.DoubleTapped += (_, _) =>
+        {
+            if (ModelsList.SelectedItem is RowItem row)
+                Vm?.Open(row);
+        };
+        ModelsList.KeyDown += (_, e) =>
+        {
+            if (e.Key == Key.Enter && ModelsList.SelectedItem is RowItem row)
+            {
+                Vm?.Open(row);
+                e.Handled = true;
+            }
+        };
+        ModelCtxOpen.Click += (_, _) =>
+        {
+            if (ModelsList.SelectedItem is RowItem row)
+                Vm?.Open(row);
+        };
+        ModelCtxRevealInArchive.Click += async (_, _) => await RevealSelectedInArchiveAsync();
+        ModelCtxExportGlb.Click += async (_, _) =>
+        {
+            if (Vm is not { } vm) return;
+            var rows = ModelsList.SelectedItems?.OfType<RowItem>().ToList() ?? [];
+            if (rows.Count == 0 && ModelsList.SelectedItem is RowItem single)
+                rows.Add(single);
+            if (rows.Count == 0) return;
+            if (await PickOutputFolderAsync("Export model .glb to folder") is { } dir)
+                await vm.BatchExportConvertedAsync(rows, dir);
+        };
+        ModelCtxCopyName.Click += async (_, _) =>
+        {
+            if (ModelsList.SelectedItem is RowItem row && Clipboard is not null)
+                await Clipboard.SetTextAsync(row.DisplayName);
+        };
+        ModelSearchBox.KeyDown += (_, e) =>
+        {
+            if (e.Key != Key.Down || Vm is not { Models.Items.Count: > 0 } vm) return;
+            vm.Models.SelectedItem ??= vm.Models.Items[0];
+            ModelsList.SelectedItem = vm.Models.SelectedItem;
+            ModelsList.Focus();
+            if (vm.Models.SelectedItem is { } row)
+                ModelsList.ScrollIntoView(row);
             e.Handled = true;
         };
         RadioBankList.DoubleTapped += (_, _) =>
@@ -376,7 +606,7 @@ public partial class MainWindow : Window
                     return;
                 }
                 if (e.PropertyName != nameof(AudioPreviewViewModel.IsOpen)) return;
-                UpdateAudioPaneColumnWidth(vm.ShowAudioPreviewPane);
+                UpdateAudioPaneColumnWidth(vm.ShowPreviewPane);
                 if (!vm.ShowAudioPreviewPane)
                     SetAudioPaneActive(false, focusControl: false);
                 else
@@ -396,11 +626,16 @@ public partial class MainWindow : Window
             {
                 if (e.PropertyName is nameof(MainViewModel.GalleryTileSize) or nameof(MainViewModel.IsGalleryView))
                     UpdateGalleryColumns();
-                else if (e.PropertyName == nameof(MainViewModel.Rows) && FindInListBar.IsVisible)
-                    UpdateFindMatches(jumpToNearest: false);
-                else if (e.PropertyName == nameof(MainViewModel.ShowAudioPreviewPane))
+                else if (e.PropertyName == nameof(MainViewModel.Rows))
                 {
-                    UpdateAudioPaneColumnWidth(vm.ShowAudioPreviewPane);
+                    if (FindInListBar.IsVisible)
+                        UpdateFindMatches(jumpToNearest: false);
+                }
+                else if (e.PropertyName is nameof(MainViewModel.ShowPreviewPane)
+                    or nameof(MainViewModel.ShowAudioPreviewPane)
+                    or nameof(MainViewModel.ShowModelPreviewPane))
+                {
+                    UpdateAudioPaneColumnWidth(vm.ShowPreviewPane);
                     if (!vm.ShowAudioPreviewPane)
                         SetAudioPaneActive(false, focusControl: false);
                     else
@@ -469,20 +704,21 @@ public partial class MainWindow : Window
 
     private void OnWindowKeyDown(object? sender, KeyEventArgs e)
     {
-        if (e.Source is not TextBox && Vm is { } presetVm && (presetVm.IsExplorerMode || presetVm.IsAudioMode || presetVm.IsRadioMode || presetVm.IsFavoritesMode)
+        if (e.Source is not TextBox && Vm is { } presetVm && (presetVm.IsExplorerMode || presetVm.IsModelsMode || presetVm.IsAudioMode || presetVm.IsRadioMode || presetVm.IsFavoritesMode)
             && PresetStore.Shared.FindByKey(e) is { } matchedPreset)
         {
             ApplyPresetToSelected(matchedPreset);
             e.Handled = true;
             return;
         }
-        if (Vm is { } mode && e.KeyModifiers.HasFlag(KeyModifiers.Control) && e.Key is Key.D1 or Key.D2 or Key.D3 or Key.D4 or Key.D5 or Key.D6)
+        if (Vm is { } mode && e.KeyModifiers.HasFlag(KeyModifiers.Control) && e.Key is Key.D1 or Key.D2 or Key.D3 or Key.D4 or Key.D5 or Key.D6 or Key.D7)
         {
             if (e.Key == Key.D1) mode.IsExplorerMode = true;
             else if (e.Key == Key.D2) mode.IsWorldMode = true;
             else if (e.Key == Key.D3) mode.IsPedsMode = true;
-            else if (e.Key == Key.D4) mode.IsAudioMode = true;
-            else if (e.Key == Key.D5) mode.IsRadioMode = true;
+            else if (e.Key == Key.D4) mode.IsModelsMode = true;
+            else if (e.Key == Key.D5) mode.IsAudioMode = true;
+            else if (e.Key == Key.D6) mode.IsRadioMode = true;
             else mode.IsFavoritesMode = true;
             e.Handled = true;
             return;
@@ -498,6 +734,11 @@ public partial class MainWindow : Window
             {
                 AudioSearchBox.Focus();
                 AudioSearchBox.SelectAll();
+            }
+            else if (Vm?.IsModelsMode == true)
+            {
+                ModelSearchBox.Focus();
+                ModelSearchBox.SelectAll();
             }
             else if (Vm?.IsRadioMode == true)
             {
@@ -708,15 +949,39 @@ public partial class MainWindow : Window
     {
         if (MainContentGrid.ColumnDefinitions.Count < 3) return;
         var col = MainContentGrid.ColumnDefinitions[2];
+        bool isModel = Vm?.ShowModelPreviewPane == true;
+
+        if (col.ActualWidth >= 280)
+        {
+            if (_lastPreviewWasModel)
+                _modelPaneWidth = col.ActualWidth;
+            else
+                _audioPaneWidth = col.ActualWidth;
+        }
+
         if (open)
         {
-            col.MinWidth = 260;
-            col.Width = new GridLength(Math.Max(260, _audioPaneWidth), GridUnitType.Pixel);
+            col.MinWidth = 280;
+            double targetWidth;
+            if (isModel)
+            {
+                if (_modelPaneWidth < 280)
+                {
+                    double viewportH = Math.Max(300, Bounds.Height - 230);
+                    double maxW = Bounds.Width > 900 ? Bounds.Width * 0.48 : 560;
+                    _modelPaneWidth = Math.Clamp(Math.Round(viewportH * (4.0 / 3.0)), 420, Math.Max(420, maxW));
+                }
+                targetWidth = _modelPaneWidth;
+            }
+            else
+            {
+                targetWidth = Math.Max(280, _audioPaneWidth);
+            }
+            col.Width = new GridLength(targetWidth, GridUnitType.Pixel);
+            _lastPreviewWasModel = isModel;
         }
         else
         {
-            if (col.ActualWidth >= 260)
-                _audioPaneWidth = col.ActualWidth;
             col.MinWidth = 0;
             col.Width = new GridLength(0, GridUnitType.Pixel);
         }
@@ -746,36 +1011,220 @@ public partial class MainWindow : Window
         AudioTrackThumb.Margin = new Thickness(x - 5, 0, 0, 0);
     }
 
-    private void AttachColumnResizer(Border handle, Func<double> getWidth, Action<double> setWidth, double min, double max)
+    private sealed record WinColumnSpec(
+        string Label,
+        Border Handle,
+        Func<bool>? GetVisible,
+        Action<bool>? SetVisible,
+        Func<double> GetWidth,
+        Action<double> SetWidth,
+        double Min,
+        double Max,
+        Func<double?> ComputeFitWidth);
+
+    private void AttachWinTableColumns(StackPanel headerBar, ListBox listBox, WinColumnSpec[] columns)
+    {
+        foreach (var col in columns)
+            AttachWinColumnResizer(col);
+
+        SyncHeaderScroll(listBox, headerBar);
+
+        WinColumnSpec? clickedCol = null;
+        headerBar.AddHandler(PointerPressedEvent, (_, e) =>
+        {
+            if (!e.GetCurrentPoint(headerBar).Properties.IsRightButtonPressed) return;
+            double x = e.GetPosition(headerBar).X;
+            double acc = 0;
+            clickedCol = null;
+            foreach (var col in columns)
+            {
+                if (col.GetVisible is not null && !col.GetVisible()) continue;
+                double w = col.GetWidth();
+                if (x >= acc && x < acc + w)
+                {
+                    clickedCol = col;
+                    break;
+                }
+                acc += w;
+            }
+        }, RoutingStrategies.Tunnel);
+
+        var menu = new ContextMenu();
+        var fitColItem = new MenuItem { Header = "Size Column to Fit" };
+        fitColItem.Click += (_, _) =>
+        {
+            if (clickedCol is { } col && col.ComputeFitWidth() is { } w)
+                col.SetWidth(w);
+        };
+        var fitAllItem = new MenuItem { Header = "Size All Columns to Fit" };
+        fitAllItem.Click += (_, _) =>
+        {
+            foreach (var col in columns)
+            {
+                if (col.GetVisible is not null && !col.GetVisible()) continue;
+                if (col.ComputeFitWidth() is { } w)
+                    col.SetWidth(w);
+            }
+        };
+        menu.Items.Add(fitColItem);
+        menu.Items.Add(fitAllItem);
+        menu.Items.Add(new Separator());
+
+        var toggleItems = new System.Collections.Generic.List<(MenuItem Item, Func<bool> Get)>();
+        foreach (var col in columns)
+        {
+            if (col.GetVisible is null || col.SetVisible is null) continue;
+            var item = new MenuItem { Header = col.Label, ToggleType = MenuItemToggleType.CheckBox };
+            item.Click += (_, _) => col.SetVisible(item.IsChecked);
+            toggleItems.Add((item, col.GetVisible));
+            menu.Items.Add(item);
+        }
+
+        menu.Opening += (_, _) =>
+        {
+            fitColItem.IsVisible = clickedCol is not null;
+            if (clickedCol is not null)
+                fitColItem.Header = $"Size \"{clickedCol.Label}\" to Fit";
+            foreach (var (item, get) in toggleItems)
+                item.IsChecked = get();
+        };
+        headerBar.ContextMenu = menu;
+    }
+
+    private void AttachWinColumnResizer(WinColumnSpec col)
     {
         bool dragging = false;
         double startX = 0;
         double startWidth = 0;
 
-        handle.PointerPressed += (_, e) =>
+        col.Handle.PointerPressed += (_, e) =>
         {
-            if (!e.GetCurrentPoint(handle).Properties.IsLeftButtonPressed) return;
+            if (!e.GetCurrentPoint(col.Handle).Properties.IsLeftButtonPressed) return;
+            if (e.ClickCount == 2)
+            {
+                if (col.ComputeFitWidth() is { } w)
+                    col.SetWidth(w);
+                e.Handled = true;
+                return;
+            }
             dragging = true;
             startX = e.GetPosition(this).X;
-            startWidth = getWidth();
-            e.Pointer.Capture(handle);
+            startWidth = col.GetWidth();
+            e.Pointer.Capture(col.Handle);
             e.Handled = true;
         };
-        handle.PointerMoved += (_, e) =>
+        col.Handle.PointerMoved += (_, e) =>
         {
             if (!dragging) return;
             double dx = e.GetPosition(this).X - startX;
-            setWidth(Math.Clamp(startWidth - dx, min, max));
+            col.SetWidth(Math.Clamp(startWidth + dx, col.Min, col.Max));
             e.Handled = true;
         };
-        handle.PointerReleased += (_, e) =>
+        col.Handle.PointerReleased += (_, e) =>
         {
             if (!dragging) return;
             dragging = false;
-            if (e.Pointer.Captured == handle)
+            if (e.Pointer.Captured == col.Handle)
                 e.Pointer.Capture(null);
             e.Handled = true;
         };
+        col.Handle.PointerCaptureLost += (_, _) => dragging = false;
+    }
+
+    private static void SyncHeaderScroll(ListBox listBox, Control headerBar)
+    {
+        listBox.TemplateApplied += (_, e) =>
+        {
+            if (e.NameScope.Find<ScrollViewer>("PART_ScrollViewer") is not { } sv) return;
+            sv.ScrollChanged += (_, _) =>
+            {
+                headerBar.RenderTransform = new TranslateTransform(-sv.Offset.X, 0);
+            };
+        };
+    }
+
+    private double? FitExplorerColumn(string header, Func<RowItem, string?> selector, double min, double max,
+        bool mono = false, double extraPadding = 20)
+    {
+        if (Vm is not { Rows.Count: > 0 } vm) return null;
+        return FitWidthToLongest(header, vm.Rows, selector, min, max, mono, extraPadding);
+    }
+
+    private double? FitRadioColumn(string header, Func<RadioStationTrack, string?> selector, double min, double max,
+        bool mono = false, double extraPadding = 20)
+    {
+        if (Vm is not { Radio.StationTracks.Count: > 0 } vm) return null;
+        return FitWidthToLongest(header, vm.Radio.StationTracks, selector, min, max, mono, extraPadding);
+    }
+
+    private double? FitFavoritesColumn(string header, Func<RowItem, string?> selector, double min, double max,
+        bool mono = false, double extraPadding = 20)
+    {
+        if (Vm is not { Favorites.Items.Count: > 0 } vm) return null;
+        return FitWidthToLongest(header, vm.Favorites.Items, selector, min, max, mono, extraPadding);
+    }
+
+    private double? FitModelsColumn(string header, Func<RowItem, string?> selector, double min, double max,
+        bool mono = false, double extraPadding = 20)
+    {
+        if (Vm is not { Models.Items.Count: > 0 } vm) return null;
+        return FitWidthToLongest(header, vm.Models.Items, selector, min, max, mono, extraPadding);
+    }
+
+    private double? FitAudioColumn(string header, Func<AudioRowItem, string?> selector, double min, double max,
+        bool mono = false, double extraPadding = 20)
+    {
+        if (Vm is not { AudioLibrary.Items.Count: > 0 } vm) return null;
+        return FitWidthToLongest(header, vm.AudioLibrary.Items, selector, min, max, mono, extraPadding);
+    }
+
+    private double? FitRadioBankColumn(string header, Func<RadioBankItem, string?> selector, double min, double max,
+        bool mono = false, double extraPadding = 20)
+    {
+        if (Vm is not { Radio.Banks.Count: > 0 } vm) return null;
+        return FitWidthToLongest(header, vm.Radio.Banks, selector, min, max, mono, extraPadding);
+    }
+
+    private double? FitRadioSongColumn(string header, Func<RadioSongItem, string?> selector, double min, double max,
+        bool mono = false, double extraPadding = 20)
+    {
+        if (Vm is not { Radio.Songs.Count: > 0 } vm) return null;
+        return FitWidthToLongest(header, vm.Radio.Songs, selector, min, max, mono, extraPadding);
+    }
+
+    private static double FitWidthToLongest<T>(string header, IEnumerable<T> items, Func<T, string?> selector,
+        double min, double max, bool mono = false, double extraPadding = 20)
+    {
+        string? longest = null;
+        int bestLength = -1;
+        foreach (var item in items)
+        {
+            var text = selector(item);
+            if (string.IsNullOrEmpty(text)) continue;
+            if (text.Length > bestLength)
+            {
+                bestLength = text.Length;
+                longest = text;
+            }
+        }
+
+        double headerWidth = MeasureTextWidth(header, mono, bold: true) + 22;
+        double contentWidth = longest is null ? 0 : MeasureTextWidth(longest, mono, bold: false) + extraPadding;
+        return Math.Clamp(Math.Ceiling(Math.Max(headerWidth, contentWidth)), min, max);
+    }
+
+    private static double MeasureTextWidth(string text, bool mono, bool bold)
+    {
+        if (string.IsNullOrEmpty(text)) return 0;
+        var block = new TextBlock
+        {
+            Text = text,
+            FontFamily = mono ? new FontFamily("Consolas") : FontFamily.Default,
+            FontSize = mono ? 11 : 12.5,
+            FontWeight = bold ? FontWeight.SemiBold : FontWeight.Normal,
+        };
+        block.Measure(Size.Infinity);
+        return block.DesiredSize.Width;
     }
 
     private void StepExplorerFile(int delta)
@@ -1000,6 +1449,56 @@ public partial class MainWindow : Window
             await vm.ExportAllTexturesAsync(dir);
     }
 
+    private async Task ExportAllAudioFromSelectedArchiveAsync()
+    {
+        if (Vm is not { } vm) return;
+        string? archive = null;
+        if (vm.IsAudioMode
+            && (AudioLibraryList.SelectedItem as AudioRowItem ?? vm.AudioLibrary.SelectedItem) is { } audioItem)
+            archive = audioItem.Entry.Archive;
+        if (archive is null && Tree.IsVisible && Tree.SelectedItem is TreeNode { Archive: { } treeArchive })
+            archive = treeArchive;
+        if (archive is null && vm.SelectedRow?.Entry is { } selectedEntry)
+            archive = selectedEntry.Archive;
+        if (archive is null && (AudioLibraryList.SelectedItem as AudioRowItem ?? vm.AudioLibrary.SelectedItem) is { } item)
+            archive = item.Entry.Archive;
+        if (archive is null)
+        {
+            vm.Status = "Select an archive or audio entry first.";
+            return;
+        }
+        if (await PickOutputFolderAsync($"Export all audio from {Path.GetFileName(archive)}") is { } dir)
+            await vm.ExportAllAudioFromArchiveAsync(archive, dir);
+    }
+
+    private async Task ExportAllTexturesFromSelectedArchiveAsync()
+    {
+        if (Vm is not { } vm) return;
+        if (Tree.SelectedItem is TreeNode { Store: { } store })
+        {
+            if (await PickOutputFolderAsync($"Export all textures from {Path.GetFileName(store.Path)}") is { } storeDir)
+                await vm.ExportAllTexturesFromStoreAsync(store, storeDir);
+            return;
+        }
+        if (vm.SelectedRow is { Store: { } rowStore })
+        {
+            if (await PickOutputFolderAsync($"Export all textures from {Path.GetFileName(rowStore.Path)}") is { } rowDir)
+                await vm.ExportAllTexturesFromStoreAsync(rowStore, rowDir);
+            return;
+        }
+
+        string? archive = Tree.SelectedItem is TreeNode { Archive: { } treeArchive }
+            ? treeArchive
+            : vm.SelectedRow?.Entry?.Archive;
+        if (archive is null)
+        {
+            vm.Status = "Select an archive first.";
+            return;
+        }
+        if (await PickOutputFolderAsync($"Export all textures from {Path.GetFileName(archive)}") is { } dir)
+            await vm.ExportAllTexturesFromArchiveAsync(archive, dir);
+    }
+
     private async Task ExportPedAsync()
     {
         if (Vm is not { } vm || !vm.Peds.HasMeshes) return;
@@ -1023,6 +1522,7 @@ public partial class MainWindow : Window
                 ? vm.Radio.SelectedSong?.BankRow
                 : (RadioBankList.SelectedItem as RadioBankItem ?? vm.Radio.SelectedBank)?.Row;
         if (vm.IsAudioMode) return (AudioLibraryList.SelectedItem as AudioRowItem ?? vm.AudioLibrary.SelectedItem)?.Row;
+        if (vm.IsModelsMode) return ModelsList.SelectedItem as RowItem;
         return vm.SelectedRow;
     }
 
@@ -1120,6 +1620,8 @@ public partial class MainWindow : Window
                 : (RadioBankList.SelectedItems?.OfType<RadioBankItem>().Select(a => a.Row).ToList() ?? []))
             : vm.IsAudioMode
                 ? (AudioLibraryList.SelectedItems?.OfType<AudioRowItem>().Select(a => a.Row).ToList() ?? [])
+                : vm.IsModelsMode
+                    ? (ModelsList.SelectedItems?.OfType<RowItem>().ToList() ?? [])
                 : vm.IsExplorerMode && !vm.IsGalleryView
                     ? (List.SelectedItems?.OfType<RowItem>().ToList() ?? [])
                     : (ActiveSelectedRow() is { } r ? [r] : []);

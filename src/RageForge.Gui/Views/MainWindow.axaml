@@ -46,6 +46,9 @@
             <MenuItem Header="_View">
                 <MenuItem Header="_Dark Theme" ToggleType="CheckBox" IsChecked="{Binding IsDark}" />
                 <MenuItem Header="_Columns">
+                    <MenuItem Header="_Auto-fit Columns" ToggleType="CheckBox" IsChecked="{Binding AutoFitColumns}" />
+                    <Separator />
+                    <MenuItem Header="_#" ToggleType="CheckBox" IsChecked="{Binding ShowNumberColumn}" />
                     <MenuItem Header="_Type" ToggleType="CheckBox" IsChecked="{Binding ShowTypeColumn}" />
                     <MenuItem Header="_Size" ToggleType="CheckBox" IsChecked="{Binding ShowSizeColumn}" />
                     <MenuItem Header="_Location" ToggleType="CheckBox" IsChecked="{Binding ShowLocationColumn}" />
@@ -116,19 +119,25 @@
                         <TextBlock Text="Peds" VerticalAlignment="Center" />
                     </StackPanel>
                 </ToggleButton>
-                <ToggleButton Classes="mode" IsChecked="{Binding IsAudioMode}" ToolTip.Tip="Automatically grouped audio browser (Ctrl+4)">
+                <ToggleButton Classes="mode" IsChecked="{Binding IsModelsMode}" ToolTip.Tip="Browse props, vehicles, weapons and other 3D models by category (Ctrl+4)">
+                    <StackPanel Orientation="Horizontal" Spacing="6">
+                        <TextBlock Classes="icon" Text="&#xE7B8;" />
+                        <TextBlock Text="Models" VerticalAlignment="Center" />
+                    </StackPanel>
+                </ToggleButton>
+                <ToggleButton Classes="mode" IsChecked="{Binding IsAudioMode}" ToolTip.Tip="Automatically grouped audio browser (Ctrl+5)">
                     <StackPanel Orientation="Horizontal" Spacing="6">
                         <TextBlock Classes="icon" Text="&#xE8D6;" />
                         <TextBlock Text="Audio" VerticalAlignment="Center" />
                     </StackPanel>
                 </ToggleButton>
-                <ToggleButton Classes="mode" IsChecked="{Binding IsRadioMode}" ToolTip.Tip="Radio stations, banks, and tracks (Ctrl+5)">
+                <ToggleButton Classes="mode" IsChecked="{Binding IsRadioMode}" ToolTip.Tip="Radio stations, banks, and tracks (Ctrl+6)">
                     <StackPanel Orientation="Horizontal" Spacing="6">
                         <TextBlock Classes="icon" Text="&#xE7F4;" />
                         <TextBlock Text="Radio" VerticalAlignment="Center" />
                     </StackPanel>
                 </ToggleButton>
-                <ToggleButton Classes="mode" IsChecked="{Binding IsFavoritesMode}" ToolTip.Tip="Saved favorites (Ctrl+6)">
+                <ToggleButton Classes="mode" IsChecked="{Binding IsFavoritesMode}" ToolTip.Tip="Saved favorites (Ctrl+7)">
                     <StackPanel Orientation="Horizontal" Spacing="6">
                         <TextBlock Classes="icon" Text="&#xE735;" />
                         <TextBlock Text="Favorites" VerticalAlignment="Center" />
@@ -205,7 +214,7 @@
 
         <Panel Grid.Column="0">
         <Panel IsVisible="{Binding IsWorldMode}">
-        <Grid ColumnDefinitions="300,Auto,*" DataContext="{Binding World}" x:DataType="vm:WorldViewModel">
+        <Grid ColumnDefinitions="260,Auto,*" DataContext="{Binding World}" x:DataType="vm:WorldViewModel">
             <DockPanel Grid.Column="0" Background="{DynamicResource RfSurface}">
                 <StackPanel DockPanel.Dock="Top" Spacing="6" Margin="8">
                     <Button HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" Classes="accent"
@@ -245,12 +254,16 @@
                         Background="#80000000" IsHitTestVisible="False">
                     <TextBlock Name="WorldStats" Foreground="#E0FFFFFF" FontFamily="{StaticResource RfMono}" FontSize="11" />
                 </Border>
+                <ToggleButton Name="WorldFirstPersonToggle" Classes="pill" Content="First Person (F)"
+                              VerticalAlignment="Top" HorizontalAlignment="Right" Margin="8" Height="26"
+                              ToolTip.Tip="Toggle First-Person fly camera (F) · WASD move · Space up · Ctrl down · Shift faster · Wheel speed · Esc release mouse" />
                 <ProgressBar IsVisible="{Binding IsLoading}" IsIndeterminate="True" Width="220" Height="4" MinHeight="4"
                              VerticalAlignment="Top" HorizontalAlignment="Center" Margin="0,12,0,0" />
                 <Border VerticalAlignment="Bottom" HorizontalAlignment="Stretch" Background="#99000000" Padding="10,5" IsHitTestVisible="False">
                     <StackPanel>
                         <TextBlock Text="{Binding SceneInfo}" Foreground="White" TextTrimming="CharacterEllipsis" />
-                        <TextBlock Text="Left drag: look · Right drag: pan · Wheel: zoom · WASD/ZQSD: move · E/Space: up · C: down · Shift: faster · Ctrl: slower"
+                        <TextBlock Name="WorldControlsHint"
+                                   Text="Left drag: look · Right drag: pan · Wheel: zoom · WASD: move · E/Space: up · C: down · Shift: faster · F: First Person"
                                    Foreground="#B0FFFFFF" FontSize="11" />
                     </StackPanel>
                 </Border>
@@ -259,7 +272,7 @@
         </Panel>
 
         <Panel IsVisible="{Binding IsPedsMode}">
-        <Grid ColumnDefinitions="300,Auto,*" DataContext="{Binding Peds}" x:DataType="vm:PedsViewModel">
+        <Grid ColumnDefinitions="260,Auto,*" DataContext="{Binding Peds}" x:DataType="vm:PedsViewModel">
             <DockPanel Grid.Column="0" Background="{DynamicResource RfSurface}">
                 <StackPanel DockPanel.Dock="Top" Spacing="6" Margin="8">
                     <TextBox Text="{Binding Search}" PlaceholderText="Search characters by name..." />
@@ -296,6 +309,134 @@
                 </Border>
             </Panel>
         </Grid>
+        </Panel>
+
+        <Panel IsVisible="{Binding IsModelsMode}">
+            <Grid ColumnDefinitions="260,Auto,*" DataContext="{Binding Models}" x:DataType="vm:ModelsViewModel">
+                <DockPanel Grid.Column="0" Background="{DynamicResource RfSurface}">
+                    <Border DockPanel.Dock="Top" Background="{DynamicResource RfChrome}"
+                            BorderBrush="{DynamicResource RfBorder}" BorderThickness="0,0,0,1" Padding="8,7">
+                        <TextBlock Text="Model Groups" FontWeight="SemiBold" VerticalAlignment="Center" />
+                    </Border>
+                    <ListBox Name="ModelGroupList" ItemsSource="{Binding Groups}" SelectedItem="{Binding SelectedGroup}"
+                             Classes="details" Background="{DynamicResource RfSurface}" Padding="2,4">
+                        <ListBox.ItemTemplate>
+                            <DataTemplate x:DataType="vm:ModelGroupNode">
+                                <Grid ColumnDefinitions="Auto,*,Auto" Margin="6,3" Background="Transparent"
+                                      ToolTip.Tip="{Binding Description}">
+                                    <TextBlock Grid.Column="0" Classes="icon" Text="{Binding Glyph}" Foreground="{DynamicResource RfGlyph}"
+                                               VerticalAlignment="Center" Margin="0,0,8,0" />
+                                    <TextBlock Grid.Column="1" Text="{Binding Name}" VerticalAlignment="Center"
+                                               TextTrimming="CharacterEllipsis" />
+                                    <TextBlock Grid.Column="2" Text="{Binding Count, StringFormat=\{0:N0\}}"
+                                               Foreground="{DynamicResource RfSubtle}" FontFamily="{StaticResource RfMono}"
+                                               FontSize="11" VerticalAlignment="Center" Margin="8,0,0,0" />
+                                </Grid>
+                            </DataTemplate>
+                        </ListBox.ItemTemplate>
+                    </ListBox>
+                </DockPanel>
+
+                <GridSplitter Grid.Column="1" Width="1" Background="{DynamicResource RfBorder}" ResizeDirection="Columns" />
+
+                <DockPanel Grid.Column="2">
+                    <Border DockPanel.Dock="Top" Background="{DynamicResource RfChrome}"
+                            BorderBrush="{DynamicResource RfBorder}" BorderThickness="0,0,0,1" Padding="8,6">
+                        <Grid ColumnDefinitions="*,150,Auto">
+                            <TextBox Grid.Column="0" Name="ModelSearchBox" Text="{Binding Search}"
+                                     PlaceholderText="Filter models by name, type, archive, or offset (0x...)..."
+                                     VerticalContentAlignment="Center" />
+                            <ComboBox Grid.Column="1" Margin="8,0" HorizontalAlignment="Stretch"
+                                      ItemsSource="{Binding SortOptions}" SelectedItem="{Binding SortBy}"
+                                      ToolTip.Tip="Sort model resources" />
+                            <TextBlock Grid.Column="2" Text="{Binding ListInfo}" Foreground="{DynamicResource RfSubtle}"
+                                       VerticalAlignment="Center" FontSize="11" />
+                        </Grid>
+                    </Border>
+
+                    <Border DockPanel.Dock="Top" BorderBrush="{DynamicResource RfBorder}" BorderThickness="0,0,0,1"
+                            Background="{DynamicResource RfSurface}" ClipToBounds="True">
+                        <StackPanel Name="ModelsHeaderBar" Orientation="Horizontal" Background="Transparent">
+                            <Grid Width="{Binding $parent[Window].((vm:MainViewModel)DataContext).ModelsNameColumnWidth}" ColumnDefinitions="*,6">
+                                <TextBlock Text="Name" FontWeight="SemiBold" Padding="10,6" />
+                                <Border Name="ResizeModelsNameHandle" Grid.Column="1" Background="Transparent" Cursor="SizeWestEast"
+                                        ToolTip.Tip="Drag to resize · Double-click to auto-fit">
+                                    <Border Width="1" Background="{DynamicResource RfBorder}" HorizontalAlignment="Center" Margin="0,4" />
+                                </Border>
+                            </Grid>
+                            <Grid Width="{Binding $parent[Window].((vm:MainViewModel)DataContext).ModelsTypeColumnWidth}"
+                                  IsVisible="{Binding $parent[Window].((vm:MainViewModel)DataContext).ModelsShowTypeColumn}" ColumnDefinitions="*,6">
+                                <TextBlock Text="Type" FontWeight="SemiBold" Padding="6,6" />
+                                <Border Name="ResizeModelsTypeHandle" Grid.Column="1" Background="Transparent" Cursor="SizeWestEast"
+                                        ToolTip.Tip="Drag to resize · Double-click to auto-fit">
+                                    <Border Width="1" Background="{DynamicResource RfBorder}" HorizontalAlignment="Center" Margin="0,4" />
+                                </Border>
+                            </Grid>
+                            <Grid Width="{Binding $parent[Window].((vm:MainViewModel)DataContext).ModelsSizeColumnWidth}"
+                                  IsVisible="{Binding $parent[Window].((vm:MainViewModel)DataContext).ModelsShowSizeColumn}" ColumnDefinitions="*,6">
+                                <TextBlock Text="Size" FontWeight="SemiBold" Padding="6,6" TextAlignment="Right" />
+                                <Border Name="ResizeModelsSizeHandle" Grid.Column="1" Background="Transparent" Cursor="SizeWestEast"
+                                        ToolTip.Tip="Drag to resize · Double-click to auto-fit">
+                                    <Border Width="1" Background="{DynamicResource RfBorder}" HorizontalAlignment="Center" Margin="0,4" />
+                                </Border>
+                            </Grid>
+                            <Grid Width="{Binding $parent[Window].((vm:MainViewModel)DataContext).ModelsArchiveColumnWidth}"
+                                  IsVisible="{Binding $parent[Window].((vm:MainViewModel)DataContext).ModelsShowArchiveColumn}" ColumnDefinitions="*,6">
+                                <TextBlock Text="Archive" FontWeight="SemiBold" Padding="6,6" TextTrimming="CharacterEllipsis" />
+                                <Border Name="ResizeModelsArchiveHandle" Grid.Column="1" Background="Transparent" Cursor="SizeWestEast"
+                                        ToolTip.Tip="Drag to resize · Double-click to auto-fit">
+                                    <Border Width="1" Background="{DynamicResource RfBorder}" HorizontalAlignment="Center" Margin="0,4" />
+                                </Border>
+                            </Grid>
+                        </StackPanel>
+                    </Border>
+
+                    <ListBox Name="ModelsList" Classes="details" ItemsSource="{Binding Items}" SelectedItem="{Binding SelectedItem}"
+                             SelectionMode="Multiple" Background="{DynamicResource RfSurface}"
+                             ScrollViewer.HorizontalScrollBarVisibility="Auto">
+                        <ListBox.ContextMenu>
+                            <ContextMenu>
+                                <MenuItem Header="Open" Name="ModelCtxOpen" FontWeight="SemiBold" />
+                                <MenuItem Header="Reveal in Archive" Name="ModelCtxRevealInArchive" />
+                                <MenuItem Header="Export .glb..." Name="ModelCtxExportGlb" />
+                                <Separator />
+                                <MenuItem Header="Copy Name" Name="ModelCtxCopyName" />
+                            </ContextMenu>
+                        </ListBox.ContextMenu>
+                        <ListBox.ItemTemplate>
+                            <DataTemplate x:DataType="m:RowItem">
+                                <Grid Background="{Binding TagRowBrush}">
+                                    <StackPanel Orientation="Horizontal">
+                                        <Grid Width="{Binding $parent[Window].((vm:MainViewModel)DataContext).ModelsNameColumnWidth}"
+                                              ColumnDefinitions="Auto,Auto,*" ClipToBounds="True">
+                                            <TextBlock Grid.Column="0" Classes="icon" Text="&#xE735;" FontSize="12" Foreground="#FFF59E0B"
+                                                       IsVisible="{Binding IsFavorite}" VerticalAlignment="Center" Margin="6,0,6,0" />
+                                            <TextBlock Grid.Column="1" Classes="icon" Text="{Binding Glyph}" FontSize="13"
+                                                       Foreground="{DynamicResource RfFileGlyph}" VerticalAlignment="Center" Margin="6,0,7,0" />
+                                            <TextBlock Grid.Column="2" Text="{Binding DisplayName}" VerticalAlignment="Center"
+                                                       TextTrimming="CharacterEllipsis" Padding="0,0,6,0" />
+                                        </Grid>
+                                        <TextBlock Text="{Binding Type}" Padding="6,0" VerticalAlignment="Center"
+                                                   Width="{Binding $parent[Window].((vm:MainViewModel)DataContext).ModelsTypeColumnWidth}"
+                                                   IsVisible="{Binding $parent[Window].((vm:MainViewModel)DataContext).ModelsShowTypeColumn}"
+                                                   Foreground="{DynamicResource RfSubtle}" TextTrimming="CharacterEllipsis" />
+                                        <TextBlock Text="{Binding SizeText}" Padding="6,0" VerticalAlignment="Center" TextAlignment="Right"
+                                                   Width="{Binding $parent[Window].((vm:MainViewModel)DataContext).ModelsSizeColumnWidth}"
+                                                   IsVisible="{Binding $parent[Window].((vm:MainViewModel)DataContext).ModelsShowSizeColumn}"
+                                                   Foreground="{DynamicResource RfSubtle}" />
+                                        <TextBlock Text="{Binding Location}" Padding="6,0" VerticalAlignment="Center"
+                                                   Width="{Binding $parent[Window].((vm:MainViewModel)DataContext).ModelsArchiveColumnWidth}"
+                                                   IsVisible="{Binding $parent[Window].((vm:MainViewModel)DataContext).ModelsShowArchiveColumn}"
+                                                   Foreground="{DynamicResource RfSubtle}" TextTrimming="CharacterEllipsis" />
+                                    </StackPanel>
+                                    <Border Width="3" HorizontalAlignment="Left" Background="{Binding TagAccentBrush}"
+                                            IsVisible="{Binding HasTagColor}" IsHitTestVisible="False" />
+                                </Grid>
+                            </DataTemplate>
+                        </ListBox.ItemTemplate>
+                    </ListBox>
+                </DockPanel>
+            </Grid>
         </Panel>
 
         <Panel IsVisible="{Binding IsAudioMode}">
@@ -347,7 +488,7 @@
 
                     <Border DockPanel.Dock="Top" Background="{DynamicResource RfChrome}"
                             BorderBrush="{DynamicResource RfBorder}" BorderThickness="0,0,0,1" Padding="8,6">
-                        <Grid ColumnDefinitions="*,155,Auto,Auto,Auto">
+                        <Grid ColumnDefinitions="*,155,Auto,Auto,Auto,Auto">
                             <TextBox Grid.Column="0" Name="AudioSearchBox" Text="{Binding Search}"
                                      PlaceholderText="Filter by name, custom label, archive, or offset (0x...)..."
                                      VerticalContentAlignment="Center" />
@@ -360,31 +501,84 @@
                             <CheckBox Grid.Column="3" IsChecked="{Binding OnlyUntagged}" Content="Untagged only"
                                       Margin="0,0,10,0" VerticalAlignment="Center"
                                       ToolTip.Tip="Hide entries that already have a label, color, or favorite" />
-                            <TextBlock Grid.Column="4" Text="{Binding ListInfo}" Foreground="{DynamicResource RfSubtle}"
+                            <Button Grid.Column="4" Classes="compact" Name="AudioExportArchiveButton"
+                                    Content="Export All (Archive)" Margin="0,0,10,0" VerticalAlignment="Center"
+                                    ToolTip.Tip="Decode every audio bank in the selected entry's archive to WAV" />
+                            <TextBlock Grid.Column="5" Text="{Binding ListInfo}" Foreground="{DynamicResource RfSubtle}"
                                        VerticalAlignment="Center" FontSize="11" />
                         </Grid>
                     </Border>
 
                     <Border DockPanel.Dock="Top" BorderBrush="{DynamicResource RfBorder}" BorderThickness="0,0,0,1"
-                            Background="{DynamicResource RfSurface}">
-                        <DockPanel Margin="0,0,14,0">
-                            <TextBlock DockPanel.Dock="Right" Text="Archive" Width="160" Margin="6,6" FontWeight="SemiBold" />
-                            <TextBlock DockPanel.Dock="Right" Text="Size" Width="82" Margin="6,6" FontWeight="SemiBold" TextAlignment="Right" />
-                            <TextBlock DockPanel.Dock="Right" Text="Format" Width="135" Margin="6,6" FontWeight="SemiBold" />
-                            <TextBlock DockPanel.Dock="Right" Text="Length" Width="64" Margin="6,6" FontWeight="SemiBold" TextAlignment="Right" />
-                            <TextBlock DockPanel.Dock="Right" Text="Tracks" Width="56" Margin="6,6" FontWeight="SemiBold" TextAlignment="Right" />
-                            <TextBlock DockPanel.Dock="Right" Text="Group" Width="155" Margin="6,6" FontWeight="SemiBold" />
-                            <TextBlock Text="Name" Margin="10,6" FontWeight="SemiBold" />
-                        </DockPanel>
+                            Background="{DynamicResource RfSurface}" ClipToBounds="True">
+                        <StackPanel Name="AudioHeaderBar" Orientation="Horizontal" Background="Transparent">
+                            <Grid Width="{Binding $parent[Window].((vm:MainViewModel)DataContext).AudioNameColumnWidth}" ColumnDefinitions="*,6">
+                                <TextBlock Text="Name" FontWeight="SemiBold" Padding="10,6" />
+                                <Border Name="ResizeAudioNameHandle" Grid.Column="1" Background="Transparent" Cursor="SizeWestEast"
+                                        ToolTip.Tip="Drag to resize · Double-click to auto-fit">
+                                    <Border Width="1" Background="{DynamicResource RfBorder}" HorizontalAlignment="Center" Margin="0,4" />
+                                </Border>
+                            </Grid>
+                            <Grid Width="{Binding $parent[Window].((vm:MainViewModel)DataContext).AudioGroupColumnWidth}"
+                                  IsVisible="{Binding $parent[Window].((vm:MainViewModel)DataContext).AudioShowGroupColumn}" ColumnDefinitions="*,6">
+                                <TextBlock Text="Group" FontWeight="SemiBold" Padding="6,6" />
+                                <Border Name="ResizeAudioGroupHandle" Grid.Column="1" Background="Transparent" Cursor="SizeWestEast"
+                                        ToolTip.Tip="Drag to resize · Double-click to auto-fit">
+                                    <Border Width="1" Background="{DynamicResource RfBorder}" HorizontalAlignment="Center" Margin="0,4" />
+                                </Border>
+                            </Grid>
+                            <Grid Width="{Binding $parent[Window].((vm:MainViewModel)DataContext).AudioTracksColumnWidth}"
+                                  IsVisible="{Binding $parent[Window].((vm:MainViewModel)DataContext).AudioShowTracksColumn}" ColumnDefinitions="*,6">
+                                <TextBlock Text="Tracks" FontWeight="SemiBold" Padding="6,6" TextAlignment="Right" />
+                                <Border Name="ResizeAudioTracksHandle" Grid.Column="1" Background="Transparent" Cursor="SizeWestEast"
+                                        ToolTip.Tip="Drag to resize · Double-click to auto-fit">
+                                    <Border Width="1" Background="{DynamicResource RfBorder}" HorizontalAlignment="Center" Margin="0,4" />
+                                </Border>
+                            </Grid>
+                            <Grid Width="{Binding $parent[Window].((vm:MainViewModel)DataContext).AudioLengthColumnWidth}"
+                                  IsVisible="{Binding $parent[Window].((vm:MainViewModel)DataContext).AudioShowLengthColumn}" ColumnDefinitions="*,6">
+                                <TextBlock Text="Length" FontWeight="SemiBold" Padding="6,6" TextAlignment="Right" />
+                                <Border Name="ResizeAudioLengthHandle" Grid.Column="1" Background="Transparent" Cursor="SizeWestEast"
+                                        ToolTip.Tip="Drag to resize · Double-click to auto-fit">
+                                    <Border Width="1" Background="{DynamicResource RfBorder}" HorizontalAlignment="Center" Margin="0,4" />
+                                </Border>
+                            </Grid>
+                            <Grid Width="{Binding $parent[Window].((vm:MainViewModel)DataContext).AudioFormatColumnWidth}"
+                                  IsVisible="{Binding $parent[Window].((vm:MainViewModel)DataContext).AudioShowFormatColumn}" ColumnDefinitions="*,6">
+                                <TextBlock Text="Format" FontWeight="SemiBold" Padding="6,6" />
+                                <Border Name="ResizeAudioFormatHandle" Grid.Column="1" Background="Transparent" Cursor="SizeWestEast"
+                                        ToolTip.Tip="Drag to resize · Double-click to auto-fit">
+                                    <Border Width="1" Background="{DynamicResource RfBorder}" HorizontalAlignment="Center" Margin="0,4" />
+                                </Border>
+                            </Grid>
+                            <Grid Width="{Binding $parent[Window].((vm:MainViewModel)DataContext).AudioSizeColumnWidth}"
+                                  IsVisible="{Binding $parent[Window].((vm:MainViewModel)DataContext).AudioShowSizeColumn}" ColumnDefinitions="*,6">
+                                <TextBlock Text="Size" FontWeight="SemiBold" Padding="6,6" TextAlignment="Right" />
+                                <Border Name="ResizeAudioSizeHandle" Grid.Column="1" Background="Transparent" Cursor="SizeWestEast"
+                                        ToolTip.Tip="Drag to resize · Double-click to auto-fit">
+                                    <Border Width="1" Background="{DynamicResource RfBorder}" HorizontalAlignment="Center" Margin="0,4" />
+                                </Border>
+                            </Grid>
+                            <Grid Width="{Binding $parent[Window].((vm:MainViewModel)DataContext).AudioArchiveColumnWidth}"
+                                  IsVisible="{Binding $parent[Window].((vm:MainViewModel)DataContext).AudioShowArchiveColumn}" ColumnDefinitions="*,6">
+                                <TextBlock Text="Archive" FontWeight="SemiBold" Padding="6,6" TextTrimming="CharacterEllipsis" />
+                                <Border Name="ResizeAudioArchiveHandle" Grid.Column="1" Background="Transparent" Cursor="SizeWestEast"
+                                        ToolTip.Tip="Drag to resize · Double-click to auto-fit">
+                                    <Border Width="1" Background="{DynamicResource RfBorder}" HorizontalAlignment="Center" Margin="0,4" />
+                                </Border>
+                            </Grid>
+                        </StackPanel>
                     </Border>
 
                     <ListBox Name="AudioLibraryList" Classes="details" ItemsSource="{Binding Items}" SelectedItem="{Binding SelectedItem}"
-                             SelectionMode="Multiple" Background="{DynamicResource RfSurface}">
+                             SelectionMode="Multiple" Background="{DynamicResource RfSurface}"
+                             ScrollViewer.HorizontalScrollBarVisibility="Auto">
                         <ListBox.ContextMenu>
                             <ContextMenu>
                                 <MenuItem Header="Open" Name="AudioCtxOpen" FontWeight="SemiBold" />
                                 <MenuItem Header="Reveal in Archive" Name="AudioCtxRevealInArchive" />
                                 <MenuItem Header="Export Selected WAV..." Name="AudioCtxExportWav" />
+                                <MenuItem Header="Export All Audio from This Archive..." Name="AudioCtxExportArchive" />
                                 <Separator />
                                 <MenuItem Header="Rename..." Name="AudioCtxRename" />
                                 <MenuItem Header="Set Color" Name="AudioCtxColor" />
@@ -397,35 +591,46 @@
                         </ListBox.ContextMenu>
                         <ListBox.ItemTemplate>
                             <DataTemplate x:DataType="vm:AudioRowItem">
-                                <DockPanel Background="{Binding TagRowBrush}">
-                                    <Border DockPanel.Dock="Left" Width="3" Background="{Binding TagAccentBrush}"
-                                            IsVisible="{Binding HasTagColor}" />
-                                    <TextBlock DockPanel.Dock="Right" Text="{Binding ArchiveText}" Width="160" Padding="6,0"
-                                               VerticalAlignment="Center" Foreground="{DynamicResource RfSubtle}"
-                                               TextTrimming="CharacterEllipsis" />
-                                    <TextBlock DockPanel.Dock="Right" Text="{Binding SizeText}" Width="82" Padding="6,0"
-                                               VerticalAlignment="Center" TextAlignment="Right" Foreground="{DynamicResource RfSubtle}" />
-                                    <TextBlock DockPanel.Dock="Right" Text="{Binding FormatText}" Width="135" Padding="6,0"
-                                               VerticalAlignment="Center" Foreground="{DynamicResource RfSubtle}"
-                                               FontFamily="{StaticResource RfMono}" FontSize="11" TextTrimming="CharacterEllipsis" />
-                                    <TextBlock DockPanel.Dock="Right" Text="{Binding DurationText}" Width="64" Padding="6,0"
-                                               VerticalAlignment="Center" TextAlignment="Right" Foreground="{DynamicResource RfSubtle}"
-                                               FontFamily="{StaticResource RfMono}" FontSize="11" />
-                                    <TextBlock DockPanel.Dock="Right" Text="{Binding TracksText}" Width="56" Padding="6,0"
-                                               VerticalAlignment="Center" TextAlignment="Right" Foreground="{DynamicResource RfSubtle}"
-                                               FontFamily="{StaticResource RfMono}" FontSize="11" />
-                                    <TextBlock DockPanel.Dock="Right" Text="{Binding GroupLabel}" Width="155" Padding="6,0"
-                                               VerticalAlignment="Center" Foreground="{DynamicResource RfSubtle}"
-                                               TextTrimming="CharacterEllipsis" />
-                                    <Grid ColumnDefinitions="Auto,Auto,*" Margin="6,0" ClipToBounds="True">
-                                        <TextBlock Grid.Column="0" Classes="icon" Text="&#xE735;" FontSize="12" Foreground="#FFF59E0B"
-                                                   IsVisible="{Binding IsFavorite}" VerticalAlignment="Center" Margin="0,0,6,0" />
-                                        <TextBlock Grid.Column="1" Classes="icon" Text="&#xE8D6;" FontSize="13"
-                                                   Foreground="{DynamicResource RfFileGlyph}" VerticalAlignment="Center" Margin="0,0,7,0" />
-                                        <TextBlock Grid.Column="2" Text="{Binding DisplayName}" VerticalAlignment="Center"
+                                <Grid Background="{Binding TagRowBrush}">
+                                    <StackPanel Orientation="Horizontal">
+                                        <Grid Width="{Binding $parent[Window].((vm:MainViewModel)DataContext).AudioNameColumnWidth}"
+                                              ColumnDefinitions="Auto,Auto,*" ClipToBounds="True">
+                                            <TextBlock Grid.Column="0" Classes="icon" Text="&#xE735;" FontSize="12" Foreground="#FFF59E0B"
+                                                       IsVisible="{Binding IsFavorite}" VerticalAlignment="Center" Margin="6,0,6,0" />
+                                            <TextBlock Grid.Column="1" Classes="icon" Text="&#xE8D6;" FontSize="13"
+                                                       Foreground="{DynamicResource RfFileGlyph}" VerticalAlignment="Center" Margin="6,0,7,0" />
+                                            <TextBlock Grid.Column="2" Text="{Binding DisplayName}" VerticalAlignment="Center"
+                                                       TextTrimming="CharacterEllipsis" Padding="0,0,6,0" />
+                                        </Grid>
+                                        <TextBlock Text="{Binding GroupLabel}" Padding="6,0" VerticalAlignment="Center"
+                                                   Width="{Binding $parent[Window].((vm:MainViewModel)DataContext).AudioGroupColumnWidth}"
+                                                   IsVisible="{Binding $parent[Window].((vm:MainViewModel)DataContext).AudioShowGroupColumn}"
+                                                   Foreground="{DynamicResource RfSubtle}" TextTrimming="CharacterEllipsis" />
+                                        <TextBlock Text="{Binding TracksText}" Padding="6,0" VerticalAlignment="Center" TextAlignment="Right"
+                                                   Width="{Binding $parent[Window].((vm:MainViewModel)DataContext).AudioTracksColumnWidth}"
+                                                   IsVisible="{Binding $parent[Window].((vm:MainViewModel)DataContext).AudioShowTracksColumn}"
+                                                   Foreground="{DynamicResource RfSubtle}" FontFamily="{StaticResource RfMono}" FontSize="11" />
+                                        <TextBlock Text="{Binding DurationText}" Padding="6,0" VerticalAlignment="Center" TextAlignment="Right"
+                                                   Width="{Binding $parent[Window].((vm:MainViewModel)DataContext).AudioLengthColumnWidth}"
+                                                   IsVisible="{Binding $parent[Window].((vm:MainViewModel)DataContext).AudioShowLengthColumn}"
+                                                   Foreground="{DynamicResource RfSubtle}" FontFamily="{StaticResource RfMono}" FontSize="11" />
+                                        <TextBlock Text="{Binding FormatText}" Padding="6,0" VerticalAlignment="Center"
+                                                   Width="{Binding $parent[Window].((vm:MainViewModel)DataContext).AudioFormatColumnWidth}"
+                                                   IsVisible="{Binding $parent[Window].((vm:MainViewModel)DataContext).AudioShowFormatColumn}"
+                                                   Foreground="{DynamicResource RfSubtle}" FontFamily="{StaticResource RfMono}" FontSize="11"
                                                    TextTrimming="CharacterEllipsis" />
-                                    </Grid>
-                                </DockPanel>
+                                        <TextBlock Text="{Binding SizeText}" Padding="6,0" VerticalAlignment="Center" TextAlignment="Right"
+                                                   Width="{Binding $parent[Window].((vm:MainViewModel)DataContext).AudioSizeColumnWidth}"
+                                                   IsVisible="{Binding $parent[Window].((vm:MainViewModel)DataContext).AudioShowSizeColumn}"
+                                                   Foreground="{DynamicResource RfSubtle}" />
+                                        <TextBlock Text="{Binding ArchiveText}" Padding="6,0" VerticalAlignment="Center"
+                                                   Width="{Binding $parent[Window].((vm:MainViewModel)DataContext).AudioArchiveColumnWidth}"
+                                                   IsVisible="{Binding $parent[Window].((vm:MainViewModel)DataContext).AudioShowArchiveColumn}"
+                                                   Foreground="{DynamicResource RfSubtle}" TextTrimming="CharacterEllipsis" />
+                                    </StackPanel>
+                                    <Border Width="3" HorizontalAlignment="Left" Background="{Binding TagAccentBrush}"
+                                            IsVisible="{Binding HasTagColor}" IsHitTestVisible="False" />
+                                </Grid>
                             </DataTemplate>
                         </ListBox.ItemTemplate>
                     </ListBox>
@@ -547,20 +752,62 @@
                     </Border>
 
                     <Border DockPanel.Dock="Top" BorderBrush="{DynamicResource RfBorder}" BorderThickness="0,0,0,1"
-                            Background="{DynamicResource RfSurface}">
-                        <DockPanel Margin="0,0,14,0">
-                            <TextBlock DockPanel.Dock="Right" Text="Archive" Width="155" Margin="6,6" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
-                            <TextBlock DockPanel.Dock="Right" Text="Size" Width="78" Margin="6,6" FontWeight="SemiBold" TextAlignment="Right" />
-                            <TextBlock DockPanel.Dock="Right" Text="Length" Width="64" Margin="6,6" FontWeight="SemiBold" TextAlignment="Right" />
-                            <TextBlock DockPanel.Dock="Right" Text="Tracks" Width="58" Margin="6,6" FontWeight="SemiBold" TextAlignment="Right" />
-                            <TextBlock DockPanel.Dock="Right" Text="Type" Width="115" Margin="6,6" FontWeight="SemiBold" />
-                            <TextBlock Text="Name" Margin="10,6" FontWeight="SemiBold" />
-                        </DockPanel>
+                            Background="{DynamicResource RfSurface}" ClipToBounds="True">
+                        <StackPanel Name="RadioBankHeaderBar" Orientation="Horizontal" Background="Transparent">
+                            <Grid Width="{Binding $parent[Window].((vm:MainViewModel)DataContext).RadioBankNameColumnWidth}" ColumnDefinitions="*,6">
+                                <TextBlock Text="Name" FontWeight="SemiBold" Padding="10,6" />
+                                <Border Name="ResizeRadioBankNameHandle" Grid.Column="1" Background="Transparent" Cursor="SizeWestEast"
+                                        ToolTip.Tip="Drag to resize · Double-click to auto-fit">
+                                    <Border Width="1" Background="{DynamicResource RfBorder}" HorizontalAlignment="Center" Margin="0,4" />
+                                </Border>
+                            </Grid>
+                            <Grid Width="{Binding $parent[Window].((vm:MainViewModel)DataContext).RadioBankTypeColumnWidth}"
+                                  IsVisible="{Binding $parent[Window].((vm:MainViewModel)DataContext).RadioBankShowTypeColumn}" ColumnDefinitions="*,6">
+                                <TextBlock Text="Type" FontWeight="SemiBold" Padding="6,6" />
+                                <Border Name="ResizeRadioBankTypeHandle" Grid.Column="1" Background="Transparent" Cursor="SizeWestEast"
+                                        ToolTip.Tip="Drag to resize · Double-click to auto-fit">
+                                    <Border Width="1" Background="{DynamicResource RfBorder}" HorizontalAlignment="Center" Margin="0,4" />
+                                </Border>
+                            </Grid>
+                            <Grid Width="{Binding $parent[Window].((vm:MainViewModel)DataContext).RadioBankTracksColumnWidth}"
+                                  IsVisible="{Binding $parent[Window].((vm:MainViewModel)DataContext).RadioBankShowTracksColumn}" ColumnDefinitions="*,6">
+                                <TextBlock Text="Tracks" FontWeight="SemiBold" Padding="6,6" TextAlignment="Right" />
+                                <Border Name="ResizeRadioBankTracksHandle" Grid.Column="1" Background="Transparent" Cursor="SizeWestEast"
+                                        ToolTip.Tip="Drag to resize · Double-click to auto-fit">
+                                    <Border Width="1" Background="{DynamicResource RfBorder}" HorizontalAlignment="Center" Margin="0,4" />
+                                </Border>
+                            </Grid>
+                            <Grid Width="{Binding $parent[Window].((vm:MainViewModel)DataContext).RadioBankLengthColumnWidth}"
+                                  IsVisible="{Binding $parent[Window].((vm:MainViewModel)DataContext).RadioBankShowLengthColumn}" ColumnDefinitions="*,6">
+                                <TextBlock Text="Length" FontWeight="SemiBold" Padding="6,6" TextAlignment="Right" />
+                                <Border Name="ResizeRadioBankLengthHandle" Grid.Column="1" Background="Transparent" Cursor="SizeWestEast"
+                                        ToolTip.Tip="Drag to resize · Double-click to auto-fit">
+                                    <Border Width="1" Background="{DynamicResource RfBorder}" HorizontalAlignment="Center" Margin="0,4" />
+                                </Border>
+                            </Grid>
+                            <Grid Width="{Binding $parent[Window].((vm:MainViewModel)DataContext).RadioBankSizeColumnWidth}"
+                                  IsVisible="{Binding $parent[Window].((vm:MainViewModel)DataContext).RadioBankShowSizeColumn}" ColumnDefinitions="*,6">
+                                <TextBlock Text="Size" FontWeight="SemiBold" Padding="6,6" TextAlignment="Right" />
+                                <Border Name="ResizeRadioBankSizeHandle" Grid.Column="1" Background="Transparent" Cursor="SizeWestEast"
+                                        ToolTip.Tip="Drag to resize · Double-click to auto-fit">
+                                    <Border Width="1" Background="{DynamicResource RfBorder}" HorizontalAlignment="Center" Margin="0,4" />
+                                </Border>
+                            </Grid>
+                            <Grid Width="{Binding $parent[Window].((vm:MainViewModel)DataContext).RadioBankArchiveColumnWidth}"
+                                  IsVisible="{Binding $parent[Window].((vm:MainViewModel)DataContext).RadioBankShowArchiveColumn}" ColumnDefinitions="*,6">
+                                <TextBlock Text="Archive" FontWeight="SemiBold" Padding="6,6" TextTrimming="CharacterEllipsis" />
+                                <Border Name="ResizeRadioBankArchiveHandle" Grid.Column="1" Background="Transparent" Cursor="SizeWestEast"
+                                        ToolTip.Tip="Drag to resize · Double-click to auto-fit">
+                                    <Border Width="1" Background="{DynamicResource RfBorder}" HorizontalAlignment="Center" Margin="0,4" />
+                                </Border>
+                            </Grid>
+                        </StackPanel>
                     </Border>
 
                     <Grid>
                         <ListBox Name="RadioBankList" Classes="details" ItemsSource="{Binding Banks}" SelectedItem="{Binding SelectedBank}"
-                                 SelectionMode="Multiple" Background="{DynamicResource RfSurface}">
+                                 SelectionMode="Multiple" Background="{DynamicResource RfSurface}"
+                                 ScrollViewer.HorizontalScrollBarVisibility="Auto">
                             <ListBox.ContextMenu>
                                 <ContextMenu>
                                     <MenuItem Header="Open" Name="RadioCtxOpen" FontWeight="SemiBold" />
@@ -579,32 +826,41 @@
                             </ListBox.ContextMenu>
                             <ListBox.ItemTemplate>
                                 <DataTemplate x:DataType="vm:RadioBankItem">
-                                    <DockPanel Background="{Binding TagRowBrush}">
-                                        <Border DockPanel.Dock="Left" Width="3" Background="{Binding TagAccentBrush}"
-                                                IsVisible="{Binding HasTagColor}" />
-                                        <TextBlock DockPanel.Dock="Right" Text="{Binding ArchiveText}" Width="155" Padding="6,0"
-                                                   VerticalAlignment="Center" Foreground="{DynamicResource RfSubtle}"
-                                                   TextTrimming="CharacterEllipsis" />
-                                        <TextBlock DockPanel.Dock="Right" Text="{Binding SizeText}" Width="78" Padding="6,0"
-                                                   VerticalAlignment="Center" TextAlignment="Right" Foreground="{DynamicResource RfSubtle}" />
-                                        <TextBlock DockPanel.Dock="Right" Text="{Binding DurationText}" Width="64" Padding="6,0"
-                                                   VerticalAlignment="Center" TextAlignment="Right" Foreground="{DynamicResource RfSubtle}"
-                                                   FontFamily="{StaticResource RfMono}" FontSize="11" />
-                                        <TextBlock DockPanel.Dock="Right" Text="{Binding TracksText}" Width="58" Padding="6,0"
-                                                   VerticalAlignment="Center" TextAlignment="Right" Foreground="{DynamicResource RfSubtle}"
-                                                   FontFamily="{StaticResource RfMono}" FontSize="11" />
-                                        <TextBlock DockPanel.Dock="Right" Text="{Binding TypeText}" Width="115" Padding="6,0"
-                                                   VerticalAlignment="Center" Foreground="{DynamicResource RfSubtle}"
-                                                   TextTrimming="CharacterEllipsis" />
-                                        <Grid ColumnDefinitions="Auto,Auto,*" Margin="6,0" ClipToBounds="True">
-                                            <TextBlock Grid.Column="0" Classes="icon" Text="&#xE735;" FontSize="12" Foreground="#FFF59E0B"
-                                                       IsVisible="{Binding IsFavorite}" VerticalAlignment="Center" Margin="0,0,6,0" />
-                                            <TextBlock Grid.Column="1" Classes="icon" Text="&#xE8D6;" FontSize="13"
-                                                       Foreground="{DynamicResource RfFileGlyph}" VerticalAlignment="Center" Margin="0,0,7,0" />
-                                            <TextBlock Grid.Column="2" Text="{Binding DisplayName}" VerticalAlignment="Center"
-                                                       TextTrimming="CharacterEllipsis" />
-                                        </Grid>
-                                    </DockPanel>
+                                    <Grid Background="{Binding TagRowBrush}">
+                                        <StackPanel Orientation="Horizontal">
+                                            <Grid Width="{Binding $parent[Window].((vm:MainViewModel)DataContext).RadioBankNameColumnWidth}"
+                                                  ColumnDefinitions="Auto,Auto,*" ClipToBounds="True">
+                                                <TextBlock Grid.Column="0" Classes="icon" Text="&#xE735;" FontSize="12" Foreground="#FFF59E0B"
+                                                           IsVisible="{Binding IsFavorite}" VerticalAlignment="Center" Margin="6,0,6,0" />
+                                                <TextBlock Grid.Column="1" Classes="icon" Text="&#xE8D6;" FontSize="13"
+                                                           Foreground="{DynamicResource RfFileGlyph}" VerticalAlignment="Center" Margin="6,0,7,0" />
+                                                <TextBlock Grid.Column="2" Text="{Binding DisplayName}" VerticalAlignment="Center"
+                                                           TextTrimming="CharacterEllipsis" Padding="0,0,6,0" />
+                                            </Grid>
+                                            <TextBlock Text="{Binding TypeText}" Padding="6,0" VerticalAlignment="Center"
+                                                       Width="{Binding $parent[Window].((vm:MainViewModel)DataContext).RadioBankTypeColumnWidth}"
+                                                       IsVisible="{Binding $parent[Window].((vm:MainViewModel)DataContext).RadioBankShowTypeColumn}"
+                                                       Foreground="{DynamicResource RfSubtle}" TextTrimming="CharacterEllipsis" />
+                                            <TextBlock Text="{Binding TracksText}" Padding="6,0" VerticalAlignment="Center" TextAlignment="Right"
+                                                       Width="{Binding $parent[Window].((vm:MainViewModel)DataContext).RadioBankTracksColumnWidth}"
+                                                       IsVisible="{Binding $parent[Window].((vm:MainViewModel)DataContext).RadioBankShowTracksColumn}"
+                                                       Foreground="{DynamicResource RfSubtle}" FontFamily="{StaticResource RfMono}" FontSize="11" />
+                                            <TextBlock Text="{Binding DurationText}" Padding="6,0" VerticalAlignment="Center" TextAlignment="Right"
+                                                       Width="{Binding $parent[Window].((vm:MainViewModel)DataContext).RadioBankLengthColumnWidth}"
+                                                       IsVisible="{Binding $parent[Window].((vm:MainViewModel)DataContext).RadioBankShowLengthColumn}"
+                                                       Foreground="{DynamicResource RfSubtle}" FontFamily="{StaticResource RfMono}" FontSize="11" />
+                                            <TextBlock Text="{Binding SizeText}" Padding="6,0" VerticalAlignment="Center" TextAlignment="Right"
+                                                       Width="{Binding $parent[Window].((vm:MainViewModel)DataContext).RadioBankSizeColumnWidth}"
+                                                       IsVisible="{Binding $parent[Window].((vm:MainViewModel)DataContext).RadioBankShowSizeColumn}"
+                                                       Foreground="{DynamicResource RfSubtle}" />
+                                            <TextBlock Text="{Binding ArchiveText}" Padding="6,0" VerticalAlignment="Center"
+                                                       Width="{Binding $parent[Window].((vm:MainViewModel)DataContext).RadioBankArchiveColumnWidth}"
+                                                       IsVisible="{Binding $parent[Window].((vm:MainViewModel)DataContext).RadioBankShowArchiveColumn}"
+                                                       Foreground="{DynamicResource RfSubtle}" TextTrimming="CharacterEllipsis" />
+                                        </StackPanel>
+                                        <Border Width="3" HorizontalAlignment="Left" Background="{Binding TagAccentBrush}"
+                                                IsVisible="{Binding HasTagColor}" IsHitTestVisible="False" />
+                                    </Grid>
                                 </DataTemplate>
                             </ListBox.ItemTemplate>
                         </ListBox>
@@ -644,18 +900,53 @@
                     </Border>
 
                     <Border DockPanel.Dock="Top" BorderBrush="{DynamicResource RfBorder}" BorderThickness="0,0,0,1"
-                            Background="{DynamicResource RfSurface}">
-                        <DockPanel Margin="0,0,14,0">
-                            <TextBlock DockPanel.Dock="Right" Text="Archive" Width="155" Margin="6,6" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
-                            <TextBlock DockPanel.Dock="Right" Text="Size" Width="82" Margin="6,6" FontWeight="SemiBold" TextAlignment="Right" />
-                            <TextBlock DockPanel.Dock="Right" Text="Duration" Width="70" Margin="6,6" FontWeight="SemiBold" TextAlignment="Right" />
-                            <TextBlock DockPanel.Dock="Right" Text="Artist" Width="170" Margin="6,6" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
-                            <TextBlock Text="Song" Margin="10,6" FontWeight="SemiBold" />
-                        </DockPanel>
+                            Background="{DynamicResource RfSurface}" ClipToBounds="True">
+                        <StackPanel Name="RadioSongHeaderBar" Orientation="Horizontal" Background="Transparent">
+                            <Grid Width="{Binding $parent[Window].((vm:MainViewModel)DataContext).RadioSongNameColumnWidth}" ColumnDefinitions="*,6">
+                                <TextBlock Text="Song" FontWeight="SemiBold" Padding="10,6" />
+                                <Border Name="ResizeRadioSongNameHandle" Grid.Column="1" Background="Transparent" Cursor="SizeWestEast"
+                                        ToolTip.Tip="Drag to resize · Double-click to auto-fit">
+                                    <Border Width="1" Background="{DynamicResource RfBorder}" HorizontalAlignment="Center" Margin="0,4" />
+                                </Border>
+                            </Grid>
+                            <Grid Width="{Binding $parent[Window].((vm:MainViewModel)DataContext).RadioSongArtistColumnWidth}"
+                                  IsVisible="{Binding $parent[Window].((vm:MainViewModel)DataContext).RadioSongShowArtistColumn}" ColumnDefinitions="*,6">
+                                <TextBlock Text="Artist" FontWeight="SemiBold" Padding="6,6" TextTrimming="CharacterEllipsis" />
+                                <Border Name="ResizeRadioSongArtistHandle" Grid.Column="1" Background="Transparent" Cursor="SizeWestEast"
+                                        ToolTip.Tip="Drag to resize · Double-click to auto-fit">
+                                    <Border Width="1" Background="{DynamicResource RfBorder}" HorizontalAlignment="Center" Margin="0,4" />
+                                </Border>
+                            </Grid>
+                            <Grid Width="{Binding $parent[Window].((vm:MainViewModel)DataContext).RadioSongDurationColumnWidth}"
+                                  IsVisible="{Binding $parent[Window].((vm:MainViewModel)DataContext).RadioSongShowDurationColumn}" ColumnDefinitions="*,6">
+                                <TextBlock Text="Duration" FontWeight="SemiBold" Padding="6,6" TextAlignment="Right" />
+                                <Border Name="ResizeRadioSongDurationHandle" Grid.Column="1" Background="Transparent" Cursor="SizeWestEast"
+                                        ToolTip.Tip="Drag to resize · Double-click to auto-fit">
+                                    <Border Width="1" Background="{DynamicResource RfBorder}" HorizontalAlignment="Center" Margin="0,4" />
+                                </Border>
+                            </Grid>
+                            <Grid Width="{Binding $parent[Window].((vm:MainViewModel)DataContext).RadioSongSizeColumnWidth}"
+                                  IsVisible="{Binding $parent[Window].((vm:MainViewModel)DataContext).RadioSongShowSizeColumn}" ColumnDefinitions="*,6">
+                                <TextBlock Text="Size" FontWeight="SemiBold" Padding="6,6" TextAlignment="Right" />
+                                <Border Name="ResizeRadioSongSizeHandle" Grid.Column="1" Background="Transparent" Cursor="SizeWestEast"
+                                        ToolTip.Tip="Drag to resize · Double-click to auto-fit">
+                                    <Border Width="1" Background="{DynamicResource RfBorder}" HorizontalAlignment="Center" Margin="0,4" />
+                                </Border>
+                            </Grid>
+                            <Grid Width="{Binding $parent[Window].((vm:MainViewModel)DataContext).RadioSongArchiveColumnWidth}"
+                                  IsVisible="{Binding $parent[Window].((vm:MainViewModel)DataContext).RadioSongShowArchiveColumn}" ColumnDefinitions="*,6">
+                                <TextBlock Text="Archive" FontWeight="SemiBold" Padding="6,6" TextTrimming="CharacterEllipsis" />
+                                <Border Name="ResizeRadioSongArchiveHandle" Grid.Column="1" Background="Transparent" Cursor="SizeWestEast"
+                                        ToolTip.Tip="Drag to resize · Double-click to auto-fit">
+                                    <Border Width="1" Background="{DynamicResource RfBorder}" HorizontalAlignment="Center" Margin="0,4" />
+                                </Border>
+                            </Grid>
+                        </StackPanel>
                     </Border>
 
                     <ListBox Name="RadioSongList" Classes="details" ItemsSource="{Binding Songs}"
-                             SelectedItem="{Binding SelectedSong}" Background="{DynamicResource RfSurface}">
+                             SelectedItem="{Binding SelectedSong}" Background="{DynamicResource RfSurface}"
+                             ScrollViewer.HorizontalScrollBarVisibility="Auto">
                         <ListBox.ContextMenu>
                             <ContextMenu>
                                 <MenuItem Header="Play" Name="RadioSongCtxPlay" FontWeight="SemiBold" />
@@ -666,25 +957,31 @@
                         </ListBox.ContextMenu>
                         <ListBox.ItemTemplate>
                             <DataTemplate x:DataType="vm:RadioSongItem">
-                                <DockPanel ToolTip.Tip="{Binding StreamText}">
-                                    <TextBlock DockPanel.Dock="Right" Text="{Binding ArchiveText}" Width="155" Padding="6,0"
-                                               VerticalAlignment="Center" Foreground="{DynamicResource RfSubtle}"
-                                               TextTrimming="CharacterEllipsis" />
-                                    <TextBlock DockPanel.Dock="Right" Text="{Binding SizeText}" Width="82" Padding="6,0"
-                                               VerticalAlignment="Center" TextAlignment="Right" Foreground="{DynamicResource RfSubtle}" />
-                                    <TextBlock DockPanel.Dock="Right" Text="{Binding DurationText}" Width="70" Padding="6,0"
-                                               VerticalAlignment="Center" TextAlignment="Right" Foreground="{DynamicResource RfSubtle}"
-                                               FontFamily="{StaticResource RfMono}" FontSize="11" />
-                                    <TextBlock DockPanel.Dock="Right" Text="{Binding ArtistText}" Width="170" Padding="6,0"
-                                               VerticalAlignment="Center" Foreground="{DynamicResource RfSubtle}"
-                                               TextTrimming="CharacterEllipsis" />
-                                    <Grid ColumnDefinitions="Auto,*" Margin="6,0" ClipToBounds="True">
+                                <StackPanel Orientation="Horizontal" ToolTip.Tip="{Binding StreamText}" Background="Transparent">
+                                    <Grid Width="{Binding $parent[Window].((vm:MainViewModel)DataContext).RadioSongNameColumnWidth}"
+                                          ColumnDefinitions="Auto,*" ClipToBounds="True">
                                         <TextBlock Grid.Column="0" Classes="icon" Text="&#xE8D6;" FontSize="13"
-                                                   Foreground="{DynamicResource RfFileGlyph}" VerticalAlignment="Center" Margin="0,0,7,0" />
+                                                   Foreground="{DynamicResource RfFileGlyph}" VerticalAlignment="Center" Margin="6,0,7,0" />
                                         <TextBlock Grid.Column="1" Text="{Binding DisplayName}" VerticalAlignment="Center"
-                                                   TextTrimming="CharacterEllipsis" />
+                                                   TextTrimming="CharacterEllipsis" Padding="0,0,6,0" />
                                     </Grid>
-                                </DockPanel>
+                                    <TextBlock Text="{Binding ArtistText}" Padding="6,0" VerticalAlignment="Center"
+                                               Width="{Binding $parent[Window].((vm:MainViewModel)DataContext).RadioSongArtistColumnWidth}"
+                                               IsVisible="{Binding $parent[Window].((vm:MainViewModel)DataContext).RadioSongShowArtistColumn}"
+                                               Foreground="{DynamicResource RfSubtle}" TextTrimming="CharacterEllipsis" />
+                                    <TextBlock Text="{Binding DurationText}" Padding="6,0" VerticalAlignment="Center" TextAlignment="Right"
+                                               Width="{Binding $parent[Window].((vm:MainViewModel)DataContext).RadioSongDurationColumnWidth}"
+                                               IsVisible="{Binding $parent[Window].((vm:MainViewModel)DataContext).RadioSongShowDurationColumn}"
+                                               Foreground="{DynamicResource RfSubtle}" FontFamily="{StaticResource RfMono}" FontSize="11" />
+                                    <TextBlock Text="{Binding SizeText}" Padding="6,0" VerticalAlignment="Center" TextAlignment="Right"
+                                               Width="{Binding $parent[Window].((vm:MainViewModel)DataContext).RadioSongSizeColumnWidth}"
+                                               IsVisible="{Binding $parent[Window].((vm:MainViewModel)DataContext).RadioSongShowSizeColumn}"
+                                               Foreground="{DynamicResource RfSubtle}" />
+                                    <TextBlock Text="{Binding ArchiveText}" Padding="6,0" VerticalAlignment="Center"
+                                               Width="{Binding $parent[Window].((vm:MainViewModel)DataContext).RadioSongArchiveColumnWidth}"
+                                               IsVisible="{Binding $parent[Window].((vm:MainViewModel)DataContext).RadioSongShowArchiveColumn}"
+                                               Foreground="{DynamicResource RfSubtle}" TextTrimming="CharacterEllipsis" />
+                                </StackPanel>
                             </DataTemplate>
                         </ListBox.ItemTemplate>
                     </ListBox>
@@ -705,45 +1002,110 @@
                     </Border>
 
                     <Border DockPanel.Dock="Top" BorderBrush="{DynamicResource RfBorder}" BorderThickness="0,0,0,1"
-                            Background="{DynamicResource RfSurface}">
-                        <Grid ColumnDefinitions="40,*,170,64,70,82,155" Margin="0,0,14,0">
-                            <Button Grid.Column="0" Classes="header" Content="{Binding StationNumberHeader}"
-                                    Command="{Binding SortStationByCommand}" CommandParameter="Number" />
-                            <Button Grid.Column="1" Classes="header" Content="{Binding StationTitleHeader}"
-                                    Command="{Binding SortStationByCommand}" CommandParameter="Title" />
-                            <Button Grid.Column="2" Classes="header" Content="{Binding StationArtistHeader}"
-                                    Command="{Binding SortStationByCommand}" CommandParameter="Artist" />
-                            <Button Grid.Column="3" Classes="header" Content="{Binding StationKindHeader}"
-                                    Command="{Binding SortStationByCommand}" CommandParameter="Kind" />
-                            <Button Grid.Column="4" Classes="header" Content="{Binding StationDurationHeader}"
-                                    Command="{Binding SortStationByCommand}" CommandParameter="Duration"
-                                    HorizontalContentAlignment="Right" />
-                            <Button Grid.Column="5" Classes="header" Content="{Binding StationSizeHeader}"
-                                    Command="{Binding SortStationByCommand}" CommandParameter="Size"
-                                    HorizontalContentAlignment="Right" />
-                            <Button Grid.Column="6" Classes="header" Content="{Binding StationArchiveHeader}"
-                                    Command="{Binding SortStationByCommand}" CommandParameter="Archive" />
-                        </Grid>
+                            Background="{DynamicResource RfSurface}" ClipToBounds="True">
+                        <StackPanel Name="RadioStationHeaderBar" Orientation="Horizontal" Background="Transparent">
+                            <Grid Width="{Binding $parent[Window].((vm:MainViewModel)DataContext).RadioNumberColumnWidth}"
+                                  IsVisible="{Binding $parent[Window].((vm:MainViewModel)DataContext).RadioShowNumberColumn}" ColumnDefinitions="*,6">
+                                <Button Classes="header" Content="{Binding StationNumberHeader}"
+                                        Command="{Binding SortStationByCommand}" CommandParameter="Number" />
+                                <Border Name="ResizeRadioNumberHandle" Grid.Column="1" Background="Transparent" Cursor="SizeWestEast"
+                                        ToolTip.Tip="Drag to resize · Double-click to auto-fit">
+                                    <Border Width="1" Background="{DynamicResource RfBorder}" HorizontalAlignment="Center" Margin="0,4" />
+                                </Border>
+                            </Grid>
+                            <Grid Width="{Binding $parent[Window].((vm:MainViewModel)DataContext).RadioTitleColumnWidth}"
+                                  IsVisible="{Binding $parent[Window].((vm:MainViewModel)DataContext).RadioShowTitleColumn}" ColumnDefinitions="*,6">
+                                <Button Classes="header" Content="{Binding StationTitleHeader}"
+                                        Command="{Binding SortStationByCommand}" CommandParameter="Title" />
+                                <Border Name="ResizeRadioTitleHandle" Grid.Column="1" Background="Transparent" Cursor="SizeWestEast"
+                                        ToolTip.Tip="Drag to resize · Double-click to auto-fit">
+                                    <Border Width="1" Background="{DynamicResource RfBorder}" HorizontalAlignment="Center" Margin="0,4" />
+                                </Border>
+                            </Grid>
+                            <Grid Width="{Binding $parent[Window].((vm:MainViewModel)DataContext).RadioArtistColumnWidth}"
+                                  IsVisible="{Binding $parent[Window].((vm:MainViewModel)DataContext).RadioShowArtistColumn}" ColumnDefinitions="*,6">
+                                <Button Classes="header" Content="{Binding StationArtistHeader}"
+                                        Command="{Binding SortStationByCommand}" CommandParameter="Artist" />
+                                <Border Name="ResizeRadioArtistHandle" Grid.Column="1" Background="Transparent" Cursor="SizeWestEast"
+                                        ToolTip.Tip="Drag to resize · Double-click to auto-fit">
+                                    <Border Width="1" Background="{DynamicResource RfBorder}" HorizontalAlignment="Center" Margin="0,4" />
+                                </Border>
+                            </Grid>
+                            <Grid Width="{Binding $parent[Window].((vm:MainViewModel)DataContext).RadioKindColumnWidth}"
+                                  IsVisible="{Binding $parent[Window].((vm:MainViewModel)DataContext).RadioShowKindColumn}" ColumnDefinitions="*,6">
+                                <Button Classes="header" Content="{Binding StationKindHeader}"
+                                        Command="{Binding SortStationByCommand}" CommandParameter="Kind" />
+                                <Border Name="ResizeRadioKindHandle" Grid.Column="1" Background="Transparent" Cursor="SizeWestEast"
+                                        ToolTip.Tip="Drag to resize · Double-click to auto-fit">
+                                    <Border Width="1" Background="{DynamicResource RfBorder}" HorizontalAlignment="Center" Margin="0,4" />
+                                </Border>
+                            </Grid>
+                            <Grid Width="{Binding $parent[Window].((vm:MainViewModel)DataContext).RadioDurationColumnWidth}"
+                                  IsVisible="{Binding $parent[Window].((vm:MainViewModel)DataContext).RadioShowDurationColumn}" ColumnDefinitions="*,6">
+                                <Button Classes="header" Content="{Binding StationDurationHeader}"
+                                        Command="{Binding SortStationByCommand}" CommandParameter="Duration"
+                                        HorizontalContentAlignment="Right" />
+                                <Border Name="ResizeRadioDurationHandle" Grid.Column="1" Background="Transparent" Cursor="SizeWestEast"
+                                        ToolTip.Tip="Drag to resize · Double-click to auto-fit">
+                                    <Border Width="1" Background="{DynamicResource RfBorder}" HorizontalAlignment="Center" Margin="0,4" />
+                                </Border>
+                            </Grid>
+                            <Grid Width="{Binding $parent[Window].((vm:MainViewModel)DataContext).RadioSizeColumnWidth}"
+                                  IsVisible="{Binding $parent[Window].((vm:MainViewModel)DataContext).RadioShowSizeColumn}" ColumnDefinitions="*,6">
+                                <Button Classes="header" Content="{Binding StationSizeHeader}"
+                                        Command="{Binding SortStationByCommand}" CommandParameter="Size"
+                                        HorizontalContentAlignment="Right" />
+                                <Border Name="ResizeRadioSizeHandle" Grid.Column="1" Background="Transparent" Cursor="SizeWestEast"
+                                        ToolTip.Tip="Drag to resize · Double-click to auto-fit">
+                                    <Border Width="1" Background="{DynamicResource RfBorder}" HorizontalAlignment="Center" Margin="0,4" />
+                                </Border>
+                            </Grid>
+                            <Grid Width="{Binding $parent[Window].((vm:MainViewModel)DataContext).RadioArchiveColumnWidth}"
+                                  IsVisible="{Binding $parent[Window].((vm:MainViewModel)DataContext).RadioShowArchiveColumn}" ColumnDefinitions="*,6">
+                                <Button Classes="header" Content="{Binding StationArchiveHeader}"
+                                        Command="{Binding SortStationByCommand}" CommandParameter="Archive" />
+                                <Border Name="ResizeRadioArchiveHandle" Grid.Column="1" Background="Transparent" Cursor="SizeWestEast"
+                                        ToolTip.Tip="Drag to resize · Double-click to auto-fit">
+                                    <Border Width="1" Background="{DynamicResource RfBorder}" HorizontalAlignment="Center" Margin="0,4" />
+                                </Border>
+                            </Grid>
+                        </StackPanel>
                     </Border>
 
                     <ListBox Name="RadioStationTrackList" Classes="details" ItemsSource="{Binding StationTracks}"
-                             SelectedItem="{Binding SelectedStationTrack}" Background="{DynamicResource RfSurface}">
+                             SelectedItem="{Binding SelectedStationTrack}" Background="{DynamicResource RfSurface}"
+                             ScrollViewer.HorizontalScrollBarVisibility="Auto">
                         <ListBox.ItemTemplate>
                             <DataTemplate x:DataType="vm:RadioStationTrack">
-                                <Grid ColumnDefinitions="40,*,170,64,70,82,155" Background="Transparent">
-                                    <TextBlock Grid.Column="0" Text="{Binding Number}" Margin="10,2"
+                                <StackPanel Orientation="Horizontal" Background="Transparent">
+                                    <TextBlock Text="{Binding Number}" Padding="10,0" VerticalAlignment="Center"
+                                               Width="{Binding $parent[Window].((vm:MainViewModel)DataContext).RadioNumberColumnWidth}"
+                                               IsVisible="{Binding $parent[Window].((vm:MainViewModel)DataContext).RadioShowNumberColumn}"
                                                Foreground="{DynamicResource RfSubtle}" FontFamily="{StaticResource RfMono}" FontSize="11" />
-                                    <TextBlock Grid.Column="1" Text="{Binding Title}" Margin="6,2" TextTrimming="CharacterEllipsis" />
-                                    <TextBlock Grid.Column="2" Text="{Binding ArtistText}" Margin="6,2" Foreground="{DynamicResource RfSubtle}"
-                                               TextTrimming="CharacterEllipsis" />
-                                    <TextBlock Grid.Column="3" Text="{Binding Kind}" Margin="6,2" Foreground="{DynamicResource RfSubtle}" />
-                                    <TextBlock Grid.Column="4" Text="{Binding DurationText}" Margin="6,2" TextAlignment="Right"
+                                    <TextBlock Text="{Binding Title}" Padding="6,0" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"
+                                               Width="{Binding $parent[Window].((vm:MainViewModel)DataContext).RadioTitleColumnWidth}"
+                                               IsVisible="{Binding $parent[Window].((vm:MainViewModel)DataContext).RadioShowTitleColumn}" />
+                                    <TextBlock Text="{Binding ArtistText}" Padding="6,0" VerticalAlignment="Center"
+                                               Width="{Binding $parent[Window].((vm:MainViewModel)DataContext).RadioArtistColumnWidth}"
+                                               IsVisible="{Binding $parent[Window].((vm:MainViewModel)DataContext).RadioShowArtistColumn}"
+                                               Foreground="{DynamicResource RfSubtle}" TextTrimming="CharacterEllipsis" />
+                                    <TextBlock Text="{Binding Kind}" Padding="6,0" VerticalAlignment="Center"
+                                               Width="{Binding $parent[Window].((vm:MainViewModel)DataContext).RadioKindColumnWidth}"
+                                               IsVisible="{Binding $parent[Window].((vm:MainViewModel)DataContext).RadioShowKindColumn}"
+                                               Foreground="{DynamicResource RfSubtle}" TextTrimming="CharacterEllipsis" />
+                                    <TextBlock Text="{Binding DurationText}" Padding="6,0" TextAlignment="Right" VerticalAlignment="Center"
+                                               Width="{Binding $parent[Window].((vm:MainViewModel)DataContext).RadioDurationColumnWidth}"
+                                               IsVisible="{Binding $parent[Window].((vm:MainViewModel)DataContext).RadioShowDurationColumn}"
                                                Foreground="{DynamicResource RfSubtle}" FontFamily="{StaticResource RfMono}" FontSize="11" />
-                                    <TextBlock Grid.Column="5" Text="{Binding SizeText}" Margin="6,2" TextAlignment="Right"
+                                    <TextBlock Text="{Binding SizeText}" Padding="6,0" TextAlignment="Right" VerticalAlignment="Center"
+                                               Width="{Binding $parent[Window].((vm:MainViewModel)DataContext).RadioSizeColumnWidth}"
+                                               IsVisible="{Binding $parent[Window].((vm:MainViewModel)DataContext).RadioShowSizeColumn}"
                                                Foreground="{DynamicResource RfSubtle}" />
-                                    <TextBlock Grid.Column="6" Text="{Binding ArchiveText}" Margin="6,2" Foreground="{DynamicResource RfSubtle}"
-                                               TextTrimming="CharacterEllipsis" />
-                                </Grid>
+                                    <TextBlock Text="{Binding ArchiveText}" Padding="6,0" VerticalAlignment="Center"
+                                               Width="{Binding $parent[Window].((vm:MainViewModel)DataContext).RadioArchiveColumnWidth}"
+                                               IsVisible="{Binding $parent[Window].((vm:MainViewModel)DataContext).RadioShowArchiveColumn}"
+                                               Foreground="{DynamicResource RfSubtle}" TextTrimming="CharacterEllipsis" />
+                                </StackPanel>
                             </DataTemplate>
                         </ListBox.ItemTemplate>
                     </ListBox>
@@ -764,22 +1126,50 @@
                         <Button Grid.Column="2" Classes="tool" Name="FavOpenButton" Content="Open" Margin="0,0,4,0" />
                         <Button Grid.Column="3" Classes="tool" Name="FavRenameButton" Content="Rename..." Margin="0,0,4,0" />
                         <Button Grid.Column="4" Classes="tool" Name="FavRemoveButton" Content="Remove" Margin="0,0,8,0" />
-                        <TextBlock Grid.Column="5" Text="{Binding ListInfo}" Foreground="{DynamicResource RfSubtle}" VerticalAlignment="Center" />
+                        <TextBlock Grid.Column="5" Text="{Binding ListInfo}" Foreground="{DynamicResource RfSubtle}" VerticalAlignment="Center" FontSize="11" />
                     </Grid>
                 </Border>
 
                 <Border DockPanel.Dock="Top" BorderBrush="{DynamicResource RfBorder}" BorderThickness="0,0,0,1"
-                        Background="{DynamicResource RfSurface}">
-                    <Grid ColumnDefinitions="*,220,110,200" Margin="0,0,14,0">
-                        <TextBlock Grid.Column="0" Text="Name" FontWeight="SemiBold" Margin="10,6" />
-                        <TextBlock Grid.Column="1" Text="Type" FontWeight="SemiBold" Margin="6,6" />
-                        <TextBlock Grid.Column="2" Text="Size" FontWeight="SemiBold" Margin="6,6" HorizontalAlignment="Right" />
-                        <TextBlock Grid.Column="3" Text="Location" FontWeight="SemiBold" Margin="6,6" />
-                    </Grid>
+                        Background="{DynamicResource RfSurface}" ClipToBounds="True">
+                    <StackPanel Name="FavoritesHeaderBar" Orientation="Horizontal" Background="Transparent">
+                        <Grid Width="{Binding $parent[Window].((vm:MainViewModel)DataContext).FavoritesNameColumnWidth}"
+                              IsVisible="{Binding $parent[Window].((vm:MainViewModel)DataContext).FavoritesShowNameColumn}" ColumnDefinitions="*,6">
+                            <TextBlock Text="Name" FontWeight="SemiBold" Padding="10,6" />
+                            <Border Name="ResizeFavoritesNameHandle" Grid.Column="1" Background="Transparent" Cursor="SizeWestEast"
+                                    ToolTip.Tip="Drag to resize · Double-click to auto-fit">
+                                <Border Width="1" Background="{DynamicResource RfBorder}" HorizontalAlignment="Center" Margin="0,4" />
+                            </Border>
+                        </Grid>
+                        <Grid Width="{Binding $parent[Window].((vm:MainViewModel)DataContext).FavoritesTypeColumnWidth}"
+                              IsVisible="{Binding $parent[Window].((vm:MainViewModel)DataContext).FavoritesShowTypeColumn}" ColumnDefinitions="*,6">
+                            <TextBlock Text="Type" FontWeight="SemiBold" Padding="6,6" />
+                            <Border Name="ResizeFavoritesTypeHandle" Grid.Column="1" Background="Transparent" Cursor="SizeWestEast"
+                                    ToolTip.Tip="Drag to resize · Double-click to auto-fit">
+                                <Border Width="1" Background="{DynamicResource RfBorder}" HorizontalAlignment="Center" Margin="0,4" />
+                            </Border>
+                        </Grid>
+                        <Grid Width="{Binding $parent[Window].((vm:MainViewModel)DataContext).FavoritesSizeColumnWidth}"
+                              IsVisible="{Binding $parent[Window].((vm:MainViewModel)DataContext).FavoritesShowSizeColumn}" ColumnDefinitions="*,6">
+                            <TextBlock Text="Size" FontWeight="SemiBold" Padding="6,6" TextAlignment="Right" />
+                            <Border Name="ResizeFavoritesSizeHandle" Grid.Column="1" Background="Transparent" Cursor="SizeWestEast"
+                                    ToolTip.Tip="Drag to resize · Double-click to auto-fit">
+                                <Border Width="1" Background="{DynamicResource RfBorder}" HorizontalAlignment="Center" Margin="0,4" />
+                            </Border>
+                        </Grid>
+                        <Grid Width="{Binding $parent[Window].((vm:MainViewModel)DataContext).FavoritesLocationColumnWidth}"
+                              IsVisible="{Binding $parent[Window].((vm:MainViewModel)DataContext).FavoritesShowLocationColumn}" ColumnDefinitions="*,6">
+                            <TextBlock Text="Location" FontWeight="SemiBold" Padding="6,6" />
+                            <Border Name="ResizeFavoritesLocationHandle" Grid.Column="1" Background="Transparent" Cursor="SizeWestEast"
+                                    ToolTip.Tip="Drag to resize · Double-click to auto-fit">
+                                <Border Width="1" Background="{DynamicResource RfBorder}" HorizontalAlignment="Center" Margin="0,4" />
+                            </Border>
+                        </Grid>
+                    </StackPanel>
                 </Border>
 
                 <ListBox Name="FavList" Classes="details" ItemsSource="{Binding Items}" SelectedItem="{Binding SelectedItem}"
-                         Background="{DynamicResource RfSurface}">
+                         Background="{DynamicResource RfSurface}" ScrollViewer.HorizontalScrollBarVisibility="Auto">
                     <ListBox.ContextMenu>
                         <ContextMenu>
                             <MenuItem Header="Open" Name="FavCtxOpen" FontWeight="SemiBold" />
@@ -791,19 +1181,27 @@
                     </ListBox.ContextMenu>
                     <ListBox.ItemTemplate>
                         <DataTemplate DataType="m:RowItem">
-                            <Grid ColumnDefinitions="*,220,110,200" Background="Transparent">
-                                <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="7" Margin="6,0">
-                                    <TextBlock Classes="icon" Text="&#xE735;" FontSize="12" Foreground="#FFF59E0B" VerticalAlignment="Center" />
-                                    <TextBlock Classes="icon" Text="{Binding Glyph}" FontSize="13" Foreground="{DynamicResource RfFileGlyph}" />
-                                    <TextBlock Text="{Binding DisplayName}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
-                                </StackPanel>
-                                <TextBlock Grid.Column="1" Text="{Binding Type}" Margin="6,0" VerticalAlignment="Center"
+                            <StackPanel Orientation="Horizontal" Background="Transparent">
+                                <Grid Width="{Binding $parent[Window].((vm:MainViewModel)DataContext).FavoritesNameColumnWidth}"
+                                      IsVisible="{Binding $parent[Window].((vm:MainViewModel)DataContext).FavoritesShowNameColumn}"
+                                      ColumnDefinitions="Auto,Auto,*" ClipToBounds="True">
+                                    <TextBlock Grid.Column="0" Classes="icon" Text="&#xE735;" FontSize="12" Foreground="#FFF59E0B" VerticalAlignment="Center" Margin="6,0,6,0" />
+                                    <TextBlock Grid.Column="1" Classes="icon" Text="{Binding Glyph}" FontSize="13" Foreground="{DynamicResource RfFileGlyph}" VerticalAlignment="Center" Margin="0,0,7,0" />
+                                    <TextBlock Grid.Column="2" Text="{Binding DisplayName}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" Padding="0,0,6,0" />
+                                </Grid>
+                                <TextBlock Text="{Binding Type}" Padding="6,0" VerticalAlignment="Center"
+                                           Width="{Binding $parent[Window].((vm:MainViewModel)DataContext).FavoritesTypeColumnWidth}"
+                                           IsVisible="{Binding $parent[Window].((vm:MainViewModel)DataContext).FavoritesShowTypeColumn}"
                                            Foreground="{DynamicResource RfSubtle}" TextTrimming="CharacterEllipsis" />
-                                <TextBlock Grid.Column="2" Text="{Binding SizeText}" Margin="6,0" VerticalAlignment="Center"
-                                           HorizontalAlignment="Right" Foreground="{DynamicResource RfSubtle}" />
-                                <TextBlock Grid.Column="3" Text="{Binding Location}" Margin="6,0" VerticalAlignment="Center"
+                                <TextBlock Text="{Binding SizeText}" Padding="6,0" VerticalAlignment="Center" TextAlignment="Right"
+                                           Width="{Binding $parent[Window].((vm:MainViewModel)DataContext).FavoritesSizeColumnWidth}"
+                                           IsVisible="{Binding $parent[Window].((vm:MainViewModel)DataContext).FavoritesShowSizeColumn}"
+                                           Foreground="{DynamicResource RfSubtle}" />
+                                <TextBlock Text="{Binding Location}" Padding="6,0" VerticalAlignment="Center"
+                                           Width="{Binding $parent[Window].((vm:MainViewModel)DataContext).FavoritesLocationColumnWidth}"
+                                           IsVisible="{Binding $parent[Window].((vm:MainViewModel)DataContext).FavoritesShowLocationColumn}"
                                            Foreground="{DynamicResource RfSubtle}" TextTrimming="CharacterEllipsis" />
-                            </Grid>
+                            </StackPanel>
                         </DataTemplate>
                     </ListBox.ItemTemplate>
                 </ListBox>
@@ -812,7 +1210,7 @@
 
         <Grid Name="ExplorerGrid" IsVisible="{Binding IsExplorerMode}">
             <Grid.ColumnDefinitions>
-                <ColumnDefinition Width="290" MinWidth="180" />
+                <ColumnDefinition Width="260" MinWidth="180" />
                 <ColumnDefinition Width="Auto" />
                 <ColumnDefinition Width="*" MinWidth="280" />
             </Grid.ColumnDefinitions>
@@ -846,6 +1244,9 @@
                         <ContextMenu>
                             <MenuItem Header="Add / Edit Note..." Name="TreeCtxNote" />
                             <MenuItem Header="Clear Note" Name="TreeCtxClearNote" />
+                            <Separator />
+                            <MenuItem Header="Export All Audio from This Archive..." Name="TreeCtxExportAudio" />
+                            <MenuItem Header="Export All Textures from This Archive..." Name="TreeCtxExportTextures" />
                         </ContextMenu>
                     </TreeView.ContextMenu>
                     <TreeView.Styles>
@@ -898,6 +1299,15 @@
                             <TextBlock Text="{Binding ItemsText}" Foreground="{DynamicResource RfSubtle}" VerticalAlignment="Center" Margin="8,0,0,0" />
                             <Button Name="FindInListToggleButton" Classes="compact" Content="Find (Ctrl+G)" Margin="8,0,0,0"
                                     ToolTip.Tip="Jump to matching files without hiding surrounding items (Ctrl+G, F3 / Shift+F3)" />
+                            <Button Name="ExplorerExportArchiveButton" Classes="compact" Content="Export All (Archive)"
+                                    Margin="8,0,0,0" ToolTip.Tip="Export all audio or textures from the selected archive">
+                                <Button.Flyout>
+                                    <MenuFlyout>
+                                        <MenuItem Header="Audio WAVs" Name="ExplorerExportAudioItem" />
+                                        <MenuItem Header="Textures (PNG)" Name="ExplorerExportTexturesItem" />
+                                    </MenuFlyout>
+                                </Button.Flyout>
+                            </Button>
                         </StackPanel>
                     </DockPanel>
                 </Border>
@@ -943,35 +1353,51 @@
                 <Panel>
                     <DockPanel IsVisible="{Binding IsListView}">
                         <Border DockPanel.Dock="Top" BorderBrush="{DynamicResource RfBorder}" BorderThickness="0,0,0,1"
-                                Background="{DynamicResource RfSurface}">
-                            <DockPanel Margin="0,0,14,0">
-                                <TextBlock DockPanel.Dock="Left" Text="#" Width="48" Padding="0,0,8,0" TextAlignment="Right"
-                                           VerticalAlignment="Center" Foreground="{DynamicResource RfSubtle}" FontFamily="{StaticResource RfMono}" FontSize="11" />
-                                <Grid DockPanel.Dock="Right" Width="{Binding LocationColumnWidth}" IsVisible="{Binding ShowLocationColumn}" ColumnDefinitions="6,*">
-                                    <Border Name="ResizeLocationHandle" Grid.Column="0" Background="Transparent" Cursor="SizeWestEast" ToolTip.Tip="Drag to resize Location">
+                                Background="{DynamicResource RfSurface}" ClipToBounds="True">
+                            <StackPanel Name="ExplorerHeaderBar" Orientation="Horizontal" Background="Transparent">
+                                <Grid Width="{Binding NumberColumnWidth}" IsVisible="{Binding ShowNumberColumn}" ColumnDefinitions="*,6">
+                                    <TextBlock Text="#" Padding="0,0,8,0" TextAlignment="Right"
+                                               VerticalAlignment="Center" Foreground="{DynamicResource RfSubtle}" FontFamily="{StaticResource RfMono}" FontSize="11" />
+                                    <Border Name="ResizeNumberHandle" Grid.Column="1" Background="Transparent" Cursor="SizeWestEast"
+                                            ToolTip.Tip="Drag to resize · Double-click to auto-fit">
                                         <Border Width="1" Background="{DynamicResource RfBorder}" HorizontalAlignment="Center" Margin="0,4" />
                                     </Border>
-                                    <Button Grid.Column="1" Classes="header" Content="{Binding LocationHeader}" Command="{Binding SortByCommand}" CommandParameter="Location" />
                                 </Grid>
-                                <Grid DockPanel.Dock="Right" Width="{Binding SizeColumnWidth}" IsVisible="{Binding ShowSizeColumn}" ColumnDefinitions="6,*">
-                                    <Border Name="ResizeSizeHandle" Grid.Column="0" Background="Transparent" Cursor="SizeWestEast" ToolTip.Tip="Drag to resize Size">
+                                <Grid Width="{Binding NameColumnWidth}" ColumnDefinitions="*,6">
+                                    <Button Classes="header" Content="{Binding NameHeader}" Command="{Binding SortByCommand}" CommandParameter="Name" />
+                                    <Border Name="ResizeNameHandle" Grid.Column="1" Background="Transparent" Cursor="SizeWestEast"
+                                            ToolTip.Tip="Drag to resize · Double-click to auto-fit">
                                         <Border Width="1" Background="{DynamicResource RfBorder}" HorizontalAlignment="Center" Margin="0,4" />
                                     </Border>
-                                    <Button Grid.Column="1" Classes="header" Content="{Binding SizeHeader}" Command="{Binding SortByCommand}" CommandParameter="Size"
+                                </Grid>
+                                <Grid Width="{Binding TypeColumnWidth}" IsVisible="{Binding ShowTypeColumn}" ColumnDefinitions="*,6">
+                                    <Button Classes="header" Content="{Binding TypeHeader}" Command="{Binding SortByCommand}" CommandParameter="Type" />
+                                    <Border Name="ResizeTypeHandle" Grid.Column="1" Background="Transparent" Cursor="SizeWestEast"
+                                            ToolTip.Tip="Drag to resize · Double-click to auto-fit">
+                                        <Border Width="1" Background="{DynamicResource RfBorder}" HorizontalAlignment="Center" Margin="0,4" />
+                                    </Border>
+                                </Grid>
+                                <Grid Width="{Binding SizeColumnWidth}" IsVisible="{Binding ShowSizeColumn}" ColumnDefinitions="*,6">
+                                    <Button Classes="header" Content="{Binding SizeHeader}" Command="{Binding SortByCommand}" CommandParameter="Size"
                                             HorizontalContentAlignment="Right" />
-                                </Grid>
-                                <Grid DockPanel.Dock="Right" Width="{Binding TypeColumnWidth}" IsVisible="{Binding ShowTypeColumn}" ColumnDefinitions="6,*">
-                                    <Border Name="ResizeTypeHandle" Grid.Column="0" Background="Transparent" Cursor="SizeWestEast" ToolTip.Tip="Drag to resize Type">
+                                    <Border Name="ResizeSizeHandle" Grid.Column="1" Background="Transparent" Cursor="SizeWestEast"
+                                            ToolTip.Tip="Drag to resize · Double-click to auto-fit">
                                         <Border Width="1" Background="{DynamicResource RfBorder}" HorizontalAlignment="Center" Margin="0,4" />
                                     </Border>
-                                    <Button Grid.Column="1" Classes="header" Content="{Binding TypeHeader}" Command="{Binding SortByCommand}" CommandParameter="Type" />
                                 </Grid>
-                                <Button Classes="header" Content="{Binding NameHeader}" Command="{Binding SortByCommand}" CommandParameter="Name" />
-                            </DockPanel>
+                                <Grid Width="{Binding LocationColumnWidth}" IsVisible="{Binding ShowLocationColumn}" ColumnDefinitions="*,6">
+                                    <Button Classes="header" Content="{Binding LocationHeader}" Command="{Binding SortByCommand}" CommandParameter="Location" />
+                                    <Border Name="ResizeLocationHandle" Grid.Column="1" Background="Transparent" Cursor="SizeWestEast"
+                                            ToolTip.Tip="Drag to resize · Double-click to auto-fit">
+                                        <Border Width="1" Background="{DynamicResource RfBorder}" HorizontalAlignment="Center" Margin="0,4" />
+                                    </Border>
+                                </Grid>
+                            </StackPanel>
                         </Border>
 
                         <ListBox Name="List" Classes="details" ItemsSource="{Binding Rows}" SelectedItem="{Binding SelectedRow}"
-                                 SelectionMode="Multiple" Background="{DynamicResource RfSurface}">
+                                 SelectionMode="Multiple" Background="{DynamicResource RfSurface}"
+                                 ScrollViewer.HorizontalScrollBarVisibility="Auto">
                             <ListBox.ContextMenu>
                                 <ContextMenu>
                                     <MenuItem Header="Open" Name="CtxOpen" FontWeight="SemiBold" />
@@ -995,32 +1421,37 @@
                             </ListBox.ContextMenu>
                             <ListBox.ItemTemplate>
                                 <DataTemplate DataType="m:RowItem">
-                                    <DockPanel Background="{Binding TagRowBrush}">
-                                        <Border DockPanel.Dock="Left" Width="3" Background="{Binding TagAccentBrush}"
-                                                IsVisible="{Binding HasTagColor}" />
-                                        <TextBlock DockPanel.Dock="Left" Text="{Binding RowNumberText}" Width="48" Padding="0,0,8,0"
-                                                   TextAlignment="Right" VerticalAlignment="Center" Foreground="{DynamicResource RfSubtle}"
-                                                   FontFamily="{StaticResource RfMono}" FontSize="11" />
-                                        <TextBlock DockPanel.Dock="Right" Text="{Binding Location}" Padding="6,0" VerticalAlignment="Center"
-                                                   Width="{Binding $parent[Window].((vm:MainViewModel)DataContext).LocationColumnWidth}"
-                                                   IsVisible="{Binding $parent[Window].((vm:MainViewModel)DataContext).ShowLocationColumn}"
-                                                   Foreground="{DynamicResource RfSubtle}" TextTrimming="CharacterEllipsis" />
-                                        <TextBlock DockPanel.Dock="Right" Text="{Binding SizeText}" Padding="6,0" VerticalAlignment="Center"
-                                                   Width="{Binding $parent[Window].((vm:MainViewModel)DataContext).SizeColumnWidth}"
-                                                   IsVisible="{Binding $parent[Window].((vm:MainViewModel)DataContext).ShowSizeColumn}"
-                                                   TextAlignment="Right" Foreground="{DynamicResource RfSubtle}" TextTrimming="CharacterEllipsis" />
-                                        <TextBlock DockPanel.Dock="Right" Text="{Binding Type}" Padding="6,0" VerticalAlignment="Center"
-                                                   Width="{Binding $parent[Window].((vm:MainViewModel)DataContext).TypeColumnWidth}"
-                                                   IsVisible="{Binding $parent[Window].((vm:MainViewModel)DataContext).ShowTypeColumn}"
-                                                   Foreground="{DynamicResource RfSubtle}" TextTrimming="CharacterEllipsis" />
-                                        <Grid ColumnDefinitions="Auto,Auto,*" Margin="6,0" ClipToBounds="True">
-                                            <TextBlock Grid.Column="0" Classes="icon" Text="&#xE735;" FontSize="12" Foreground="#FFF59E0B"
-                                                       IsVisible="{Binding IsFavorite}" VerticalAlignment="Center" Margin="0,0,6,0" />
-                                            <TextBlock Grid.Column="1" Classes="icon" Text="{Binding Glyph}" FontSize="13"
-                                                       Foreground="{DynamicResource RfFileGlyph}" VerticalAlignment="Center" Margin="0,0,7,0" />
-                                            <TextBlock Grid.Column="2" Text="{Binding DisplayName}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
-                                        </Grid>
-                                    </DockPanel>
+                                    <Grid Background="{Binding TagRowBrush}">
+                                        <StackPanel Orientation="Horizontal">
+                                            <TextBlock Text="{Binding RowNumberText}" Padding="0,0,8,0"
+                                                       Width="{Binding $parent[Window].((vm:MainViewModel)DataContext).NumberColumnWidth}"
+                                                       IsVisible="{Binding $parent[Window].((vm:MainViewModel)DataContext).ShowNumberColumn}"
+                                                       TextAlignment="Right" VerticalAlignment="Center" Foreground="{DynamicResource RfSubtle}"
+                                                       FontFamily="{StaticResource RfMono}" FontSize="11" />
+                                            <Grid Width="{Binding $parent[Window].((vm:MainViewModel)DataContext).NameColumnWidth}"
+                                                  ColumnDefinitions="Auto,Auto,*" ClipToBounds="True">
+                                                <TextBlock Grid.Column="0" Classes="icon" Text="&#xE735;" FontSize="12" Foreground="#FFF59E0B"
+                                                           IsVisible="{Binding IsFavorite}" VerticalAlignment="Center" Margin="6,0,6,0" />
+                                                <TextBlock Grid.Column="1" Classes="icon" Text="{Binding Glyph}" FontSize="13"
+                                                           Foreground="{DynamicResource RfFileGlyph}" VerticalAlignment="Center" Margin="6,0,7,0" />
+                                                <TextBlock Grid.Column="2" Text="{Binding DisplayName}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" Padding="0,0,6,0" />
+                                            </Grid>
+                                            <TextBlock Text="{Binding Type}" Padding="6,0" VerticalAlignment="Center"
+                                                       Width="{Binding $parent[Window].((vm:MainViewModel)DataContext).TypeColumnWidth}"
+                                                       IsVisible="{Binding $parent[Window].((vm:MainViewModel)DataContext).ShowTypeColumn}"
+                                                       Foreground="{DynamicResource RfSubtle}" TextTrimming="CharacterEllipsis" />
+                                            <TextBlock Text="{Binding SizeText}" Padding="6,0" VerticalAlignment="Center"
+                                                       Width="{Binding $parent[Window].((vm:MainViewModel)DataContext).SizeColumnWidth}"
+                                                       IsVisible="{Binding $parent[Window].((vm:MainViewModel)DataContext).ShowSizeColumn}"
+                                                       TextAlignment="Right" Foreground="{DynamicResource RfSubtle}" TextTrimming="CharacterEllipsis" />
+                                            <TextBlock Text="{Binding Location}" Padding="6,0" VerticalAlignment="Center"
+                                                       Width="{Binding $parent[Window].((vm:MainViewModel)DataContext).LocationColumnWidth}"
+                                                       IsVisible="{Binding $parent[Window].((vm:MainViewModel)DataContext).ShowLocationColumn}"
+                                                       Foreground="{DynamicResource RfSubtle}" TextTrimming="CharacterEllipsis" />
+                                        </StackPanel>
+                                        <Border Width="3" HorizontalAlignment="Left" Background="{Binding TagAccentBrush}"
+                                                IsVisible="{Binding HasTagColor}" IsHitTestVisible="False" />
+                                    </Grid>
                                 </DataTemplate>
                             </ListBox.ItemTemplate>
                         </ListBox>
@@ -1032,7 +1463,7 @@
                              ScrollViewer.HorizontalScrollBarVisibility="Disabled">
                         <ListBox.ItemTemplate>
                             <DataTemplate DataType="m:GalleryRow">
-                                <ItemsControl ItemsSource="{Binding Items}">
+                                <ItemsControl ItemsSource="{Binding Items}" HorizontalAlignment="Center">
                                     <ItemsControl.ItemsPanel>
                                         <ItemsPanelTemplate>
                                             <StackPanel Orientation="Horizontal" />
@@ -1080,7 +1511,7 @@
         </Grid>
         </Panel>
 
-            <GridSplitter Grid.Column="1" Width="1" IsVisible="{Binding ShowAudioPreviewPane}" Background="{DynamicResource RfBorder}" ResizeDirection="Columns" />
+            <GridSplitter Grid.Column="1" Width="1" IsVisible="{Binding ShowPreviewPane}" Background="{DynamicResource RfBorder}" ResizeDirection="Columns" />
 
             <Border Name="AudioPreviewPane" Grid.Column="2" HorizontalAlignment="Stretch" IsVisible="{Binding ShowAudioPreviewPane}"
                     Background="{DynamicResource RfSurface}">
@@ -1101,7 +1532,8 @@
                                 </Button>
                             </StackPanel>
                             <TextBlock Text="{Binding Title}" FontWeight="SemiBold" VerticalAlignment="Center"
-                                       TextTrimming="CharacterEllipsis" Margin="0,0,8,0" />
+                                       TextTrimming="CharacterEllipsis" Margin="0,0,8,0"
+                                       ToolTip.Tip="{Binding Title}" />
                         </DockPanel>
                     </Border>
 
@@ -1218,6 +1650,92 @@
                                                      LineHeight="20" />
                             </ScrollViewer>
                         </DockPanel>
+                    </Panel>
+                </DockPanel>
+            </Border>
+
+            <Border Name="ModelPreviewPane" Grid.Column="2" HorizontalAlignment="Stretch"
+                    IsVisible="{Binding ShowModelPreviewPane}" Background="{DynamicResource RfSurface}">
+                <DockPanel DataContext="{Binding ModelPreview}" x:DataType="vm:ModelPreviewViewModel">
+                    <Border Name="ModelPreviewFocusBar" DockPanel.Dock="Top" Height="2" Background="Transparent" />
+                    <Border DockPanel.Dock="Top" Background="{DynamicResource RfChrome}"
+                            BorderBrush="{DynamicResource RfBorder}" BorderThickness="0,0,0,1" Padding="8,6">
+                        <DockPanel>
+                            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Spacing="2">
+                                <Button Classes="tool" Name="ModelPreviewFavButton" ToolTip.Tip="{Binding FavoriteTip}">
+                                    <TextBlock Classes="icon" Text="{Binding FavoriteGlyph}" Foreground="#FFF59E0B" />
+                                </Button>
+                                <Button Classes="tool" Name="ModelPreviewOpenButton" ToolTip.Tip="Open in Viewer Window">
+                                    <TextBlock Classes="icon" Text="&#xE8A7;" />
+                                </Button>
+                                <Button Classes="tool" Name="ModelPreviewExportButton" ToolTip.Tip="Export model as .glb">
+                                    <TextBlock Classes="icon" Text="&#xE74E;" />
+                                </Button>
+                                <Button Classes="tool" Command="{Binding CloseCommand}" ToolTip.Tip="Close preview">
+                                    <TextBlock Classes="icon" Text="&#xE711;" />
+                                </Button>
+                            </StackPanel>
+                            <TextBlock Text="{Binding Title}" FontWeight="SemiBold" VerticalAlignment="Center"
+                                       TextTrimming="CharacterEllipsis" Margin="0,0,8,0"
+                                       ToolTip.Tip="{Binding Title}" />
+                        </DockPanel>
+                    </Border>
+
+                    <Border DockPanel.Dock="Bottom" Background="{DynamicResource RfChrome}"
+                            BorderBrush="{DynamicResource RfBorder}" BorderThickness="0,1,0,0" Padding="8,5">
+                        <Grid ColumnDefinitions="*,Auto">
+                            <StackPanel Spacing="2" VerticalAlignment="Center">
+                                <TextBlock Text="{Binding MeshStats}" FontSize="11" Foreground="{DynamicResource RfSubtle}"
+                                           TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding MeshStats}" />
+                                <TextBlock Text="{Binding TextureStats}" FontSize="11" Foreground="{DynamicResource RfSubtle}"
+                                           IsVisible="{Binding HasTextureStats}"
+                                           TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding TextureStats}" />
+                                <TextBlock Text="{Binding ArchiveInfo}" FontSize="11" Foreground="{DynamicResource RfSubtle}"
+                                           IsVisible="{Binding HasArchiveInfo}"
+                                           TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding ArchiveInfo}" />
+                            </StackPanel>
+                            <ProgressBar Grid.Column="1" IsIndeterminate="True" IsVisible="{Binding IsLoading}"
+                                         Width="60" Height="4" MinHeight="4" VerticalAlignment="Center" Margin="8,0,0,0" />
+                        </Grid>
+                    </Border>
+
+                    <Border DockPanel.Dock="Bottom" Background="{DynamicResource RfSurface}"
+                            BorderBrush="{DynamicResource RfBorder}" BorderThickness="0,1,0,0" Padding="8,6">
+                        <StackPanel Spacing="6">
+                            <Grid ColumnDefinitions="*,*,*,*" ColumnSpacing="4">
+                                <ToggleButton Grid.Column="0" Name="ModelPreviewAutoRotate" Classes="pill" Content="Rotate"
+                                              IsChecked="{Binding AutoRotate}" Height="26"
+                                              HorizontalAlignment="Stretch" HorizontalContentAlignment="Center"
+                                              ToolTip.Tip="Toggle turntable auto-rotation" />
+                                <ToggleButton Grid.Column="1" Name="ModelPreviewWireframe" Classes="pill" Content="Wire"
+                                              IsChecked="{Binding Wireframe}" Height="26"
+                                              HorizontalAlignment="Stretch" HorizontalContentAlignment="Center"
+                                              ToolTip.Tip="Toggle mesh wireframe" />
+                                <ToggleButton Grid.Column="2" Name="ModelPreviewTextures" Classes="pill" Content="Textures"
+                                              IsChecked="{Binding TexturesEnabled}" Height="26"
+                                              HorizontalAlignment="Stretch" HorizontalContentAlignment="Center"
+                                              ToolTip.Tip="Toggle textures" />
+                                <Button Grid.Column="3" Name="ModelPreviewResetButton" Classes="compact" Content="Reset"
+                                        Height="26" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center"
+                                        ToolTip.Tip="Reset camera" />
+                            </Grid>
+                            <Grid ColumnDefinitions="Auto,*" ColumnSpacing="8" IsVisible="{Binding HasGeometrySelector}">
+                                <TextBlock Grid.Column="0" Text="Layer" FontSize="11" Foreground="{DynamicResource RfSubtle}"
+                                           VerticalAlignment="Center" />
+                                <ComboBox Grid.Column="1" Name="ModelPreviewGeometry" ItemsSource="{Binding GeometryOptions}"
+                                          SelectedItem="{Binding SelectedGeometry}" Height="26"
+                                          HorizontalAlignment="Stretch" ToolTip.Tip="Select LOD / mesh layer" />
+                            </Grid>
+                        </StackPanel>
+                    </Border>
+
+                    <Panel>
+                        <c:ModelViewport Name="ModelPreviewViewport" Meshes="{Binding Preview.Meshes}" />
+                        <Border Background="#66000000" CornerRadius="4" Padding="6,2" Margin="8,6"
+                                HorizontalAlignment="Left" VerticalAlignment="Bottom" IsHitTestVisible="False">
+                            <TextBlock Text="Drag: orbit · Right-drag: pan · Wheel: zoom"
+                                       Foreground="#D9FFFFFF" FontSize="10" TextTrimming="CharacterEllipsis" />
+                        </Border>
                     </Panel>
                 </DockPanel>
             </Border>
