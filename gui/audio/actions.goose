@@ -41,8 +41,6 @@ var my_pick = MY_PICK_NONE;
 // Set when the station-export folder was picked, for the radio to take.
 var station_folder: u8[>..];
 var station_folder_ready = false;
-// Which expanding item of the context menu is open: 0 none, 1 colors, 2 presets.
-var menu_expand = 0;
 
 fn entry_row(row: i64) -> explorer::Row { explorer::Row { kind: explorer::RK_ENTRY, ref: row } }
 
@@ -161,41 +159,3 @@ fn actions_tick(ctx: ui::Context) {
     }
 }
 
-// The context menu's Set Color and Apply Preset: each opens in place, its
-// items applied to `rows` (SelectedActionRows).
-fn tag_menu_items(ctx: ui::Context, rows: const explorer::Row[:]) {
-    ui::layout_row_dynamic(ctx, 22.0, 1);
-    var colors_open = menu_expand == 1;
-    if ui::selectable_label(ctx, "Set Color", ui::TEXT_LEFT, colors_open) { menu_expand = if colors_open { 1 } else { 0 }; }
-    if menu_expand == 1 {
-        for name, i in stores::COLOR_NAMES {
-            let b = ui::widget_bounds(ctx);
-            let hex = str(stores::COLOR_HEXES[i]);
-            if ui::contextual_item_label(ctx, str("      ", name), ui::TEXT_LEFT) { menu_expand = 0; explorer::set_color(rows, hex); }
-            let c, ok = parse_hex_color(hex);
-            ui::fill_rect(ctx, ui::rect(b.x + 8.0, b.y + b.h * 0.5 - 5.0, 10.0, 10.0), 2.0, color_of(c, 255));
-        }
-        if ui::contextual_item_label(ctx, "      Clear Color", ui::TEXT_LEFT) { menu_expand = 0; explorer::set_color(rows, ""); }
-    }
-    var presets_open = menu_expand == 2;
-    if ui::selectable_label(ctx, "Apply Preset", ui::TEXT_LEFT, presets_open) { menu_expand = if presets_open { 2 } else { 0 }; }
-    if menu_expand == 2 {
-        if stores::presets.len == 0 {
-            theme::disable_begin(ctx);
-            ui::contextual_item_label(ctx, "      (No presets yet)", ui::TEXT_LEFT);
-            theme::disable_end(ctx);
-        }
-        for p in stores::presets {
-            var label: u8[>..] = [];
-            format(label, "      ", p.name);
-            if trim(p.keybind).len > 0 { format(label, "  [", p.keybind, "]"); }
-            let b = ui::widget_bounds(ctx);
-            if ui::contextual_item_label(ctx, label, ui::TEXT_LEFT) { menu_expand = 0; explorer::apply_preset(rows, p); }
-            if trim(p.color).len > 0 && p.color != stores::CLEAR_COLOR_TOKEN {
-                let c, ok = parse_hex_color(p.color);
-                if ok { ui::fill_rect(ctx, ui::rect(b.x + 8.0, b.y + b.h * 0.5 - 5.0, 10.0, 10.0), 2.0, color_of(c, 255)); }
-            }
-        }
-        if ui::contextual_item_label(ctx, "      Manage Presets...", ui::TEXT_LEFT) { menu_expand = 0; dialogs::open_presets(); }
-    }
-}

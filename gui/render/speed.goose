@@ -8,7 +8,7 @@ import gui.stores.view_speed;
 namespace render;
 
 let SPEEDS: f32[6] = [0.1, 0.25, 0.5, 1.0, 2.0, 4.0];
-let SPEED_LABELS = ["0.1x", "0.25x", "0.5x", "1x", "2x", "4x"];
+let SPEED_LABELS = ["Speed 0.1x", "Speed 0.25x", "Speed 0.5x", "Speed 1x", "Speed 2x", "Speed 4x"];
 let DEFAULT_SPEED = 3;
 
 var speed_index: i64 = 3;

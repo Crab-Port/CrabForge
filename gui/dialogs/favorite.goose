@@ -12,7 +12,7 @@ let FAV_SAVE = 1;
 let FAV_REMOVE = 2;
 
 var fav_title: u8[..64];
-var fav_text: u8[..512];
+var fav_text: u8[..256];
 var fav_hint: u8[..512];
 var fav_remove_label: u8[..32];
 var fav_remove_visible = false;
@@ -22,7 +22,7 @@ var fav_answered = false;
 var fav_action: i64 = 0;
 var fav_label: u8[..512];
 
-fn set_text(dst: u8[..512]&, s: const u8[:]) { dst.clear(); dst.append(s[..min(s.len, 512)]); }
+fn set_text(dst: u8[..256]&, s: const u8[:]) { dst.clear(); dst.append(s[..min(s.len, 256)]); }
 
 // new FavoriteDialog(currentLabel, originalName, isExisting).
 fn open_favorite(purpose: i64, current: const u8[:], original: const u8[:], existing: bool) {
@@ -81,21 +81,22 @@ fn answer(ctx: ui::Context, action: i64) {
     close(ctx);
 }
 
+// FavoriteDialog.axaml: Width 440, a StackPanel (Margin 16, Spacing 12) of
+// the heading, the name box, the original name, and the buttons (Margin
+// 0,4,0,0) with Remove at the left when the favorite exists.
 fn draw_favorite(ctx: ui::Context, w: f32, h: f32) {
     let dw: f32 = 440.0;
-    if !begin(ctx, fav_title, w, h, dw, 176.0) { end_closed(ctx); return; }
-    ui::layout_row_dynamic(ctx, 22.0, 1);
-    bold(ctx, "Favorite name:");
-    ui::layout_row_dynamic(ctx, 28.0, 1);
-    let state = field(ctx, fav_text);
-    ui::layout_row_dynamic(ctx, 20.0, 1);
-    ui::style_push_font(ctx, theme::fonts.small);
-    subtle(ctx, fav_hint);
-    ui::style_pop_font(ctx);
-    ui::layout_row_dynamic(ctx, 6.0, 1);
-    ui::spacing(ctx, 1);
+    if !begin(ctx, fav_title, w, h, dw, 155.0) { end_closed(ctx); return; }
+    var s = stack(ctx, 16.0, 16.0, dw, 12.0);
+    text_row(ctx, s, "Favorite name:", theme::fonts.bold, theme::pal.text);
+    row(ctx, s, 24.0);
+    at(ctx, s, 0.0, 0.0, s.w, 24.0);
+    let state = field(ctx, fav_text, "Enter a custom name...");
+    row_end(ctx);
+    text_row(ctx, s, fav_hint, theme::fonts.small, theme::pal.subtle);
     let labels = ["Cancel", "Save"];
-    let b = right_buttons(ctx, dw, if fav_remove_visible { fav_remove_label[..] } else { "" }, labels);
+    let b = button_row(ctx, s, 4.0, if fav_remove_visible { fav_remove_label[..] } else { "" }, labels, true);
+    stack_end(s, 16.0);
     if b == 1 || committed(state) || enter() { answer(ctx, FAV_SAVE); }
     else if b == 100 { answer(ctx, FAV_REMOVE); }
     else if b == 0 || escape() { answer(ctx, FAV_CANCEL); }

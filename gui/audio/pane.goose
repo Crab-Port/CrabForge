@@ -9,12 +9,10 @@ import gui.theme;
 import gui.icons;
 import gui.audio.text;
 import gui.audio.rows;
+import gui.audio.widgets;
 import gui.audio.waveform;
 import gui.audio.player;
 namespace audioplay;
-
-let PANE_BAR_H: f32 = 30.0;
-let INFO_H: f32 = 22.0;
 
 // What the pane's buttons asked for this frame, for the owner to act on:
 // the favorite dialog and the WAV save prompt are not the pane's own.
@@ -46,85 +44,94 @@ fn activate_pane() {
     track_scroll_to = selected;
 }
 
+// AudioPreviewPane over its whole group, at the C#'s pixels: the 2 px focus
+// bar, the title strip (Padding 8,6 around 28 px tool buttons), then in
+// Margin 8,8,8,6 with spacing 6 the 64 px waveform, the seek row, the
+// transport, the check boxes and the volume row, the track list under a
+// 1 px edge, and the info strip along the bottom.
 fn draw_pane(ctx: ui::Context, w: f32, h: f32) {
     want_favorite = false;
     want_export = false;
-    let gap: f32 = 4.0;
+    let area = ui::window_get_content_region(ctx);
     // AudioPreviewPane's PointerPressed (tunnel): any press in the pane gives
     // it the keys; a press anywhere else takes the focus out of it.
-    let area = ui::window_get_content_region(ctx);
     if pressed_in(ctx, area) {
         pane_active = true;
         pane_focus = true;
     } else if gate::went_down(ctx, ui::BUTTON_LEFT) || gate::went_down(ctx, ui::BUTTON_RIGHT) {
         pane_focus = false;
     }
-    title_bar(ctx, w);
-    // AudioPreviewFocusBar, over the title strip.
-    if pane_active { focus_bar(ctx, area); }
+    flat_begin(ctx);
+    let o = space_begin(ctx, area.h);
+    // AudioPreviewFocusBar.
+    if pane_active { focus_bar(ctx, o); }
+    title_bar(ctx, o, ui::rect(o.x, o.y + 2.0, o.w, 41.0));
 
-    let ratio, ended = waveform(ctx, bins_of_selected(), progress_ratio(), 64.0);
+    let x = o.x + 8.0;
+    let cw = o.w - 16.0;
+    put(ctx, o, ui::rect(x, o.y + 51.0, cw, 64.0));
+    let ratio, ended = waveform_here(ctx, bins_of_selected(), progress_ratio());
     if ratio >= 0.0 && duration > 0.0 {
         if ended { seek(ratio * duration); } else { preview_scrub(ratio * duration); }
     }
 
+    // Grid 28,*,78: the file glyph, the seek bar (Margin 6,0), the time. The
+    // time column grows when this mono runs wider than the C#'s.
+    let seek_row = ui::rect(x, o.y + 121.0, cw, 24.0);
+    icon_at(ctx, x, 28.0, seek_row, icons::FILE_AUDIO, theme::pal.subtle);
     var t: u8[>..] = [];
     time_text(t, position);
     t.append(" / ");
     time_text(t, duration);
-    // The C#'s 78 px column held Cascadia Mono; this mono runs wider, so the column grows to fit.
-    let time_w = max(78.0, ui::text_width(mono(ctx), t) + 6.0);
-    ui::layout_row_begin(ctx, ui::STATIC, 22.0, 3);
-    ui::layout_row_push(ctx, 28.0);
-    fitted_label(ctx, icons::FILE_AUDIO, theme::pal.subtle, false);
-    ui::layout_row_push(ctx, max(10.0, w - 28.0 - time_w - 3.0 * gap));
+    let mf = mono(ctx);
+    let tw = ceil(ui::text_width(mf, t));
+    put(ctx, o, ui::rect(x + 34.0, seek_row.y, cw - 28.0 - max(78.0, tw) - 12.0, 24.0));
     let r2, ended2 = seek_bar(ctx, progress_ratio(), duration > 0.0, theme::pal.border);
     if r2 >= 0.0 && duration > 0.0 {
         if ended2 { seek(r2 * duration); } else { preview_scrub(r2 * duration); }
     }
-    ui::layout_row_push(ctx, time_w);
-    fitted_label_in(ctx, mono(ctx), t, theme::pal.subtle, true);
-    ui::layout_row_end(ctx);
+    text_at(ctx, mf, x + cw - tw, centred_top(seek_row.y, seek_row.h, mf), t, theme::pal.subtle);
 
-    ui::layout_row_static(ctx, 24.0, 80, 3);
-    if ui::button_label(ctx, str(icons::PLAY, "  Play")) { play(); }
-    let pausable = playing;
-    if !pausable { theme::disable_begin(ctx); }
-    if ui::button_label(ctx, str(icons::PAUSE, "  Pause")) { pause(); }
-    if !pausable { theme::disable_end(ctx); }
-    let stoppable = can_stop();
-    if !stoppable { theme::disable_begin(ctx); }
-    if ui::button_label(ctx, str(icons::SQUARE, "  Stop")) { stop_from_user(); }
-    if !stoppable { theme::disable_end(ctx); }
-
-    ui::layout_row_static(ctx, 22.0, 100, 2);
-    if ui::widget_is_hovered(ctx) { ui::tooltip(ctx, "Automatically start playing when selecting an audio archive"); }
-    ui::checkbox_label(ctx, "Auto-Start", auto_start);
-    if ui::widget_is_hovered(ctx) {
-        ui::tooltip(ctx, "Automatically play the next track in this audio archive when the current track finishes");
+    // Play, Pause, Stop: compact, spacing 4.
+    var bx = x;
+    let by = o.y + 153.0;
+    let pw = glyph_button_width(ctx, "Play");
+    if glyph_button(ctx, o, ui::rect(bx, by, pw, 26.0), theme::pal.surface, icons::PLAY, "Play", true) { play(); }
+    bx += pw + 4.0;
+    let uw = glyph_button_width(ctx, "Pause");
+    if glyph_button(ctx, o, ui::rect(bx, by, uw, 26.0), theme::pal.surface, icons::PAUSE, "Pause", playing) { pause(); }
+    bx += uw + 4.0;
+    if glyph_button(ctx, o, ui::rect(bx, by, glyph_button_width(ctx, "Stop"), 26.0), theme::pal.surface, icons::SQUARE, "Stop", can_stop()) {
+        stop_from_user();
     }
-    ui::checkbox_label(ctx, "Auto-Play", auto_play);
 
-    ui::layout_row_begin(ctx, ui::STATIC, 22.0, 3);
-    ui::layout_row_push(ctx, 28.0);
+    // The check boxes, spacing 12.
+    let cy = o.y + 185.0;
+    checkbox_at(ctx, o, x, cy, theme::pal.surface, "Auto-Start", auto_start, "Automatically start playing when selecting an audio archive");
+    checkbox_at(ctx, o, x + checkbox_width(ctx, "Auto-Start") + 12.0, cy, theme::pal.surface, "Auto-Play", auto_play,
+                "Automatically play the next track in this audio archive when the current track finishes");
+
+    // Grid 28,*,78: the mute button (Padding 4), the slider (Margin 6,0), the level.
+    let vol = ui::rect(x, o.y + 215.0, cw, 50.0);
     let silent = muted || volume_percent < 0.5;
-    if icon_button(ctx, if silent { icons::VOLUME_X } else { icons::VOLUME_2 }, theme::pal.text, "Mute / Unmute") {
+    let mw = 4.0 + ICON_W + 4.0;
+    if tool_button(ctx, o, ui::rect(x + round_even((28.0 - mw) * 0.5), vol.y + 11.0, mw, 28.0), theme::pal.surface,
+                   if silent { icons::VOLUME_X } else { icons::VOLUME_2 }, theme::pal.text, "Mute / Unmute") {
         toggle_mute();
     }
-    ui::layout_row_push(ctx, max(10.0, w - 28.0 - 78.0 - 3.0 * gap));
     var v = volume_percent;
-    if ui::widget_is_hovered(ctx) { ui::tooltip(ctx, "Volume"); }
-    if ui::slider_float(ctx, 0.0, v, 100.0, 1.0) { set_volume_percent(v); }
-    ui::layout_row_push(ctx, 78.0);
+    if slider_at(ctx, o, ui::rect(x + 34.0, vol.y, cw - 28.0 - 78.0 - 12.0, vol.h), theme::pal.surface, 0.0, v, 100.0, "Volume") { set_volume_percent(v); }
     var vt: u8[>..] = [];
     volume_text(vt);
-    fitted_label_in(ctx, mono(ctx), vt, theme::pal.subtle, true);
-    ui::layout_row_end(ctx);
+    text_at(ctx, mf, x + cw - ui::text_width(mf, vt), centred_top(vol.y, vol.h, mf), vt, theme::pal.subtle);
 
-    let used = PANE_BAR_H + 64.0 + 22.0 + 24.0 + 22.0 + 22.0 + 6.0 * gap;
-    let list_h = max(40.0, h - used - INFO_H - 2.0 * gap);
-    track_list(ctx, list_h);
-    info_bar(ctx);
+    // The track list under its top edge, the info strip at the bottom.
+    let info_y = o.y + o.h - 23.0;
+    hline(ctx, o.x, o.y + 271.0, o.w);
+    track_list(ctx, o, ui::rect(o.x, o.y + 272.0, o.w, max(0.0, info_y - o.y - 272.0)));
+    info_bar(ctx, ui::rect(o.x, info_y, o.w, 23.0));
+    ui::layout_space_end(ctx);
+    flat_end(ctx);
 }
 
 fn bins_of_selected() -> const Bin[:] {
@@ -133,41 +140,51 @@ fn bins_of_selected() -> const Bin[:] {
     return bins[t.bin_at..t.bin_at + t.bin_count];
 }
 
-fn title_bar(ctx: ui::Context, w: f32) {
-    ui::layout_space_begin(ctx, ui::STATIC, PANE_BAR_H, 4);
-    let b = ui::layout_space_bounds(ctx);
-    strip(ctx, b);
-    let bw: f32 = 28.0;
-    ui::layout_space_push(ctx, ui::rect(0.0, 0.0, max(10.0, b.w - 3.0 * bw - 8.0), PANE_BAR_H));
-    fitted_label_in(ctx, bold(ctx), title, theme::pal.text, false);
-    ui::layout_space_push(ctx, ui::rect(b.w - 3.0 * bw, 1.0, bw, PANE_BAR_H - 2.0));
+// The title strip: the SemiBold title, and the star, WAV export and close
+// tool buttons on the right with spacing 2.
+fn title_bar(ctx: ui::Context, o: ui::Rect, r: ui::Rect) {
+    strip(ctx, r);
+    let by = r.y + 6.0;
+    let close_x = r.x + r.w - 8.0 - TOOL_W;
+    let export_x = close_x - 2.0 - TOOL_W;
+    let star_x = export_x - 2.0 - TOOL_W;
+    let font = bold(ctx);
+    var s: u8[>..] = [];
+    fit(s, font, title, star_x - 8.0 - (r.x + 8.0));
+    text_at(ctx, font, r.x + 8.0, centred_top(by, 28.0, font), s, theme::pal.text);
     var tip: u8[>..] = [];
     if is_favorite { format(tip, "Favorite: ", favorite_label, " (click to edit)"); } else { tip.append("Add to Favorites"); }
-    if icon_button(ctx, icons::STAR, color_of(AMBER, if is_favorite { 255 } else { 150 }), tip) { want_favorite = true; }
-    ui::layout_space_push(ctx, ui::rect(b.w - 2.0 * bw, 1.0, bw, PANE_BAR_H - 2.0));
-    if icon_button(ctx, icons::DOWNLOAD, theme::pal.text, "Export selected track as WAV") { want_export = has_track(); }
-    ui::layout_space_push(ctx, ui::rect(b.w - bw, 1.0, bw, PANE_BAR_H - 2.0));
-    if icon_button(ctx, icons::X, theme::pal.text, "Close preview") { close(); }
-    ui::layout_space_end(ctx);
+    if tool_button(ctx, o, ui::rect(star_x, by, TOOL_W, 28.0), theme::pal.chrome, icons::STAR, color_of(AMBER, if is_favorite { 255 } else { 150 }), tip) {
+        want_favorite = true;
+    }
+    if tool_button(ctx, o, ui::rect(export_x, by, TOOL_W, 28.0), theme::pal.chrome, icons::DOWNLOAD, theme::pal.text, "Export selected track as WAV") {
+        want_export = has_track();
+    }
+    if tool_button(ctx, o, ui::rect(close_x, by, TOOL_W, 28.0), theme::pal.chrome, icons::X, theme::pal.text, "Close preview") { close(); }
 }
 
-fn track_list(ctx: ui::Context, h: f32) {
-    ui::layout_row_dynamic(ctx, h, 1);
+// AudioPreviewTrackList: each track's glyph and its mono line (StackPanel
+// spacing 8, Margin 4,2, in a ListBoxItem padded 4,2).
+fn track_list(ctx: ui::Context, o: ui::Rect, r: ui::Rect) {
     if track_scroll_to >= 0 {
-        scroll_into_view(ctx, "audio-track-list", h, track_scroll_to);
+        scroll_into_view(ctx, "audio-track-list", r.h, track_scroll_to);
         track_scroll_to = -1;
     }
-    let view, open_view = ui::list_view_begin(ctx, "audio-track-list", 0, ROW_H as i64, tracks.len);
+    put(ctx, o, r);
+    let view, open_view = list_begin_rows(ctx, "audio-track-list", r, tracks.len, TRACK_ROW_H);
     if open_view {
         for i in view.begin..view.end {
-            let state, r = row(ctx);
+            ui::layout_row_dynamic(ctx, TRACK_ROW_H, 1);
+            let state, rr = ui::widget(ctx);
+            if state == ui::WIDGET_INVALID { continue; }
             let t = tracks[i];
-            paint_row(ctx, state, r, i == selected, 0, false);
-            cell(ctx, r, r.x, 30.0, icons::FILE_AUDIO, theme::pal.file_glyph, false);
+            paint_row(ctx, state, rr, i == selected, 0, false);
+            icon_at(ctx, rr.x + 8.0, ICON_W, rr, icons::FILE_AUDIO, theme::pal.file_glyph);
             var s: u8[>..] = [];
             track_display(s, t);
-            cell_in(ctx, mono(ctx), r, r.x + 20.0, r.w - 20.0, s, theme::pal.text, false);
-            let k = hit(ctx, state, r);
+            let mf = mono(ctx);
+            text_at(ctx, mf, rr.x + 8.0 + ICON_W + 8.0, centred_top(rr.y, rr.h, mf), s, theme::pal.text);
+            let k = hit(ctx, state, rr);
             if k.clicked { select_track(i); }
             if k.double { play(); }
         }
@@ -177,18 +194,23 @@ fn track_list(ctx: ui::Context, h: f32) {
 
 var spinner: f32 = 0.0;
 
-fn info_bar(ctx: ui::Context) {
-    ui::layout_row_dynamic(ctx, INFO_H, 1);
-    let state, r = ui::widget(ctx);
-    guard state != ui::WIDGET_INVALID else { return; }
-    strip(ctx, r);
-    cell_in(ctx, small(ctx), r, r.x + 2.0, r.w - (if loading { 70.0 } else { 0.0 }), info, theme::pal.subtle, false);
+// The info strip: its top edge, chrome, Padding 8,4, the 11 px info and
+// while loading a 60 px indeterminate bar (Margin 8,0,0,0).
+fn info_bar(ctx: ui::Context, r: ui::Rect) {
+    hline(ctx, r.x, r.y, r.w);
+    let c = ui::rect(r.x, r.y + 1.0, r.w, r.h - 1.0);
+    ui::fill_rect(ctx, c, 0.0, theme::pal.chrome);
+    let sf = small(ctx);
+    let bar_w: f32 = if loading { 68.0 } else { 0.0 };
+    var s: u8[>..] = [];
+    fit(s, sf, info, c.w - 16.0 - bar_w);
+    text_at(ctx, sf, c.x + 8.0, centred_top(c.y + 4.0, c.h - 8.0, sf), s, theme::pal.subtle);
     if loading {
         // IsIndeterminate: a short block sliding along a 60 px track.
         spinner = (spinner + 0.02) % 1.0;
-        let tx = r.x + r.w - 66.0;
-        let ty = r.y + r.h * 0.5 - 2.0;
-        ui::fill_rect(ctx, ui::rect(tx, ty, 60.0, 4.0), 2.0, theme::pal.border);
-        ui::fill_rect(ctx, ui::rect(tx + spinner * 40.0, ty, 20.0, 4.0), 2.0, theme::pal.accent);
+        let tx = c.x + c.w - 8.0 - 60.0;
+        let ty = c.y + round_even((c.h - 4.0) * 0.5);
+        ui::fill_rect(ctx, ui::rect(tx, ty, 60.0, 4.0), 2.0, over(theme::pal.chrome, 51));
+        ui::fill_rect(ctx, ui::rect(tx + spinner * 40.0, ty, 20.0, 4.0), 2.0, theme::sys_accent(255));
     }
 }

@@ -18,6 +18,7 @@ import gui.audio.meta_cache;
 import gui.audio.player;
 import gui.audio.pane;
 import gui.explorer.rows;
+import gui.pages.explorer;
 import gui.audio.actions;
 import gui.audio.library;
 namespace audioview;
@@ -44,31 +45,38 @@ fn draw(ctx: ui::Context, w: f32, h: f32) {
     audiolib::tick();
     audioplay::actions_tick(ctx);
 
+    // MainWindow's grid: the groups (260), a splitter, the entries, and the
+    // shared preview (340) after another splitter while it is open.
     let pane = audioplay::is_open();
-    let list_w, row_h = audioplay::page_columns(ctx, w, h, GROUPS_W, if pane { PANE_W } else { 0.0 });
-    ui::layout_row_begin(ctx, ui::STATIC, row_h, if pane { 3 } else { 2 });
-    ui::layout_row_push(ctx, GROUPS_W);
+    let page = ui::window_get_content_region(ctx);
+    audioplay::flat_begin(ctx);
+    let o = audioplay::space_begin(ctx, page.h);
+    let pane_x = if pane { o.x + o.w - PANE_W } else { o.x + o.w };
+    let list_x = o.x + GROUPS_W + audioplay::SPLITTER;
+    audioplay::splitter(ctx, ui::rect(o.x + GROUPS_W, o.y, audioplay::SPLITTER, o.h));
+    if pane { audioplay::splitter(ctx, ui::rect(pane_x - audioplay::SPLITTER, o.y, audioplay::SPLITTER, o.h)); }
+    audioplay::put(ctx, o, ui::rect(o.x, o.y, GROUPS_W, o.h));
     if ui::group_begin(ctx, "audio-groups", ui::WINDOW_NO_SCROLLBAR) {
-        groups(ctx, GROUPS_W - 8.0, row_h - 8.0);
+        groups(ctx, o.h);
         ui::group_end(ctx);
     }
-    ui::layout_row_push(ctx, list_w);
+    let list_w = (if pane { pane_x - audioplay::SPLITTER } else { pane_x }) - list_x;
+    audioplay::put(ctx, o, ui::rect(list_x, o.y, list_w, o.h));
     if ui::group_begin(ctx, "audio-list", ui::WINDOW_NO_SCROLLBAR) {
-        let region = ui::window_get_content_region(ctx);
-        entries(ctx, list_w - 8.0, row_h - 8.0);
-        // AudioListFocusBar, over the toolbar: the list has the keys while the preview is open.
-        if pane && !audioplay::pane_active { audioplay::focus_bar(ctx, region); }
+        entries(ctx, o.h, pane);
         ui::group_end(ctx);
     }
     if pane {
-        ui::layout_row_push(ctx, PANE_W);
+        audioplay::put(ctx, o, ui::rect(pane_x, o.y, PANE_W, o.h));
         if ui::group_begin(ctx, "audio-pane", ui::WINDOW_NO_SCROLLBAR) {
-            audioplay::draw_pane(ctx, PANE_W - 8.0, row_h - 8.0);
+            audioplay::draw_pane(ctx, PANE_W, o.h);
             audioplay::pane_requests();
             ui::group_end(ctx);
         }
     }
-    ui::layout_row_end(ctx);
+    ui::layout_space_end(ctx);
+    audioplay::flat_end(ctx);
+    context_menu(ctx, menu_bounds);
 }
 
 // The mode was switched to: AudioLibrary.Activate, and the preview loads
@@ -81,18 +89,24 @@ fn activate() {
 
 fn open_preview(i: i64) { audioplay::open_entry(audiolib::entry(audiolib::items[i])); }
 
-fn groups(ctx: ui::Context, w: f32, h: f32) {
-    let act = audioplay::scan_header(ctx, w, "Audio Groups", "Re-inspect all AWC headers from disk", audioplay::SCAN_AUDIO,
-                                     audiolib::scan_status);
+fn groups(ctx: ui::Context, h: f32) {
+    let o = audioplay::space_begin(ctx, h);
+    let act, hh = audioplay::panel_header(ctx, o, o.x, o.y, o.w, "Audio Groups", "Re-inspect all AWC headers from disk",
+                                          audioplay::SCAN_AUDIO, audiolib::scan_status);
     if act == 1 { audiolib::rescan(); }
     if act == 2 { audioplay::scan_cancel(); }
+    // AudioGroupList: Padding 2,4.
+    var y = o.y + hh + 4.0;
     for node in audiolib::GROUP_NODES {
-        if audioplay::group_row(ctx, audiolib::group_glyph(node), audiolib::group_name(node), audiolib::counts[node],
-                                node == audiolib::group, audiolib::group_tip(node)) {
+        let r = ui::rect(o.x + 2.0, y, o.w - 4.0, audioplay::GROUP_ROW_H);
+        if audioplay::group_row_at(ctx, o, r, audiolib::group_glyph(node), audiolib::group_name(node), audiolib::counts[node],
+                                   node == audiolib::group, audiolib::group_tip(node)) {
             focus = FOCUS_GROUPS;
             audiolib::set_group(node);
         }
+        y += audioplay::GROUP_ROW_H;
     }
+    ui::layout_space_end(ctx);
 }
 
 // The group list's own Up/Down (a ListBox's): the group above or below.
@@ -117,44 +131,67 @@ fn step_file(delta: i64) {
     scroll_to = next;
 }
 
-fn entries(ctx: ui::Context, w: f32, h: f32) {
-    toolbar(ctx, w);
-    let hr = audioplay::header_row(ctx);
-    var xs: f32[7] = [0.0; 7];
-    audioplay::columns(hr, COL_WIDTHS, xs);
-    let names = ["Name", "Archive", "Size", "Format", "Length", "Tracks", "Group"];
-    let right = [false, false, true, false, true, true, false];
-    for i in 7 {
-        let cw = if i == 0 { xs[6] - xs[0] } else { COL_WIDTHS[i - 1] };
-        audioplay::header_cell(ctx, hr, xs[i] + (if i == 0 { 4.0 } else { 0.0 }), cw, names[i], right[i]);
-    }
-
-    let list_h = max(40.0, h - 30.0 - hr.h - 12.0);
-    ui::layout_row_dynamic(ctx, list_h, 1);
-    let bounds = ui::widget_bounds(ctx);
+// The entries' column: the 2 px focus bar, the tool strip, the column
+// header and the list under them.
+fn entries(ctx: ui::Context, h: f32, pane: bool) {
+    let o = audioplay::space_begin(ctx, h);
+    // AudioListFocusBar: the list has the keys while the preview is open.
+    if pane && !audioplay::pane_active { audioplay::focus_bar(ctx, o); }
+    toolbar(ctx, o, ui::rect(o.x, o.y + 2.0, o.w, audioplay::STRIP_H));
+    let hy = o.y + 2.0 + audioplay::STRIP_H;
+    let names = ["Archive", "Size", "Format", "Length", "Tracks", "Group"];
+    let right = [false, true, false, true, true, false];
+    audioplay::column_header(ctx, ui::rect(o.x, hy, o.w, audioplay::HEADER_H), "Name", names, COL_WIDTHS, right);
+    let bounds = ui::rect(o.x, hy + audioplay::HEADER_H, o.w, max(0.0, o.y + h - hy - audioplay::HEADER_H));
+    menu_bounds = bounds;
     // AudioLibraryList's PointerPressed: a press anywhere in it takes the keys from the pane.
     if audioplay::pressed_in(ctx, bounds) {
         focus = FOCUS_LIST;
         audioplay::pane_active = false;
     }
     if scroll_to >= 0 {
-        audioplay::scroll_into_view(ctx, "audio-entries", list_h, scroll_to);
+        audioplay::scroll_into_view(ctx, "audio-entries", bounds.h, scroll_to);
         scroll_to = -1;
     }
-    let view, open = ui::list_view_begin(ctx, "audio-entries", 0, audioplay::ROW_H as i64, audiolib::filtered.len);
+    audioplay::put(ctx, o, bounds);
+    let view, open = audioplay::list_begin(ctx, "audio-entries", bounds, audiolib::filtered.len);
     if open {
         for k in view.begin..view.end { entry_row(ctx, k); }
         ui::list_view_end(ctx);
     }
+    ui::layout_space_end(ctx);
     keys(ctx);
-    context_menu(ctx, bounds);
 }
 
-fn toolbar(ctx: ui::Context, w: f32) {
-    let info_w = ui::text_width(audioplay::small(ctx), audiolib::list_info) + 12.0;
-    ui::layout_row_begin(ctx, ui::STATIC, 26.0, 5);
-    ui::layout_row_push(ctx, max(80.0, w - 155.0 - 112.0 - 120.0 - info_w - 20.0));
-    if audioplay::search_box(ctx, audiolib::search, "Filter by name, custom label, archive, or offset (0x...)...") {
+// Where the entry list was drawn, for its context menu after the page.
+var menu_bounds = ui::rect(0.0, 0.0, 0.0, 0.0);
+
+// The tool strip (Grid *,155,Auto,Auto,Auto in Padding 8,6): the search
+// box, the sort combo with Margin 8,0, the two check boxes with Margin
+// 0,0,10,0 and the 11 px count, all centred on a 24 px row.
+fn toolbar(ctx: ui::Context, o: ui::Rect, r: ui::Rect) {
+    audioplay::strip(ctx, r);
+    let y = r.y + 6.0;
+    let sf = audioplay::small(ctx);
+    let info_w = ceil(ui::text_width(sf, audiolib::list_info));
+    let info_x = r.x + r.w - 8.0 - info_w;
+    audioplay::text_at(ctx, sf, info_x, audioplay::centred_top(y, 24.0, sf), audiolib::list_info, theme::pal.subtle);
+    let untagged_x = info_x - 10.0 - audioplay::checkbox_width(ctx, "Untagged only");
+    let streams_x = untagged_x - 10.0 - audioplay::checkbox_width(ctx, "Streams only");
+    if audioplay::checkbox_at(ctx, o, untagged_x, y, theme::pal.chrome, "Untagged only", audiolib::only_untagged,
+                              "Hide entries that already have a label, color, or favorite") {
+        audiolib::apply_filter();
+    }
+    if audioplay::checkbox_at(ctx, o, streams_x, y, theme::pal.chrome, "Streams only", audiolib::only_streams, "Show multichannel streaming AWCs only") {
+        audiolib::apply_filter();
+    }
+    let combo_x = streams_x - 155.0;
+    var sort = audiolib::sort_by;
+    if audioplay::combo_at(ctx, o, ui::rect(combo_x + 8.0, y, 139.0, 24.0), theme::pal.chrome, audiolib::SORT_OPTIONS, sort, "Sort audio entries") {
+        audiolib::set_sort(sort);
+    }
+    if audioplay::search_box_at(ctx, o, ui::rect(r.x + 8.0, y, max(40.0, combo_x - r.x - 8.0), 24.0), theme::pal.chrome, audiolib::search,
+                                "Filter by name, custom label, archive, or offset (0x...)...") {
         audiolib::search_edited();
     }
     // AudioSearchBox's Down: into the list, its first entry selected when none is.
@@ -164,23 +201,10 @@ fn toolbar(ctx: ui::Context, w: f32) {
         focus = FOCUS_LIST;
         audioplay::pane_active = false;
     }
-    ui::layout_row_push(ctx, 155.0);
-    // The tooltip goes after the box: Nuklear opens no combo box while a tooltip is up.
-    let over_sort = ui::widget_is_hovered(ctx);
-    var sort = audiolib::sort_by;
-    if gate::combobox(ctx, audiolib::SORT_OPTIONS, sort, 22, float2 { 155.0, 140.0 }) { audiolib::set_sort(sort); }
-    if over_sort { ui::tooltip(ctx, "Sort audio entries"); }
-    ui::layout_row_push(ctx, 112.0);
-    if ui::widget_is_hovered(ctx) { ui::tooltip(ctx, "Show multichannel streaming AWCs only"); }
-    if ui::checkbox_label(ctx, "Streams only", audiolib::only_streams) { audiolib::apply_filter(); }
-    ui::layout_row_push(ctx, 120.0);
-    if ui::widget_is_hovered(ctx) { ui::tooltip(ctx, "Hide entries that already have a label, color, or favorite"); }
-    if ui::checkbox_label(ctx, "Untagged only", audiolib::only_untagged) { audiolib::apply_filter(); }
-    ui::layout_row_push(ctx, info_w);
-    audioplay::fitted_label_in(ctx, audioplay::small(ctx), audiolib::list_info, theme::pal.subtle, false);
-    ui::layout_row_end(ctx);
 }
 
+// AudioRowItem's template: the tag bar, the columns docked right (Padding
+// 6,0), the favorite star, file glyph and name in Margin 6,0.
 fn entry_row(ctx: ui::Context, k: i64) {
     let i = audiolib::filtered[k];
     let it = audiolib::items[i];
@@ -198,14 +222,7 @@ fn entry_row(ctx: ui::Context, k: i64) {
     audioplay::cell_in(ctx, mono, r, xs[4], COL_WIDTHS[3], audioplay::duration_text(it.meta.max_track_seconds), sub, true);
     audioplay::cell_in(ctx, mono, r, xs[5], COL_WIDTHS[4], audiolib::tracks_text(it.meta), sub, true);
     audioplay::cell(ctx, r, xs[6], COL_WIDTHS[5], audiolib::group_label(it.meta), sub, false);
-    var x = r.x + 4.0;
-    if it.tags.favorite {
-        audioplay::cell(ctx, r, x - audioplay::CELL_PAD, 26.0, icons::STAR, audioplay::color_of(audioplay::AMBER, 255), false);
-        x += 18.0;
-    }
-    audioplay::cell(ctx, r, x - audioplay::CELL_PAD, 28.0, icons::FILE_AUDIO, theme::pal.file_glyph, false);
-    x += 20.0;
-    audioplay::cell(ctx, r, x - audioplay::CELL_PAD, xs[6] - x + audioplay::CELL_PAD, audiolib::display(it), theme::pal.text, false);
+    audioplay::name_cell(ctx, r, xs[6], it.tags.has_color, it.tags.favorite, audiolib::display(it));
 
     let hit = audioplay::hit(ctx, state, r);
     if hit.clicked || hit.right { select(i, hit.right); }
@@ -258,30 +275,31 @@ fn rename_selected() {
     audioplay::open_rename(rows);
 }
 
+let MENU = ["Open", "Reveal in Archive", "Export Selected WAV...", "Rename...", "Set Color", "Apply Preset",
+            "Add / Rename Favorite...", "Remove from Favorites", "Copy Name"];
+// The context menu's submenus (gui/menu.goose's ids for Audio).
+let SUB_COLOR = 20;
+let SUB_PRESET = 21;
+
+// AudioLibraryList's ContextMenu (Fluent's, Open semibold).
 fn context_menu(ctx: ui::Context, bounds: ui::Rect) {
-    guard ui::contextual_begin(ctx, 0, float2 { 230.0, 420.0 }, gate::trigger(ctx, bounds)) else { return; }
-    let outer = gate::enter_popup(ctx);
-    ui::layout_row_dynamic(ctx, 22.0, 1);
+    let size = float2 { theme::menu_w(theme::widest(MENU, true), 0.0, false, true),
+                        theme::menu_h(MENU.len * theme::CONTEXT_ITEM_H + 2.0 * theme::MENU_SEPARATOR_H) };
+    if !theme::context_menu(ctx, size, bounds, true) { return; }
     let cur = audiolib::selected;
-    if ui::contextual_item_label(ctx, "Open", ui::TEXT_LEFT) && cur >= 0 { open_item(cur); }
-    if ui::contextual_item_label(ctx, "Reveal in Archive", ui::TEXT_LEFT) && cur >= 0 {
-        audioplay::reveal_row(audiolib::items[cur].row);
-    }
-    if ui::contextual_item_label(ctx, "Export Selected WAV...", ui::TEXT_LEFT) { audioplay::ask_export_wav(); }
-    audioplay::separator(ctx);
-    if ui::contextual_item_label(ctx, "Rename...", ui::TEXT_LEFT) { rename_selected(); }
+    if theme::menu_item_in(ctx, "Open", "", false, theme::fonts.menu_bold) && cur >= 0 { open_item(cur); }
+    if theme::menu_item(ctx, "Reveal in Archive", "", false) && cur >= 0 { audioplay::reveal_row(audiolib::items[cur].row); }
+    if theme::menu_item(ctx, "Export Selected WAV...", "", false) { audioplay::ask_export_wav(); }
+    theme::menu_separator(ctx);
+    if theme::menu_item(ctx, "Rename...", "", false) { rename_selected(); }
+    theme::submenu_item(ctx, SUB_COLOR, "Set Color", false);
+    theme::submenu_item(ctx, SUB_PRESET, "Apply Preset", false);
     var rows: explorer::Row[>..] = [];
     action_rows(rows);
-    audioplay::tag_menu_items(ctx, rows);
-    ui::layout_row_dynamic(ctx, 22.0, 1);
-    if ui::contextual_item_label(ctx, "Add / Rename Favorite...", ui::TEXT_LEFT) && rows.len > 0 {
-        audioplay::open_favorite(rows[0]);
-    }
-    if ui::contextual_item_label(ctx, "Remove from Favorites", ui::TEXT_LEFT) && rows.len > 0 {
-        audioplay::unfavorite(rows[0]);
-    }
-    audioplay::separator(ctx);
-    if ui::contextual_item_label(ctx, "Copy Name", ui::TEXT_LEFT) {
+    if theme::menu_item(ctx, "Add / Rename Favorite...", "", false) && rows.len > 0 { audioplay::open_favorite(rows[0]); }
+    if theme::menu_item(ctx, "Remove from Favorites", "", false) && rows.len > 0 { audioplay::unfavorite(rows[0]); }
+    theme::menu_separator(ctx);
+    if theme::menu_item(ctx, "Copy Name", "", false) {
         var sel: i64[>..] = [];
         audiolib::selected_items(sel);
         var names: u8[>..] = [];
@@ -291,6 +309,23 @@ fn context_menu(ctx: ui::Context, bounds: ui::Rect) {
         }
         if names.len > 0 { gfx::set_clipboard(names); }
     }
-    gate::leave(outer);
-    ui::contextual_end(ctx);
+    theme::context_menu_end(ctx);
+}
+
+// Set Color and Apply Preset, after the main window (app.goose).
+fn submenus(ctx: ui::Context) {
+    var size = explorer::color_menu_size(true);
+    if theme::flyout_begin(ctx, SUB_COLOR, size.x, size.y) {
+        var rows: explorer::Row[>..] = [];
+        action_rows(rows);
+        explorer::color_menu(ctx, rows);
+        theme::flyout_end(ctx);
+    }
+    size = explorer::preset_menu_size(true);
+    if theme::flyout_begin(ctx, SUB_PRESET, size.x, size.y) {
+        var rows: explorer::Row[>..] = [];
+        action_rows(rows);
+        explorer::preset_menu(ctx, rows);
+        theme::flyout_end(ctx);
+    }
 }

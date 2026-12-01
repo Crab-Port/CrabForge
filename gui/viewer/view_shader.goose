@@ -118,39 +118,42 @@ fn update_shader_text() {
     }
 }
 
+// ViewerWindow's shader grid: a 300 px column with the filter box (Margin 4)
+// over the list, a splitter, and the listing in a TextBox (Padding 10,8).
+let SHADER_LIST_W: f32 = 300.0;
+
 fn shader_view(ctx: ui::Context, w: f32, h: f32) {
-    ui::layout_row_begin(ctx, ui::STATIC, h, 2);
-    ui::layout_row_push(ctx, 300.0);
-    if ui::group_begin(ctx, "viewer-shader-list", ui::WINDOW_NO_SCROLLBAR) {
-        ui::layout_row_dynamic(ctx, 26.0, 1);
-        let r = ui::widget_bounds(ctx);
-        ui::edit_string(ctx, ui::EDIT_FIELD, sh_filter, ui::FILTER_DEFAULT);
-        if sh_filter.len == 0 {
-            ui::draw_text(ctx, ui::rect(r.x + 6.0, r.y, r.w - 8.0, r.h), "Filter: PS, CS, NGG, RT, hash", ui::font(ctx),
-                          ui::rgba(0, 0, 0, 0), theme::pal.subtle);
-        }
+    ui::layout_row_begin(ctx, ui::STATIC, h, 3);
+    ui::layout_row_push(ctx, SHADER_LIST_W);
+    if padded_group(ctx, "viewer-shader-list", float2 { 0.0, 0.0 }, ui::WINDOW_NO_SCROLLBAR) {
+        ui::layout_space_begin(ctx, ui::STATIC, 32.0, 1);
+        ui::layout_space_push(ctx, ui::rect(4.0, 4.0, SHADER_LIST_W - 8.0, 24.0));
+        theme::field(ctx, sh_filter, "Filter: PS, CS, NGG, RT, hash", false, ui::EDIT_FIELD);
+        ui::layout_space_end(ctx);
         if sh_filter != sh_applied { apply_shader_filter(); }
-        ui::layout_row_dynamic(ctx, max(20.0, h - 40.0), 1);
-        ui::style_push_font(ctx, theme::fonts.mono);
-        let view, ok = ui::list_view_begin(ctx, "viewer-shader-view", 0, 18, sh_hits.len);
-        if ok {
+        let list_h = max(20.0, h - 32.0);
+        ui::layout_row_dynamic(ctx, list_h, 1);
+        let view, open = list_begin(ctx, "viewer-shader-view", sh_hits.len, DICT_ROW_H, list_h);
+        if open {
+            let f = theme::fonts.mono;
             for i in view.begin..view.end {
-                ui::layout_row_dynamic(ctx, 18.0, 1);
-                var sel = i == sh_selected;
-                if ui::selectable_label(ctx, shaders::display(sh_entries[sh_hits[i]]), ui::TEXT_LEFT, sel) &&
-                   i != sh_selected {
+                let r, clicked = list_row(ctx, DICT_ROW_H, i == sh_selected);
+                theme::text_at(ctx, r.x + 6.0, r, shaders::display(sh_entries[sh_hits[i]]), f, theme::pal.text);
+                if clicked && i != sh_selected {
                     sh_selected = i;
                     update_shader_text();
                 }
             }
-            ui::list_view_end(ctx);
+            list_end(ctx);
         }
-        ui::style_pop_font(ctx);
         ui::group_end(ctx);
     }
-    ui::layout_row_push(ctx, w - 304.0);
-    if ui::group_begin(ctx, "viewer-shader-pane", ui::WINDOW_NO_SCROLLBAR) {
-        text_box(ctx, shader_view_text, shader_text, w - 310.0, h - 8.0, 10.0, 8.0, theme::pal.surface);
+    ui::layout_row_push(ctx, SPLITTER_W);
+    rule(ctx);
+    let pane_w = w - SHADER_LIST_W - SPLITTER_W;
+    ui::layout_row_push(ctx, pane_w);
+    if padded_group(ctx, "viewer-shader-pane", float2 { 0.0, 0.0 }, ui::WINDOW_NO_SCROLLBAR) {
+        text_box(ctx, shader_view_text, shader_text, pane_w, h, 10.0, 8.0, theme::alt(theme::ALT_MEDIUM_LOW));
         ui::group_end(ctx);
     }
     ui::layout_row_end(ctx);

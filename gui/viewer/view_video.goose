@@ -449,14 +449,14 @@ fn cleanup_video() {
     vs = VS_IDLE;
 }
 
-fn video_toolbar(ctx: ui::Context) {
-    if tool(ctx, 72.0, icons::PLAY, "Play", "", true) { play_video_button(); }
-    if tool(ctx, 80.0, icons::PAUSE, "Pause", "", video_playing) { pause_video(); }
-    if tool(ctx, 72.0, icons::SQUARE, "Stop", "", true) { stop_video(); }
+fn video_toolbar(ctx: ui::Context, b: Bar&) {
+    if bar_tool(ctx, b, 0.0, icons::PLAY, "Play", "", true) { play_video_button(); }
+    if bar_tool(ctx, b, 0.0, icons::PAUSE, "Pause", "", video_playing) { pause_video(); }
+    if bar_tool(ctx, b, 0.0, icons::SQUARE, "Stop", "", true) { stop_video(); }
     var t: u8[>..] = [];
     if vs != VS_IDLE || video_position > 0.0 || frame_tex.id != 0 { video_clock_text(t); }
-    // An empty VideoTimeText takes no room, as the C# TextBlock did.
-    text_cell(ctx, if t.len > 0 { ui::text_width(theme::fonts.mono, t) + 12.0 } else { 0.0 }, t, theme::pal.subtle, true);
+    // VideoTimeText (Margin 8,0,0,0) keeps its place in the StackPanel while empty.
+    bar_text(ctx, b, 8.0, t, 0.0, 0.0);
 }
 
 fn video_view(ctx: ui::Context, w: f32, h: f32) {
@@ -464,7 +464,8 @@ fn video_view(ctx: ui::Context, w: f32, h: f32) {
         text_box(ctx, text_view, body, w, h, 16.0, 12.0, theme::pal.surface);
         return;
     }
-    let bar_h: f32 = 34.0;
+    // Padding 14,6 round the seek track's 12 px with its Padding 0,8.
+    let bar_h: f32 = 40.0;
     ui::layout_row_dynamic(ctx, h - bar_h, 1);
     let state, r = ui::widget(ctx);
     if state != ui::WIDGET_INVALID {
@@ -490,7 +491,7 @@ fn video_view(ctx: ui::Context, w: f32, h: f32) {
     ui::fill_rect(ctx, ui::rect(track.x, mid - 2.0, track.w, 4.0), 2.0, ui::rgba(255, 255, 255, 0x4d));
     ui::fill_rect(ctx, ui::rect(track.x, mid - 2.0, x, 4.0), 2.0, ui::rgb(0x3b, 0x82, 0xf6));
     ui::fill_circle(ctx, ui::rect(track.x + x - 6.0, mid - 6.0, 12.0, 12.0), ui::rgb(255, 255, 255));
-    text_at(ctx, bar, bar.x + bar.w - 14.0 - tw, t, mono, ui::rgba(255, 255, 255, 0xe0));
+    theme::text_at(ctx, bar.x + bar.w - 14.0 - tw, bar, t, mono, ui::rgba(255, 255, 255, 0xe0));
     let hit = ui::rect(track.x, bar.y, track.w, bar.h);
     let m = ui::input_mouse(ctx);
     let at = clamp(((m.pos.x - track.x) / track.w) as f64, 0.0, 1.0);
@@ -506,6 +507,6 @@ fn video_view(ctx: ui::Context, w: f32, h: f32) {
             seek_video(at * video_duration);
         }
     } else if bs == ui::WIDGET_VALID && gate::hovering(ctx, hit) {
-        ui::tooltip(ctx, "Click or drag to seek");
+        theme::show_tip(ctx, "Click or drag to seek");
     }
 }

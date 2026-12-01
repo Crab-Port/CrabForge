@@ -170,10 +170,10 @@ fn video_pane(ctx: ui::Context, row: i64, w: f32, h: f32) {
     }
     let tip = if rad.len > 0 { rad[..] } else { "Click 'Set radvideo64.exe...' to choose the Bink 2 decoder." };
     ui::layout_row_dynamic(ctx, 20.0, 1);
-    if ui::widget_is_hovered(ctx) { ui::tooltip(ctx, tip); }
+    if ui::widget_is_hovered(ctx) { theme::show_tip(ctx, tip); }
     audioplay::fitted_label_in(ctx, theme::fonts.small, status, theme::pal.subtle, false);
     ui::layout_row_dynamic(ctx, 26.0, 1);
-    if ui::widget_is_hovered(ctx) { ui::tooltip(ctx, tip); }
+    if ui::widget_is_hovered(ctx) { theme::show_tip(ctx, tip); }
     if ui::button_label(ctx, "Set radvideo64.exe...") && !vp_picking {
         vp_picking = dialog::open_file("", "radvideo64.exe", "exe");
     }

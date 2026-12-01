@@ -54,9 +54,12 @@ let MODE_TIPS = ["Browse files (Ctrl+1)", "Walk the map and interiors in 3D (Ctr
                  "Characters and animals assembled in 3D (Ctrl+3)", "Automatically grouped audio browser (Ctrl+4)",
                  "Radio stations, banks, and tracks (Ctrl+5)", "Saved favorites (Ctrl+6)"];
 
-let MENU_H: f32 = 24.0;
-let TOOLBAR_H: f32 = 32.0;
-let STATUS_H: f32 = 24.0;
+// The C#'s bars: the menu bar; the toolbar row (28 px controls between
+// 3 px paddings, then a 1 px border); the status bar (a 1 px border, then
+// its text between 3 px paddings).
+let MENU_H: f32 = 32.0;
+let TOOLBAR_H: f32 = 35.0;
+let STATUS_H: f32 = 22.0;
 
 root struct State {
     mode: i64 = 0,
@@ -67,7 +70,7 @@ root struct State {
 
 fn mode_icon(m: i64) -> const u8[:] {
     match m {
-        0 => icons::FOLDER_OPEN,
+        0 => icons::FOLDER,
         1 => icons::GLOBE,
         2 => icons::USERS,
         3 => icons::HEADPHONES,
@@ -178,231 +181,325 @@ fn shortcuts(s: State&, ctx: ui::Context) {
     mainkeys::keys(ctx, s.mode);
 }
 
-// --- the menus ---
+// --- the menus (the C#'s Menu: each item its text and 5 px either side,
+// from 2 px in; their drop-downs are Fluent's, gui/menu.goose) ---
 
-// A menu of the menu bar. Open, its drop-down covers what is under it
-// (gate::enter_popup), so the page's own widgets leave its clicks alone.
-var menu_layer: i64 = 0;
-
-fn open_menu(ctx: ui::Context, label: const u8[:], size: float2) -> bool {
-    if !ui::menu_begin_label(ctx, label, ui::TEXT_LEFT, size) { return false; }
-    menu_layer = gate::enter_popup(ctx);
+// A menu of the menu bar, `size` big; open, its drop-down covers what is
+// under it (theme::menu_begin), so the page's widgets leave its clicks alone.
+// Its header stays lit (ListLow) while it is open, as Fluent's does.
+fn open_menu(ctx: ui::Context, label: const u8[:], size: float2, icons_or_chevrons: bool) -> bool {
+    theme::popup_style_begin(ctx);
+    if was_open == label {
+        var st = ui::style(ctx);
+        st.menu_button.normal = ui::style_item_color(theme::base(theme::LIST_LOW));
+        st.menu_button.hover = st.menu_button.normal;
+        st.menu_button.active = st.menu_button.normal;
+        ui::pop_style(ctx);
+        ui::push_style(ctx, st);
+    }
+    if !ui::menu_begin_label(ctx, label, ui::TEXT_CENTERED, size) {
+        ui::pop_style(ctx);
+        return false;
+    }
+    now_open.clear();
+    now_open.append(label);
+    theme::menu_begin(ctx, false, icons_or_chevrons);
     return true;
 }
 
 fn close_menu(ctx: ui::Context) {
-    gate::leave(menu_layer);
+    theme::menu_end(ctx);
     ui::menu_end(ctx);
+    ui::pop_style(ctx);
 }
 
-// Menu rows: each widget lays out its own row, so a height is the sum of
-// these plus the menu's padding.
-let ITEM_H: f32 = 26.0;
-let SEPARATOR_H: f32 = 9.0;
-let LABEL_H: f32 = 22.0;
-let MENU_PAD: f32 = 20.0;
+// The menu bar's open menu, last frame's and this one's.
+var was_open: u8[>..];
+var now_open: u8[>..];
+// Where the last header ended, unrounded.
+var bar_end: f32 = 0.0;
 
-fn separator(ctx: ui::Context) {
-    ui::layout_row_dynamic(ctx, 5.0, 1);
-    let state, r = ui::widget(ctx);
-    ui::stroke_line(ctx, r.x, r.y + 2.0, r.x + r.w, r.y + 2.0, 1.0, theme::pal.border);
+// The menu bar's place for `label`: its text and 5 px either side, its
+// edges on the pixel after where they fall, as Avalonia's layout rounds them.
+fn header(ctx: ui::Context, label: const u8[:]) {
+    let start = ceil(bar_end);
+    bar_end += ui::text_width(theme::fonts.text, label) + 10.0;
+    ui::layout_row_push(ctx, ceil(bar_end) - start);
 }
 
-fn group_label(ctx: ui::Context, text: const u8[:]) {
-    ui::layout_row_dynamic(ctx, 18.0, 1);
-    ui::label_colored(ctx, text, ui::TEXT_LEFT, theme::pal.subtle);
-}
+// Submenus (gui/menu.goose ids 1-9), drawn after the main window.
+let SUB_COLUMNS = 1;
+let SUB_TAGS = 2;
+let SUB_TIME = 3;
+let SUB_COLOR = 4;
+let SUB_PRESET = 5;
 
-fn row22(ctx: ui::Context) { ui::layout_row_dynamic(ctx, 22.0, 1); }
+let ITEM = theme::MENU_ITEM_H;
+let TALL = theme::MENU_TALL_H;
+let SEP = theme::MENU_SEPARATOR_H;
 
-// A menu item with its shortcut at the right.
-fn item(ctx: ui::Context, text: const u8[:], shortcut: const u8[:]) -> bool {
-    row22(ctx);
-    let r = ui::widget_bounds(ctx);
-    let clicked = ui::menu_item_label(ctx, text, ui::TEXT_LEFT);
-    if shortcut.len > 0 { explorer::text_in(ctx, ui::rect(r.x, r.y, r.w - 8.0, r.h), shortcut, theme::fonts.text, theme::pal.subtle, true); }
-    return clicked;
-}
+let FILE_ITEMS = ["Open Game Folder...", "Type a Folder Path...", "Exit"];
 
 fn file_menu(s: State&, ctx: ui::Context) {
-    if !open_menu(ctx, "File", float2 { 260.0, ITEM_H * 3.0 + SEPARATOR_H + MENU_PAD }) { return; }
-    if item(ctx, "Open Game Folder...", "Ctrl+O") { dialogs::pick_game_folder(false); }
+    header(ctx, "File");
+    let size = float2 { theme::menu_w(theme::widest(FILE_ITEMS, false), ui::text_width(theme::fonts.text, "Ctrl+O"), false, false),
+                        theme::menu_h(3.0 * ITEM + SEP) };
+    if !open_menu(ctx, "File", size, false) { return; }
+    if theme::menu_item(ctx, "Open Game Folder...", "Ctrl+O", false) { dialogs::pick_game_folder(false); }
     // The system picker cannot be typed into, so a path can be given here, with the recent folders.
-    if item(ctx, "Type a Folder Path...", "") { dialogs::open_folder_dialog(false); }
-    separator(ctx);
-    if item(ctx, "Exit", "") { s.quit = true; }
+    if theme::menu_item(ctx, "Type a Folder Path...", "", false) { dialogs::open_folder_dialog(false); }
+    theme::menu_separator(ctx);
+    if theme::menu_item(ctx, "Exit", "", false) { s.quit = true; }
     close_menu(ctx);
 }
 
+let EDIT_ITEMS = ["Open", "Reveal in Archive", "Find in List (Jump)...", "Extract to Folder...", "Batch Export Converted...", "Rename...",
+                  "Set Color", "Apply Preset", "Add / Rename Favorite...", "Remove from Favorites", "Copy Name", "Copy Path", "Properties"];
+let EDIT_KEYS = ["Return", "Ctrl+G", "Ctrl+E", "R", "Ctrl+D"];
+
 fn edit_menu(s: State&, ctx: ui::Context) {
-    let h = ITEM_H * (13 + max(stores::presets.len, 1)) + SEPARATOR_H * 3.0 + LABEL_H * 2.0 + 24.0 + MENU_PAD;
-    if !open_menu(ctx, "Edit", float2 { 280.0, h }) { return; }
+    header(ctx, "Edit");
+    let size = float2 { theme::menu_w(theme::widest(EDIT_ITEMS, false), theme::widest(EDIT_KEYS, false), false, true),
+                        theme::menu_h(11.0 * ITEM + 2.0 * TALL + 3.0 * SEP) };
+    if !open_menu(ctx, "Edit", size, true) { return; }
     let rows = edit_rows(s);
     var one = explorer::Row { kind: -1, ref: -1 };
     let has_one = edit_row(s, one);
-    if item(ctx, "Open", "Enter") && has_one { explorer::open_row(one); }
-    if item(ctx, "Reveal in Archive", "") && has_one { explorer::reveal(one); }
-    if item(ctx, "Find in List (Jump)...", "Ctrl+G") { s.mode = MODE_EXPLORER; explorer::open_find(); explorer::focus_find = true; }
-    if item(ctx, "Extract to Folder...", "Ctrl+E") { explorer::extract(rows); }
-    if item(ctx, "Batch Export Converted...", "") { explorer::batch_export(rows); }
-    separator(ctx);
-    if item(ctx, "Rename...", "R") { explorer::rename_selected(rows); }
-    group_label(ctx, "Set Color");
-    ui::layout_row_static(ctx, 20.0, 22, stores::COLOR_HEXES.len);
-    for hex, i in stores::COLOR_HEXES {
-        if ui::widget_is_hovered(ctx) { ui::tooltip(ctx, stores::COLOR_NAMES[i]); }
-        if ui::button_color(ctx, ui::rgb_hex(hex)) { explorer::set_color(rows, hex); ui::menu_close(ctx); }
+    // Avalonia shows the Enter gesture by its key's name.
+    if theme::menu_item(ctx, "Open", "Return", false) && has_one { explorer::open_row(one); }
+    if theme::menu_item(ctx, "Reveal in Archive", "", false) && has_one { explorer::reveal(one); }
+    if theme::menu_item(ctx, "Find in List (Jump)...", "Ctrl+G", false) {
+        s.mode = MODE_EXPLORER;
+        explorer::open_find();
+        explorer::focus_find = true;
     }
-    if item(ctx, "Clear Color", "") { explorer::set_color(rows, ""); }
-    group_label(ctx, "Apply Preset");
-    if stores::presets.len == 0 { row22(ctx); ui::label_colored(ctx, "  (No presets yet)", ui::TEXT_LEFT, theme::pal.subtle); }
-    for p in stores::presets {
-        if item(ctx, str("  ", p.name), p.keybind) { explorer::apply_preset(rows, p); }
-    }
-    if item(ctx, "  Manage Presets...", "") { dialogs::open_presets(); }
-    if item(ctx, "Add / Rename Favorite...", "Ctrl+D") && has_one { explorer::favorite_row(one); }
-    if item(ctx, "Remove from Favorites", "") && has_one { explorer::remove_favorite(one); }
-    separator(ctx);
-    if item(ctx, "Copy Name", "") { explorer::copy_rows(false); }
-    if item(ctx, "Copy Path", "") { explorer::copy_rows(true); }
-    separator(ctx);
-    if item(ctx, "Properties", "") { explorer::properties(); }
+    if theme::menu_item(ctx, "Extract to Folder...", "Ctrl+E", false) { explorer::extract(rows); }
+    if theme::menu_item(ctx, "Batch Export Converted...", "", false) { explorer::batch_export(rows); }
+    theme::menu_separator(ctx);
+    if theme::menu_item(ctx, "Rename...", "R", false) { explorer::rename_selected(rows); }
+    theme::submenu_item(ctx, SUB_COLOR, "Set Color", false);
+    theme::submenu_item(ctx, SUB_PRESET, "Apply Preset", false);
+    if theme::menu_item(ctx, "Add / Rename Favorite...", "Ctrl+D", false) && has_one { explorer::favorite_row(one); }
+    if theme::menu_item(ctx, "Remove from Favorites", "", false) && has_one { explorer::remove_favorite(one); }
+    theme::menu_separator(ctx);
+    if theme::menu_item(ctx, "Copy Name", "", false) { explorer::copy_rows(false); }
+    if theme::menu_item(ctx, "Copy Path", "", false) { explorer::copy_rows(true); }
+    theme::menu_separator(ctx);
+    if theme::menu_item(ctx, "Properties", "", false) { explorer::properties(); }
     close_menu(ctx);
 }
+
+let VIEW_ITEMS = ["Dark Theme", "Columns", "Custom Tags", "Time of Day", "Show Water", "Refresh"];
 
 fn view_menu(s: State&, ctx: ui::Context) {
-    if !open_menu(ctx, "View", float2 { 240.0, ITEM_H * 12.0 + LABEL_H * 3.0 + SEPARATOR_H + MENU_PAD }) { return; }
-    row22(ctx);
-    var dark = s.dark;
-    if ui::checkbox_label(ctx, "Dark Theme", dark) { set_dark(s, dark); }
-    group_label(ctx, "Columns");
-    row22(ctx);
-    let c = explorer::columns;
-    var t = c.show_type;
-    if ui::checkbox_label(ctx, "Type", t) { explorer::columns.show_type = t; explorer::save_columns(); }
-    var z = c.show_size;
-    if ui::checkbox_label(ctx, "Size", z) { explorer::columns.show_size = z; explorer::save_columns(); }
-    var l = c.show_location;
-    if ui::checkbox_label(ctx, "Location", l) { explorer::columns.show_location = l; explorer::save_columns(); }
-    if item(ctx, "Reset Columns", "") { explorer::reset_columns(); }
-    if item(ctx, "Custom Tags...", "") { dialogs::open(dialogs::CUSTOM_TAGS); }
-    group_label(ctx, "Time of Day");
-    row22(ctx);
-    let times = ["dawn", "day", "sunset", "night"];
-    let labels = ["Dawn", "Day", "Sunset", "Night"];
-    let now = hooks::time_of_day();
-    for name, i in times {
-        if ui::option_label(ctx, labels[i], now == name) && now != name { hooks::set_time_of_day(name); }
-    }
-    var water = hooks::show_water();
-    row22(ctx);
-    if ui::checkbox_label(ctx, "Show Water", water) { hooks::toggle_water(); }
-    separator(ctx);
-    if item(ctx, "Refresh", "F5") { explorer::refresh(); }
+    header(ctx, "View");
+    let size = float2 { theme::menu_w(theme::widest(VIEW_ITEMS, false), ui::text_width(theme::fonts.text, "F5"), true, true),
+                        theme::menu_h(5.0 * TALL + ITEM + 2.0 * SEP) };
+    if !open_menu(ctx, "View", size, true) { return; }
+    if theme::menu_check(ctx, "Dark Theme", s.dark) { set_dark(s, !s.dark); }
+    theme::submenu_item(ctx, SUB_COLUMNS, "Columns", true);
+    theme::submenu_item(ctx, SUB_TAGS, "Custom Tags", true);
+    theme::menu_separator(ctx);
+    theme::submenu_item(ctx, SUB_TIME, "Time of Day", true);
+    if theme::menu_check(ctx, "Show Water", hooks::show_water()) { hooks::toggle_water(); }
+    theme::menu_separator(ctx);
+    if theme::menu_item(ctx, "Refresh", "F5", true) { explorer::refresh(); }
     close_menu(ctx);
 }
+
+let INDEX_ITEMS = ["Load Index", "Build / Update Index", "Cancel Indexing"];
 
 fn index_menu(ctx: ui::Context) {
-    if !open_menu(ctx, "Index", float2 { 220.0, ITEM_H * 3.0 + MENU_PAD }) { return; }
-    if item(ctx, "Load Index", "") { explorer::load_index(); }
-    if item(ctx, "Build / Update Index", "") { explorer::build_index(); }
-    if item(ctx, "Cancel Indexing", "") { hooks::cancel_indexing(); }
+    header(ctx, "Index");
+    let size = float2 { theme::menu_w(theme::widest(INDEX_ITEMS, false), 0.0, false, false), theme::menu_h(3.0 * ITEM) };
+    if !open_menu(ctx, "Index", size, false) { return; }
+    if theme::menu_item(ctx, "Load Index", "", false) { explorer::load_index(); }
+    if theme::menu_item(ctx, "Build / Update Index", "", false) { explorer::build_index(); }
+    if theme::menu_item(ctx, "Cancel Indexing", "", false) { hooks::cancel_indexing(); }
     close_menu(ctx);
 }
 
+let TOOLS_ITEMS = ["Export All Textures...", "Load Hash Names...", "Setup RAD Video Tools (Bink)...", "Export Labels & Colors...",
+                   "Import Labels & Colors...", "Clear Thumbnail Cache"];
+
 fn tools_menu(ctx: ui::Context) {
-    if !open_menu(ctx, "Tools", float2 { 270.0, ITEM_H * 6.0 + SEPARATOR_H * 2.0 + MENU_PAD }) { return; }
-    if item(ctx, "Export All Textures...", "") { explorer::export_all_textures(); }
-    if item(ctx, "Load Hash Names...", "") { explorer::load_hash_names(); }
-    if item(ctx, "Setup RAD Video Tools (Bink)...", "") { hooks::setup_rad_video(); }
-    separator(ctx);
-    if item(ctx, "Export Labels & Colors...", "") { dialogs::open_tag_export(); }
-    if item(ctx, "Import Labels & Colors...", "") { explorer::start_tag_import(); }
-    separator(ctx);
-    if item(ctx, "Clear Thumbnail Cache", "") { hooks::clear_thumbnail_cache(); }
+    header(ctx, "Tools");
+    let size = float2 { theme::menu_w(theme::widest(TOOLS_ITEMS, false), 0.0, false, false), theme::menu_h(6.0 * ITEM + 2.0 * SEP) };
+    if !open_menu(ctx, "Tools", size, false) { return; }
+    if theme::menu_item(ctx, "Export All Textures...", "", false) { explorer::export_all_textures(); }
+    if theme::menu_item(ctx, "Load Hash Names...", "", false) { explorer::load_hash_names(); }
+    if theme::menu_item(ctx, "Setup RAD Video Tools (Bink)...", "", false) { hooks::setup_rad_video(); }
+    theme::menu_separator(ctx);
+    if theme::menu_item(ctx, "Export Labels & Colors...", "", false) { dialogs::open_tag_export(); }
+    if theme::menu_item(ctx, "Import Labels & Colors...", "", false) { explorer::start_tag_import(); }
+    theme::menu_separator(ctx);
+    if theme::menu_item(ctx, "Clear Thumbnail Cache", "", false) { hooks::clear_thumbnail_cache(); }
     close_menu(ctx);
 }
 
 fn settings_menu(ctx: ui::Context) {
-    if !open_menu(ctx, "Settings", float2 { 260.0, ITEM_H * 5.0 + SEPARATOR_H + MENU_PAD }) { return; }
-    if item(ctx, "Keybindings...", "") { dialogs::open(dialogs::KEYBINDINGS); }
-    if item(ctx, "Rename & Color Presets...", "") { dialogs::open_presets(); }
-    if item(ctx, "Changelog...", "") { dialogs::open(dialogs::CHANGELOG); }
-    separator(ctx);
-    if item(ctx, hooks::check_menu_text(), "") { hooks::check_for_updates(); }
-    if hooks::update_found() {
-        if item(ctx, hooks::install_menu_text(), "") { hooks::install_update(); }
-    } else {
-        // Disabled: nothing to install.
-        row22(ctx);
-        ui::label_colored(ctx, str("  ", hooks::install_menu_text()), ui::TEXT_LEFT, theme::pal.subtle);
-    }
+    header(ctx, "Settings");
+    let check = hooks::check_menu_text();
+    let install = hooks::install_menu_text();
+    let labels = ["Keybindings...", "Rename & Color Presets...", "Changelog...", check[..], install[..]];
+    let size = float2 { theme::menu_w(theme::widest(labels, false), 0.0, false, false), theme::menu_h(5.0 * ITEM + SEP) };
+    if !open_menu(ctx, "Settings", size, false) { return; }
+    if theme::menu_item(ctx, "Keybindings...", "", false) { dialogs::open(dialogs::KEYBINDINGS); }
+    if theme::menu_item(ctx, "Rename & Color Presets...", "", false) { dialogs::open_presets(); }
+    if theme::menu_item(ctx, "Changelog...", "", false) { dialogs::open(dialogs::CHANGELOG); }
+    theme::menu_separator(ctx);
+    if theme::menu_item(ctx, check, "", false) { hooks::check_for_updates(); }
+    // Disabled while there is nothing to install.
+    if !hooks::update_found() { theme::menu_disabled(ctx, install, false); }
+    else if theme::menu_item(ctx, install, "", false) { hooks::install_update(); }
     close_menu(ctx);
 }
 
+// The C#'s Menu: on the chrome, 32 high, its items from 2 px in.
 fn menubar(s: State&, ctx: ui::Context) {
+    was_open.clear();
+    was_open.append(now_open);
+    now_open.clear();
+    bar_end = 2.0;
     ui::menubar_begin(ctx);
-    ui::layout_row_static(ctx, MENU_H - 4.0, 64, 6);
+    ui::layout_row_begin(ctx, ui::STATIC, MENU_H, 7);
+    ui::layout_row_push(ctx, 2.0);
+    ui::spacing(ctx, 1);
     file_menu(s, ctx);
     edit_menu(s, ctx);
     view_menu(s, ctx);
     index_menu(ctx);
     tools_menu(ctx);
     settings_menu(ctx);
+    ui::layout_row_end(ctx);
     ui::menubar_end(ctx);
 }
 
-// --- the mode strip ---
+let COLUMN_ITEMS = ["Type", "Size", "Location", "Reset Columns"];
+let TAG_ITEMS = ["Show Custom Names", "Show Color Tags", "Enable All Categories", "Disable All Categories"];
+let TIME_NAMES = ["dawn", "day", "sunset", "night"];
+let TIME_LABELS = ["Dawn", "Day", "Sunset", "Night"];
 
-fn mode_strip(s: State&, ctx: ui::Context, width: f32) {
-    let badge = update_ui::badge();
-    let explorer_mode = s.mode == MODE_EXPLORER;
-    ui::layout_row_begin(ctx, ui::STATIC, TOOLBAR_H - 6.0, MODE_LABELS.len + 12);
+// The menu bar's submenus, after the main window (gui/menu.goose).
+fn submenus(s: State&, ctx: ui::Context) {
+    var size = float2 { theme::menu_w(theme::widest(COLUMN_ITEMS, false), 0.0, true, false), theme::menu_h(3.0 * TALL + SEP + ITEM) };
+    if theme::flyout_begin(ctx, SUB_COLUMNS, size.x, size.y) {
+        let c = explorer::columns;
+        if theme::menu_check(ctx, "Type", c.show_type) { explorer::columns.show_type = !c.show_type; explorer::save_columns(); }
+        if theme::menu_check(ctx, "Size", c.show_size) { explorer::columns.show_size = !c.show_size; explorer::save_columns(); }
+        if theme::menu_check(ctx, "Location", c.show_location) {
+            explorer::columns.show_location = !c.show_location;
+            explorer::save_columns();
+        }
+        theme::menu_separator(ctx);
+        if theme::menu_item(ctx, "Reset Columns", "", true) { explorer::reset_columns(); }
+        theme::flyout_end(ctx);
+    }
+    let tags_w = max(theme::widest(TAG_ITEMS, false), theme::widest(stores::CATEGORY_LABELS, false));
+    size = float2 { theme::menu_w(tags_w, 0.0, true, false), theme::menu_h((2.0 + stores::CATEGORY_KEYS.len) * TALL + 2.0 * ITEM + 2.0 * SEP) };
+    if theme::flyout_begin(ctx, SUB_TAGS, size.x, size.y) {
+        if theme::menu_check(ctx, "Show Custom Names", stores::show_custom_names) { stores::set_show_custom_names(!stores::show_custom_names); }
+        if theme::menu_check(ctx, "Show Color Tags", stores::show_color_tags) { stores::set_show_color_tags(!stores::show_color_tags); }
+        theme::menu_separator(ctx);
+        if theme::menu_item(ctx, "Enable All Categories", "", true) { stores::set_all_categories_enabled(true); }
+        if theme::menu_item(ctx, "Disable All Categories", "", true) { stores::set_all_categories_enabled(false); }
+        theme::menu_separator(ctx);
+        for key, i in stores::CATEGORY_KEYS {
+            let on = stores::category_enabled(key);
+            if theme::menu_check(ctx, stores::CATEGORY_LABELS[i], on) { stores::set_category_enabled(key, !on); }
+        }
+        theme::flyout_end(ctx);
+    }
+    size = float2 { theme::menu_w(theme::widest(TIME_LABELS, false), 0.0, true, false), theme::menu_h(4.0 * TALL) };
+    if theme::flyout_begin(ctx, SUB_TIME, size.x, size.y) {
+        let now = hooks::time_of_day();
+        for name, i in TIME_NAMES {
+            if theme::menu_radio(ctx, TIME_LABELS[i], now == name) && now != name { hooks::set_time_of_day(name); }
+        }
+        theme::flyout_end(ctx);
+    }
+    let rows = edit_rows(s);
+    size = explorer::color_menu_size(false);
+    if theme::flyout_begin(ctx, SUB_COLOR, size.x, size.y) {
+        explorer::color_menu(ctx, rows);
+        theme::flyout_end(ctx);
+    }
+    size = explorer::preset_menu_size(false);
+    if theme::flyout_begin(ctx, SUB_PRESET, size.x, size.y) {
+        explorer::preset_menu(ctx, rows);
+        theme::flyout_end(ctx);
+    }
+    explorer::submenus(ctx);
+    audioview::submenus(ctx);
+    radioview::submenus(ctx);
+}
+
+// --- the toolbar row (the C#'s Border under the menu) ---
+
+// The mode tabs from 4 px in, 2 apart; in Explorer mode its toolbar after a
+// 10 px gap; the update badge and the theme button at the right end.
+fn toolbar_row(s: State&, ctx: ui::Context, width: f32) {
+    let b = theme::space_row(ctx, TOOLBAR_H, 24);
+    ui::fill_rect(ctx, ui::rect(b.x, b.y, b.w, TOOLBAR_H - 1.0), 0.0, theme::pal.chrome);
+    ui::fill_rect(ctx, ui::rect(b.x, b.y + TOOLBAR_H - 1.0, b.w, 1.0), 0.0, theme::pal.border);
+    var x: f32 = 4.0;
     for label, i in MODE_LABELS {
-        ui::layout_row_push(ctx, 96.0);
-        var on = s.mode == i;
-        if ui::widget_is_hovered(ctx) { ui::tooltip(ctx, MODE_TIPS[i]); }
-        if ui::selectable_label(ctx, str(mode_icon(i), "  ", label), ui::TEXT_CENTERED, on) { s.mode = i; }
+        let w = theme::button_w(theme::MODE, mode_icon(i), label);
+        ui::layout_space_push(ctx, ui::rect(x, 3.0, w, 28.0));
+        if theme::mode(ctx, mode_icon(i), label, s.mode == i, MODE_TIPS[i]) { s.mode = i; }
+        x += w + 2.0;
     }
-    let used = 96.0 * MODE_LABELS.len + 10.0;
-    let badge_w: f32 = if badge.len > 0 { ui::text_width(theme::fonts.text, badge) + 44.0 } else { 0.0 };
-    let rest = width - used - badge_w - 32.0 - 40.0;
-    ui::layout_row_push(ctx, 10.0);
-    ui::spacing(ctx, 1);
-    if explorer_mode {
-        ui::layout_row_push(ctx, 30.0);
-        explorer::toolbar(ctx, rest);
-    } else {
-        ui::layout_row_push(ctx, max(0.0, rest));
-        ui::spacing(ctx, 1);
+    x += 8.0;
+    // From the right: the theme button, then the update badge.
+    var right = width - 4.0 - theme::button_w(theme::TOOL, theme_glyph(s), "");
+    let theme_x = right;
+    let badge = update_ui::badge();
+    var badge_w: f32 = 0.0;
+    if badge.len > 0 {
+        badge_w = theme::button_w(theme::COMPACT, icons::DOWNLOAD, badge);
+        right -= (if s.mode == MODE_EXPLORER { 2.0 } else { 4.0 }) + badge_w;
     }
+    if s.mode == MODE_EXPLORER { explorer::toolbar(ctx, x, right - (if badge_w > 0.0 { 6.0 } else { 2.0 })); }
     if badge_w > 0.0 {
-        ui::layout_row_push(ctx, badge_w);
-        if ui::widget_is_hovered(ctx) { ui::tooltip(ctx, update_ui::tip()); }
-        var st = ui::style(ctx).button;
-        st.normal = ui::style_item_color(theme::hex(theme::UPDATE_GREEN));
-        st.hover = ui::style_item_color(theme::hex(theme::UPDATE_GREEN));
-        st.text_normal = ui::rgb(255, 255, 255);
-        st.text_hover = ui::rgb(255, 255, 255);
-        if ui::button_label_styled(ctx, st, str(icons::DOWNLOAD, "  ", badge)) { hooks::install_update(); }
+        ui::layout_space_push(ctx, ui::rect(right, 3.0, badge_w, 28.0));
+        if update_badge(ctx, badge) { hooks::install_update(); }
     }
-    ui::layout_row_push(ctx, 32.0);
-    if ui::widget_is_hovered(ctx) { ui::tooltip(ctx, if s.dark { "Switch to light theme" } else { "Switch to dark theme" }); }
-    if ui::button_label(ctx, if s.dark { icons::SUN } else { icons::MOON }) { set_dark(s, !s.dark); }
-    ui::layout_row_end(ctx);
+    ui::layout_space_push(ctx, ui::rect(theme_x, 3.0, theme::button_w(theme::TOOL, theme_glyph(s), ""), 28.0));
+    if theme::tool(ctx, theme_glyph(s), "", if s.dark { "Switch to light theme" } else { "Switch to dark theme" }, true) {
+        set_dark(s, !s.dark);
+    }
+    ui::layout_space_end(ctx);
+}
+
+fn theme_glyph(s: State&) -> const u8[:] { if s.dark { icons::SUN } else { icons::MOON } }
+
+// The update button: Button.compact in the original's green, white
+// semibold text after the download icon (5 px apart).
+fn update_badge(ctx: ui::Context, badge: const u8[:]) -> bool {
+    let state, slot = ui::widget(ctx);
+    if state == ui::WIDGET_INVALID { return false; }
+    let r = theme::place(slot, theme::COMPACT);
+    let p = theme::press(ctx, r, state == ui::WIDGET_VALID);
+    let green = theme::hex(theme::UPDATE_GREEN);
+    let fill = if p.down { theme::with_alpha(green, 0xb0) } else if p.over { theme::with_alpha(green, 0xd8) } else { green };
+    ui::fill_rect(ctx, ui::rect(r.x + 1.0, r.y + 1.0, r.w - 2.0, r.h - 2.0), 3.0, fill);
+    theme::icon_at(ctx, r.x + theme::COMPACT.side, r, icons::DOWNLOAD, theme::WHITE);
+    theme::text_at(ctx, r.x + theme::COMPACT.side + theme::ICON_BOX + theme::COMPACT.gap, r, badge, theme::fonts.bold, theme::WHITE);
+    if gate::hovering(ctx, r) { theme::show_tip(ctx, update_ui::tip()); }
+    return p.click;
 }
 
 fn status_bar(s: State&, ctx: ui::Context, width: f32) {
     let items = if s.mode == MODE_EXPLORER { explorer::items_text[..] } else { "" };
-    let items_w = ui::text_width(theme::fonts.text, items) + 24.0;
-    ui::layout_row_begin(ctx, ui::STATIC, STATUS_H - 6.0, 2);
-    ui::layout_row_push(ctx, width - items_w - 24.0);
-    let r = ui::widget_bounds(ctx);
-    ui::spacing(ctx, 1);
-    explorer::text_in(ctx, r, game::status, theme::fonts.text, theme::pal.text, false);
-    ui::layout_row_push(ctx, items_w);
-    ui::label_colored(ctx, items, ui::TEXT_RIGHT, theme::pal.subtle);
-    ui::layout_row_end(ctx);
+    let b = theme::space_row(ctx, STATUS_H, 1);
+    ui::fill_rect(ctx, b, 0.0, theme::pal.chrome);
+    ui::fill_rect(ctx, ui::rect(b.x, b.y, b.w, 1.0), 0.0, theme::pal.border);
+    let text_r = ui::rect(b.x, b.y + 1.0, b.w, STATUS_H - 1.0);
+    let items_w = ui::text_width(theme::fonts.text, items);
+    explorer::text_in(ctx, ui::rect(b.x + 8.0, text_r.y, b.w - 16.0 - items_w - 12.0, text_r.h), game::status, theme::fonts.text,
+                      theme::pal.text, false);
+    theme::text_at(ctx, b.x + b.w - 8.0 - items_w, text_r, items, theme::fonts.text, theme::pal.subtle);
+    ui::layout_space_end(ctx);
 }
 
 // A button let go in the frame it went down in (a slow frame) is let go a
@@ -466,6 +563,7 @@ fn input_button(ctx: ui::Context, b: i64, x: i64, y: i64, down: bool, went_down:
 // and the dialog over it.
 fn frame(s: State&, ctx: ui::Context) {
     gate::begin_frame(ctx);
+    theme::tips_frame();
     game::poll();
     if !s.started { start(s); }
     shortcuts(s, ctx);
@@ -479,22 +577,31 @@ fn frame(s: State&, ctx: ui::Context) {
     // While a modal window is open the main window takes no input at all,
     // so Nuklear's own widgets in it stay still too.
     let flags = ui::WINDOW_NO_SCROLLBAR | ui::WINDOW_BACKGROUND | (if modal_open() { ui::WINDOW_NO_INPUT } else { 0 });
+    // The bars and the page sit flush, as the C#'s DockPanel put them: no
+    // padding or gaps in the main window; the page keeps the usual style.
+    var flat = ui::style(ctx);
+    flat.window.padding = float2 { 0.0, 0.0 };
+    flat.window.spacing = float2 { 0.0, 0.0 };
+    flat.window.group_padding = float2 { 0.0, 0.0 };
+    ui::push_style(ctx, flat);
+    theme::flyouts_begin(ctx);
     if ui::begin(ctx, "CrabForge", ui::rect(0.0, 0.0, w, h), flags) {
+        ui::fill_rect(ctx, ui::rect(0.0, 0.0, w, MENU_H), 0.0, theme::pal.chrome);
         menubar(s, ctx);
-        mode_strip(s, ctx, w);
-        let body_h = h - MENU_H - TOOLBAR_H - STATUS_H - 16.0;
-        ui::layout_row_dynamic(ctx, body_h, 1);
+        toolbar_row(s, ctx, w);
+        let page_h = max(1.0, h - MENU_H - TOOLBAR_H - STATUS_H);
+        ui::layout_row_dynamic(ctx, page_h, 1);
         if ui::group_begin(ctx, "page", ui::WINDOW_NO_SCROLLBAR) {
-            let pw = w - 16.0;
-            let ph = body_h - 8.0;
+            ui::pop_style(ctx);
             match s.mode {
-                0 => explorer::draw(ctx, pw, ph),
-                1 => worldview::draw(ctx, pw, ph),
-                2 => pedsview::draw(ctx, pw, ph),
-                3 => audioview::draw(ctx, pw, ph),
-                4 => radioview::draw(ctx, pw, ph),
-                _ => favview::draw(ctx, pw, ph),
+                0 => explorer::draw(ctx, w, page_h),
+                1 => worldview::draw(ctx, w, page_h),
+                2 => pedsview::draw(ctx, w, page_h),
+                3 => audioview::draw(ctx, w, page_h),
+                4 => radioview::draw(ctx, w, page_h),
+                _ => favview::draw(ctx, w, page_h),
             }
+            ui::push_style(ctx, flat);
             ui::group_end(ctx);
         }
         status_bar(s, ctx, w);
@@ -502,6 +609,9 @@ fn frame(s: State&, ctx: ui::Context) {
         explorer::flush_status();
     }
     ui::end(ctx);
+    ui::pop_style(ctx);
+    submenus(s, ctx);
+    theme::flyouts_end(ctx);
     dialogs::poll_folder_picker();
     // The viewer overlay, over the main window; it also runs its thumbnail,
     // export and video polling, so it is called on every frame.

@@ -7,70 +7,102 @@ import gui.stores.changelog;
 import gui.dialogs.common;
 namespace dialogs;
 
-// How many lines ui::label_wrap draws `text` on at `width`, breaking as
-// Nuklear's nk_text_clamp does: a line takes characters while it is
-// narrower than the width, then ends after its last space.
-fn wrapped_lines(f: ui::Font, text: const u8[:], width: f32) -> i64 {
-    var lines = 0;
-    var done = 0;
-    while done < text.len {
-        let rest = text[done..];
-        var len = 0;
-        var after_space = 0;
-        var w: f32 = 0.0;
-        while len < rest.len && w < width {
-            let at = len;
-            len++;
-            while len < rest.len && (rest[len] & 0xc0) == 0x80 { len++; }
-            if rest[at] == ' ' { after_space = len; }
-            // A run's width is the sum of its glyphs' advances, as Nuklear measures it.
-            w += ui::text_width(f, rest[at..len]);
-        }
-        done += if len >= rest.len || after_space == 0 { len } else { after_space };
-        lines++;
-    }
-    return max(lines, 1);
+// A release card's measures (RfCard, CornerRadius 6, Padding 12, Margin
+// 0,0,0,10): the version badge row, then (Spacing 6) its highlights
+// (Margin 2,4,0,0), each a "-" column 14 wide and the text, Margin 0,2.
+let CARD_PAD: f32 = 13.0;
+let CARD_GAP: f32 = 10.0;
+
+// The badge's 11 px line in Cascadia Mono (ascent + descent 2380/2048 em),
+// not our monospace font's taller one, and its Padding 2 above and below.
+fn badge_h() -> f32 { 11.0 * 2380.0 / 2048.0 + 4.0 }
+
+fn highlight_w(card_w: f32) -> f32 { card_w - 2.0 * CARD_PAD - 2.0 - 14.0 }
+
+fn card_h(r: stores::Release, card_w: f32) -> f32 {
+    var h = 2.0 * CARD_PAD + badge_h() + 6.0 + 4.0;
+    for line in stores::HIGHLIGHTS[r.first..r.first + r.count] { h += 4.0 + wrapped_h(theme::fonts.text, line, highlight_w(card_w), LINE_H); }
+    return h;
 }
 
+fn release_card(ctx: ui::Context, r: stores::Release, w: f32) {
+    let h = card_h(r, w);
+    ui::layout_space_begin(ctx, ui::STATIC, h, 64);
+    ui::layout_space_push(ctx, ui::rect(0.0, 0.0, w, h));
+    card(ctx, theme::pal.card, 6.0);
+    // The badge: the version on RfAccent (CornerRadius 4, Padding 6,2), white 11 px mono.
+    let mono = theme::fonts.mono;
+    let bh = badge_h();
+    let bw = ui::text_width(mono, r.version) + 12.0;
+    ui::layout_space_push(ctx, ui::rect(CARD_PAD, CARD_PAD, bw, bh));
+    let bs, br = ui::widget(ctx);
+    if bs != ui::WIDGET_INVALID {
+        ui::fill_rect(ctx, br, 4.0, theme::pal.accent);
+        theme::text_at(ctx, br.x + 6.0, br, r.version, mono, theme::WHITE);
+    }
+    let small = theme::fonts.small;
+    let dw = ui::text_width(small, r.date);
+    ui::layout_space_push(ctx, ui::rect(w - CARD_PAD - dw, CARD_PAD, dw, bh));
+    let ds, dr = ui::widget(ctx);
+    if ds != ui::WIDGET_INVALID { theme::text_at(ctx, dr.x, dr, r.date, small, theme::pal.subtle); }
+    let bold = theme::fonts.semibold13;
+    ui::layout_space_push(ctx, ui::rect(CARD_PAD + bw + 8.0, CARD_PAD, w - 2.0 * CARD_PAD - bw - 8.0 - dw - 4.0, bh));
+    let ts, tr = ui::widget(ctx);
+    if ts != ui::WIDGET_INVALID {
+        var t: u8[>..] = [];
+        fit_text(t, bold, r.title, tr.w);
+        theme::text_at(ctx, tr.x, tr, t, bold, theme::pal.text);
+    }
+    let f = theme::fonts.text;
+    let tw = highlight_w(w);
+    var y = CARD_PAD + bh + 6.0 + 4.0;
+    for line in stores::HIGHLIGHTS[r.first..r.first + r.count] {
+        let lh = wrapped_h(f, line, tw, LINE_H);
+        ui::layout_space_push(ctx, ui::rect(CARD_PAD + 2.0, y + 2.0, 14.0, ui::info(f).height));
+        text(ctx, "-", theme::fonts.bold, theme::pal.accent);
+        ui::layout_space_push(ctx, ui::rect(CARD_PAD + 16.0, y + 2.0, tw, lh));
+        wrapped(ctx, line, f, theme::pal.text, LINE_H);
+        y += lh + 4.0;
+    }
+    ui::layout_space_end(ctx);
+}
+
+// ChangelogDialog.axaml: 540 by 520, a DockPanel (Margin 16): the title and
+// its line (Spacing 2, Margin 0,0,0,12) at the top, Close (Margin 0,12,0,0)
+// at the bottom, the release cards scrolling between.
 fn draw_changelog(ctx: ui::Context, w: f32, h: f32) {
     let dw: f32 = 540.0;
     let dh = min(520.0, h - 40.0);
-    if !begin(ctx, "What's New in CrabForge", w, h, dw, dh) { end_closed(ctx); return; }
-    ui::layout_row_dynamic(ctx, 18.0, 1);
-    subtle(ctx, "Recent highlights, performance improvements, and fixes.");
-    ui::layout_row_dynamic(ctx, dh - 110.0, 1);
-    if ui::group_begin(ctx, "changelog_list", ui::WINDOW_BORDER) {
-        // A highlight's row is as tall as the lines label_wrap breaks it into.
-        let wrap_w = dw - 80.0 - 2.0 * ui::style(ctx).text.padding.x;
-        let line_h = ui::info(theme::fonts.text).height;
+    if !begin_fixed(ctx, "What's New in CrabForge", w, h, dw, dh) { end_closed(ctx); return; }
+    var s = stack(ctx, 16.0, 16.0, dw, 2.0);
+    text_row(ctx, s, "What's New in CrabForge", theme::fonts.title, theme::pal.text);
+    text_row(ctx, s, "Recent highlights, performance improvements, and fixes.", theme::fonts.text, theme::pal.subtle);
+    let list_h = dh - s.y - 12.0 - 12.0 - theme::DIALOG.h - 16.0;
+    let card_w = s.w;
+    var content_h: f32 = 0.0;
+    for r in stores::RELEASES { content_h += card_h(r, card_w) + CARD_GAP; }
+    gap(ctx, 12.0);
+    ui::layout_space_begin(ctx, ui::STATIC, list_h, 1);
+    ui::layout_space_push(ctx, ui::rect(s.x, 0.0, card_w, list_h));
+    let area = ui::widget_bounds(ctx);
+    scroll_wheel(ctx, "changelog_list", area, content_h);
+    var st = ui::style(ctx);
+    st.window.group_padding = float2 { 0.0, 0.0 };
+    ui::push_style(ctx, st);
+    if ui::group_begin(ctx, "changelog_list", ui::WINDOW_NO_SCROLLBAR) {
         for r in stores::RELEASES {
-            ui::layout_row_begin(ctx, ui::STATIC, 20.0, 3);
-            ui::layout_row_push(ctx, 70.0);
-            ui::style_push_font(ctx, theme::fonts.mono);
-            ui::label_colored(ctx, r.version, ui::TEXT_LEFT, theme::pal.accent);
-            ui::style_pop_font(ctx);
-            ui::layout_row_push(ctx, dw - 220.0);
-            bold(ctx, r.title);
-            ui::layout_row_push(ctx, 100.0);
-            ui::style_push_font(ctx, theme::fonts.small);
-            ui::label_colored(ctx, r.date, ui::TEXT_RIGHT, theme::pal.subtle);
-            ui::style_pop_font(ctx);
-            ui::layout_row_end(ctx);
-            for line in stores::HIGHLIGHTS[r.first..r.first + r.count] {
-                ui::layout_row_begin(ctx, ui::STATIC, wrapped_lines(theme::fonts.text, line, wrap_w) * line_h + 3.0, 2);
-                ui::layout_row_push(ctx, 14.0);
-                ui::label_colored(ctx, "-", ui::TEXT_ALIGN_LEFT | ui::TEXT_ALIGN_TOP, theme::pal.accent);
-                ui::layout_row_push(ctx, dw - 80.0);
-                ui::label_wrap(ctx, line);
-                ui::layout_row_end(ctx);
-            }
-            ui::layout_row_dynamic(ctx, 10.0, 1);
-            ui::spacing(ctx, 1);
+            release_card(ctx, r, card_w);
+            gap(ctx, CARD_GAP);
         }
         ui::group_end(ctx);
     }
+    ui::pop_style(ctx);
+    scroll_thumb(ctx, "changelog_list", area, content_h);
+    ui::layout_space_end(ctx);
+    s.y += 12.0 + list_h;
+    s.spacing = 0.0;
     let labels = ["Close"];
-    let b = right_buttons(ctx, dw, "", labels);
+    let b = button_row(ctx, s, 12.0, "", labels, true);
     if b == 0 || escape() || enter() { close(ctx); }
     end(ctx);
 }

@@ -48,9 +48,7 @@ let NIGHT_HOUR: f64 = 23.0;
 let FILTERS = ["All", "Interiors", "Map"];
 let RADII = [700, 1500, 3000, 6000, 16000];
 let RADIUS_LABELS = ["700", "1500", "3000", "6000", "16000"];
-let SIDE_W: f32 = 300.0;
-let ROW_H: f32 = 26.0;
-let HELP = "Left drag: look · Right drag: pan · Wheel: zoom · WASD/ZQSD: move · E/Space: up · C: down · Shift/Ctrl: faster/slower · Speed: move speed";
+let HELP = "Left drag: look · Right drag: pan · Wheel: zoom · WASD/ZQSD: move · E/Space: up · C: down · Shift: faster · Ctrl: slower · Speed: move speed";
 
 let V = render::VIEW_WORLD;
 
@@ -761,66 +759,68 @@ fn open_in_world(entry: i64) -> bool {
 
 fn is_loading() -> bool { loading_place || (streaming && loading.count > 0) }
 
+// The side panel as MainWindow.axaml stacks it: Load world, the search,
+// the filter and radius, Load selected and Cancel, then the places.
 fn side(ctx: ui::Context, h: f32) {
-    ui::layout_row_dynamic(ctx, ROW_H + 2.0, 1);
-    if ui::widget_is_hovered(ctx) { ui::tooltip(ctx, "Fly over the whole map; detail loads as you get closer"); }
+    let x = render::MARGIN;
+    let w = render::SIDE_W - 2.0 * render::MARGIN;
+    let half = (w - render::GAP) * 0.5;
+    let cancel_w = ceil(ui::text_width(theme::fonts.text, "Cancel")) + 16.0;
+    let y_search = render::MARGIN + render::BUTTON_H + render::GAP;
+    let y_combos = y_search + render::BOX_H + render::GAP;
+    let y_load = y_combos + render::BOX_H + render::GAP;
+    let y_speed = y_load + render::BUTTON_H + render::GAP;
+    let top_h = y_speed + render::BOX_H + render::MARGIN;
+    ui::layout_space_begin(ctx, ui::STATIC, top_h, 7);
+
+    ui::layout_space_push(ctx, ui::rect(x, render::MARGIN, w, render::BUTTON_H));
+    if ui::widget_is_hovered(ctx) { theme::show_tip(ctx, "Fly over the whole map; detail loads as you get closer"); }
     if render::accent_button(ctx, "Load world") { load_world(); }
 
-    ui::layout_row_dynamic(ctx, ROW_H, 1);
+    ui::layout_space_push(ctx, ui::rect(x, y_search, w, render::BOX_H));
     if render::search_field(ctx, search, "Search places (house, gas, interior...)") { search_changed_at = gfx::time(); }
 
-    ui::layout_row_begin(ctx, ui::DYNAMIC, ROW_H, 3);
-    ui::layout_row_push(ctx, 0.3);
-    let over_filter = ui::widget_is_hovered(ctx);
-    filter = gate::combo(ctx, FILTERS, filter, 22, float2 { 140.0, 100.0 });
-    render::combo_tip(ctx, over_filter, "Show interiors, map blocks or both");
-    ui::layout_row_push(ctx, 0.3);
-    let over_radius = ui::widget_is_hovered(ctx);
-    let r = gate::combo(ctx, RADIUS_LABELS, radius_index, 22, float2 { 140.0, 140.0 });
-    render::combo_tip(ctx, over_radius, "Map: view distance in metres (game LOD models beyond 300 m)");
-    if r != radius_index {
-        radius_index = r;
+    ui::layout_space_push(ctx, ui::rect(x, y_combos, half, render::BOX_H));
+    theme::combo_box(ctx, FILTERS, filter, "Show interiors, map blocks or both");
+    ui::layout_space_push(ctx, ui::rect(x + half + render::GAP, y_combos, half, render::BOX_H));
+    if theme::combo_box(ctx, RADIUS_LABELS, radius_index, "Map: view distance in metres (game LOD models beyond 300 m)") {
         if streaming { evict(); pump(); }
     }
-    ui::layout_row_push(ctx, 0.4);
-    render::speed_combo(ctx);
-    ui::layout_row_end(ctx);
 
-    ui::layout_row_begin(ctx, ui::DYNAMIC, ROW_H, 2);
-    ui::layout_row_push(ctx, 0.75);
+    ui::layout_space_push(ctx, ui::rect(x, y_load, w - render::GAP - cancel_w, render::BUTTON_H));
     if ui::button_label(ctx, "Load selected") { load_place(selected); }
-    ui::layout_row_push(ctx, 0.25);
+    ui::layout_space_push(ctx, ui::rect(x + w - cancel_w, y_load, cancel_w, render::BUTTON_H));
     let busy = loading_place;
     if !busy { theme::disable_begin(ctx); }
     if ui::button_label(ctx, "Cancel") { cancel_load(); }
     if !busy { theme::disable_end(ctx); }
-    ui::layout_row_end(ctx);
 
-    let list_h = max(40.0, h - (ROW_H + 2.0) - 3.0 * ROW_H - 20.0 - 5.0 * 4.0 - 12.0);
+    // Not in the C#: the movement speed every 3D view has here, under its controls.
+    ui::layout_space_push(ctx, ui::rect(x, y_speed, w, render::BOX_H));
+    render::speed_combo(ctx);
+    ui::layout_space_end(ctx);
+
+    let list_h = max(theme::ROW_H, h - top_h - render::FOOTER_H);
     ui::layout_row_dynamic(ctx, list_h, 1);
     let ix .= game::ix;
-    let lv, open = ui::list_view_begin(ctx, "world_places", 0, render::list_row_height(), places.len);
+    let lv, open = theme::list_begin(ctx, "world_places", places.len);
     if open {
-        let kind_w = render::kind_width(["Interior", "Map"]);
-        let avail = ui::window_get_content_region(ctx).w;
         for i in lv.begin..lv.end {
             let row = places[i];
             let e = ix.entries[row];
             let interior = e.tag == "it";
-            let picked, twice = render::list_row(ctx, avail, kind_w, if interior { icons::HOUSE } else { icons::MAP },
-                                                 index::name(ix, e), if interior { "Interior" } else { "Map" }, row == selected);
+            let picked, twice = render::list_row(ctx, if interior { icons::HOUSE } else { icons::MAP }, index::name(ix, e),
+                                                 if interior { "Interior" } else { "Map" }, row == selected);
             if picked { selected = row; }
             if twice { load_place(row); }
         }
-        ui::list_view_end(ctx);
+        theme::list_end(ctx);
     }
-    ui::layout_row_dynamic(ctx, 20.0, 1);
-    ui::label_colored(ctx, list_info, ui::TEXT_LEFT, theme::pal.subtle);
+    render::list_footer(ctx, list_info);
 }
 
 fn overlays(ctx: ui::Context, r: ui::Rect) {
-    let v = render::views[V];
-    if streaming || v.chunks > 0 || v.has_single { render::stats_box(ctx, r, v.stats); }
+    render::stats_box(ctx, r, render::views[V].stats);
     if is_loading() { render::busy_bar(ctx, r); }
     render::info_bar(ctx, r, scene_info, HELP);
 }
@@ -838,15 +838,19 @@ fn draw(ctx: ui::Context, w: f32, h: f32) {
     }
     if streaming && in_flight() < MAX_INFLIGHT && gfx::time() - pumped_at > 0.25 { pump(); }
 
-    let row_h = max(1.0, h - 10.0);
-    ui::layout_row_begin(ctx, ui::STATIC, row_h, 2);
-    ui::layout_row_push(ctx, SIDE_W);
+    let page = render::page_style(ctx);
+    ui::push_style(ctx, page);
+    ui::layout_row_begin(ctx, ui::STATIC, h, 3);
+    ui::layout_row_push(ctx, render::SIDE_W);
     if ui::group_begin(ctx, "world_side", ui::WINDOW_NO_SCROLLBAR) {
-        side(ctx, row_h);
+        side(ctx, h);
         ui::group_end(ctx);
     }
-    ui::layout_row_push(ctx, max(1.0, w - SIDE_W - 16.0));
+    ui::layout_row_push(ctx, render::SPLIT_W);
+    render::splitter(ctx);
+    ui::layout_row_push(ctx, max(1.0, w - render::SIDE_W - render::SPLIT_W));
     let r = render::view_widget(ctx, V);
     ui::layout_row_end(ctx);
+    ui::pop_style(ctx);
     overlays(ctx, r);
 }

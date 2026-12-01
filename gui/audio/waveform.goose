@@ -6,6 +6,7 @@ import std;
 import math;
 import ui;
 import gui.gate;
+import gui.theme;
 namespace audioplay;
 
 let BIN_COUNT = 512;
@@ -62,12 +63,24 @@ fn hex_rgba(v: u32, a: i64) -> ui::Color { ui::rgba((v >> 16) & 0xff, (v >> 8) &
 // `id` tells this waveform's drags from another's (SCRUB_*).
 fn waveform(ctx: ui::Context, wave: const Bin[:], progress: f64, h: f32, id: i64 = SCRUB_WAVE) -> f64, bool {
     ui::layout_row_dynamic(ctx, h, 1);
+    return waveform_here(ctx, wave, progress, id);
+}
+
+// The waveform in the next widget's place, wherever the caller put it.
+fn waveform_here(ctx: ui::Context, wave: const Bin[:], progress: f64, id: i64 = SCRUB_WAVE) -> f64, bool {
     let state, r = ui::widget(ctx);
     guard state != ui::WIDGET_INVALID && r.w > 2.0 && r.h > 2.0 else { return -1.0, false; }
-    ui::fill_rect(ctx, r, 4.0, hex_rgba(0x141418, 255));
-    ui::stroke_rect(ctx, r, 4.0, 1.0, hex_rgba(0x333338, 255));
+    // The C#'s 1 px #333338 pen straddles the control's edge, which clips its
+    // outer half: the edge pixels are half border, half background.
+    ui::fill_rect(ctx, r, 4.0, hex_rgba(0x232328, 255));
+    ui::fill_rect(ctx, ui::rect(r.x + 1.0, r.y + 1.0, r.w - 2.0, r.h - 2.0), 3.0, hex_rgba(0x141418, 255));
     let mid = r.y + r.h * 0.5;
-    ui::stroke_line(ctx, r.x + 1.0, mid, r.x + r.w - 1.0, mid, 1.0, ui::rgba(255, 255, 255, 0x45));
+    // The zero line's 1 px pen centred on `mid`: on a whole pixel it lies half
+    // in each of the rows around it.
+    let zero_top = mid - 0.5;
+    let zf = zero_top - floor(zero_top);
+    ui::fill_rect(ctx, ui::rect(r.x + 1.0, floor(zero_top), r.w - 2.0, 1.0), 0.0, ui::rgba(255, 255, 255, round(0x45 * (1.0 - zf)) as! i64));
+    if zf > 0.0 { ui::fill_rect(ctx, ui::rect(r.x + 1.0, floor(zero_top) + 1.0, r.w - 2.0, 1.0), 0.0, ui::rgba(255, 255, 255, round(0x45 * zf) as! i64)); }
 
     let p = clamp(progress, 0.0, 1.0);
     if wave.len > 0 {
@@ -90,12 +103,15 @@ fn waveform(ctx: ui::Context, wave: const Bin[:], progress: f64, h: f32, id: i64
             var top = mid - hi * amp;
             var bot = mid - lo * amp;
             if bot - top < 1.0 { top = mid - 0.5; bot = mid + 0.5; }
+            // The C#'s 1.2 px pens centred on a pixel column cover it whole;
+            // Nuklear's anti-aliased line that thin would only tint it.
+            let col = floor(r.x + x);
             let peak = if played { hex_rgba(0x3b82f6, 255) } else { hex_rgba(0x4b6399, 255) };
-            ui::stroke_line(ctx, r.x + x, top, r.x + x, bot, 1.2, peak);
+            column(ctx, col, top, bot, peak);
             let rms_px = rms * amp;
             if rms_px >= 1.0 {
                 let fill = if played { hex_rgba(0x93c5fd, 255) } else { hex_rgba(0x6e86bc, 255) };
-                ui::stroke_line(ctx, r.x + x, mid - rms_px, r.x + x, mid + rms_px, 1.2, fill);
+                column(ctx, col, mid - rms_px, mid + rms_px, fill);
             }
         }
         if progress > 0.001 {
@@ -104,6 +120,22 @@ fn waveform(ctx: ui::Context, wave: const Bin[:], progress: f64, h: f32, id: i64
     }
     return scrub(ctx, id, state, r, wave.len > 0, "Click or drag waveform to seek");
 }
+
+// One pixel column of `c` from `top` to `bot`, its ends as much covered as
+// the line reaches into them, as the C#'s anti-aliased pen ends are.
+fn column(ctx: ui::Context, x: f32, top: f32, bot: f32, c: ui::Color) {
+    let t = ceil(top);
+    let b = floor(bot);
+    if b < t {
+        ui::fill_rect(ctx, ui::rect(x, b, 1.0, 1.0), 0.0, cover(c, bot - top));
+        return;
+    }
+    if t > top { ui::fill_rect(ctx, ui::rect(x, t - 1.0, 1.0, 1.0), 0.0, cover(c, t - top)); }
+    if b > t { ui::fill_rect(ctx, ui::rect(x, t, 1.0, b - t), 0.0, c); }
+    if bot > b { ui::fill_rect(ctx, ui::rect(x, b, 1.0, 1.0), 0.0, cover(c, bot - b)); }
+}
+
+fn cover(c: ui::Color, part: f32) -> ui::Color { ui::rgba(c.r, c.g, c.b, round(c.a * part) as! i64) }
 
 // Press inside starts a scrub; it follows the mouse until the button lifts.
 fn scrub(ctx: ui::Context, id: i64, state: i64, r: ui::Rect, enabled: bool, tip: const u8[:]) -> f64, bool {
@@ -115,7 +147,7 @@ fn scrub(ctx: ui::Context, id: i64, state: i64, r: ui::Rect, enabled: bool, tip:
             scrubbing = id;
             return ratio, false;
         }
-        if state == ui::WIDGET_VALID && gate::hovering(ctx, r) { ui::tooltip(ctx, tip); }
+        if state == ui::WIDGET_VALID && gate::hovering(ctx, r) { theme::show_tip(ctx, tip); }
         return -1.0, false;
     }
     if ui::input_is_mouse_down(ctx, ui::BUTTON_LEFT) { return ratio, false; }

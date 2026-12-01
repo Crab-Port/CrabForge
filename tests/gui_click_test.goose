@@ -23,6 +23,7 @@ import gui.explorer.state;
 import gui.explorer.rows;
 import gui.viewer.viewer;
 import gui.radio.model;
+import gui.pages.favorites;
 import gui.audio.pane;
 import tests.check;
 namespace gui_click_test;
@@ -97,6 +98,16 @@ fn click_at(s: app::State&, ctx: ui::Context, x: f32, y: f32) {
 
 fn click(s: app::State&, ctx: ui::Context) { click_at(s, ctx, CX, CY); }
 
+// A right click at (x, y).
+fn right_click_at(s: app::State&, ctx: ui::Context, x: f32, y: f32) {
+    gfx::inject_mouse(x, y, 0, false);
+    frame(s, ctx);
+    gfx::inject_mouse(x, y, gfx::MOUSE_RIGHT, true);
+    frame(s, ctx);
+    gfx::inject_mouse(x, y, gfx::MOUSE_RIGHT, false);
+    frames(s, ctx, 2);
+}
+
 // Ctrl and a key, pressed and let go.
 fn ctrl_key(s: app::State&, ctx: ui::Context, key: const u8[:]) {
     gfx::inject_key("Left Ctrl", true);
@@ -107,14 +118,22 @@ fn ctrl_key(s: app::State&, ctx: ui::Context, key: const u8[:]) {
     frames(s, ctx, 2);
 }
 
-// The viewer window's close button: its window keeps a 28 unit margin on
-// the screen, and the button ends its title bar.
-let CLOSE_X: f32 = 1356.0;
-let CLOSE_Y: f32 = 40.0;
+// The middle of the viewer window's close button, which ends its title bar
+// (Nuklear puts it header padding in from the right, as high as the bar
+// less that padding), on the window centred on the screen.
+fn close_button(ctx: ui::Context) -> float2 {
+    let frame = dialogs::window_frame(ctx);
+    let r = viewer::window_rect(frame, W, H);
+    let hs = ui::style(ctx).window.header;
+    let b = ui::style(ctx).window.border;
+    let head = frame.y - 2.0 * b;
+    let bw = head - 2.0 * hs.padding.y;
+    return float2 { r.x + r.w - b - hs.padding.x - bw * 0.5, r.y + b + head * 0.5 };
+}
 
 // The Favorites mode button of the mode strip, a Nuklear widget of the main window.
-let FAV_X: f32 = 550.0;
-let FAV_Y: f32 = 42.0;
+let FAV_X: f32 = 430.0;
+let FAV_Y: f32 = 49.0;
 
 // The middle of the list's first row and of the tree's; the rows below
 // follow a row pitch apart.
@@ -134,18 +153,22 @@ let RADIO_SORT_X: f32 = 1000.0;
 let RADIO_SORT_Y: f32 = 78.0;
 let PLAYLIST_KIND_X: f32 = 1290.0;
 let PLAYLIST_KIND_Y: f32 = 87.0;
+// Where Audio's context menu is opened: over its list, low enough for the
+// submenu to open beside it.
+let MENU_X: f32 = 700.0;
+let MENU_Y: f32 = 300.0;
 
 // Nuklear's own widgets: the theme button at the end of the mode strip, the
-// View menu and its Custom Tags item.
-let THEME_X: f32 = 1371.0;
-let THEME_Y: f32 = 41.0;
-let VIEW_X: f32 = 156.0;
-let VIEW_Y: f32 = 13.0;
-let CUSTOM_TAGS_X: f32 = 190.0;
-let CUSTOM_TAGS_Y: f32 = 191.0;
+// Settings menu and its Keybindings item.
+let THEME_X: f32 = 1381.0;
+let THEME_Y: f32 = 49.0;
+let SETTINGS_X: f32 = 212.0;
+let SETTINGS_Y: f32 = 16.0;
+let KEYBINDINGS_X: f32 = 240.0;
+let KEYBINDINGS_Y: f32 = 48.0;
 
 // The edge between the list's Name and Type headers.
-let TYPE_EDGE_X: f32 = 945.0;
+let TYPE_EDGE_X: f32 = 958.0;
 let HEADER_Y: f32 = 107.0;
 
 // Before Props in the Categories list, one entry each.
@@ -211,9 +234,9 @@ fn quick_nuklear_clicks(s: app::State&, ctx: ui::Context) {
     check::eq(s.dark, !dark, "a Nuklear button takes a click pressed and released in one frame");
     quick_click_at(s, ctx, THEME_X, THEME_Y);
     check::eq(s.dark, dark, "and the next one");
-    quick_click_at(s, ctx, VIEW_X, VIEW_Y);
-    quick_click_at(s, ctx, CUSTOM_TAGS_X, CUSTOM_TAGS_Y);
-    check::eq(dialogs::active, dialogs::CUSTOM_TAGS, "so do a menu and its item: View > Custom Tags opens its dialog");
+    quick_click_at(s, ctx, SETTINGS_X, SETTINGS_Y);
+    quick_click_at(s, ctx, KEYBINDINGS_X, KEYBINDINGS_Y);
+    check::eq(dialogs::active, dialogs::KEYBINDINGS, "so do a menu and its item: Settings > Keybindings opens its dialog");
     dialogs::close(ctx);
     frames(s, ctx, 2);
 }
@@ -289,6 +312,43 @@ fn combo_opens(s: app::State&, ctx: ui::Context, x: f32, y: f32, what: const u8[
     check::that(gate::blocked(below), str(what, " opens on a click while its tooltip shows"));
     click_at(s, ctx, 700.0, 600.0);
     check::that(!gate::blocked(below), str(what, " closes on a click outside it"));
+}
+
+// Audio's context menu opens its Set Color submenu (a flyout drawn after
+// the main window, gui/menu.goose) while the pointer is on its item, and
+// the flyout shows its items: its place is drawn and covered at the gate.
+fn audio_submenu(s: app::State&, ctx: ui::Context) {
+    s.mode = app::MODE_AUDIO;
+    frames(s, ctx, 3);
+    right_click_at(s, ctx, MENU_X, MENU_Y);
+    // Open, Reveal, Export, a separator, Rename, then Set Color; 5 px in from the top.
+    let item_y = MENU_Y + theme::MENU_EDGE + 4.0 * theme::CONTEXT_ITEM_H + theme::MENU_SEPARATOR_H + theme::CONTEXT_ITEM_H * 0.5;
+    gfx::inject_mouse(MENU_X + 40.0, item_y, 0, false);
+    frames(s, ctx, 3);
+    check::eq(theme::sub_id, 20, "Audio's right-click menu opens its Set Color submenu under the pointer");
+    let b = theme::sub_bounds;
+    check::that(b.w > 0.0 && b.h > 0.0 && gate::blocked(float2 { b.x + b.w * 0.5, b.y + 10.0 }),
+                "and the submenu shows its items over the page");
+    click_at(s, ctx, MENU_X, 840.0);
+    check::eq(theme::sub_id, 0, "a click outside closes the menu and its submenu");
+    s.mode = app::MODE_EXPLORER;
+    frames(s, ctx, 2);
+}
+
+// Escape closes an open Fluent combo box (theme::combo_box: Favorites'
+// type filter), and the page under it keeps its mode.
+fn combo_escape(s: app::State&, ctx: ui::Context) {
+    s.mode = app::MODE_FAVORITES;
+    frames(s, ctx, 3);
+    let b = favview::filter_box;
+    let below = float2 { b.x + b.w * 0.5, b.y + b.h + 30.0 };
+    click_at(s, ctx, b.x + b.w * 0.5, b.y + b.h * 0.5);
+    check::that(gate::blocked(below), "Favorites' type filter opens on a click");
+    tap(s, ctx, "Escape");
+    check::that(!gate::blocked(below), "Escape closes the open combo box");
+    check::eq(s.mode, app::MODE_FAVORITES, "and the page under it stays");
+    s.mode = app::MODE_EXPLORER;
+    frames(s, ctx, 2);
 }
 
 fn combos_open(s: app::State&, ctx: ui::Context) {
@@ -377,11 +437,12 @@ fn run() {
     viewer::edit_favorite();
     frames(s, ctx, 3);
     check::that(dialogs::is_open(), "the viewer opens its favorite dialog");
-    click_at(s, ctx, CLOSE_X, CLOSE_Y);
+    let close = close_button(ctx);
+    click_at(s, ctx, close.x, close.y);
     check::that(viewer::is_open(), "while its dialog is open the viewer's close button does nothing");
     dialogs::close(ctx);
     frames(s, ctx, 2);
-    click_at(s, ctx, CLOSE_X, CLOSE_Y);
+    click_at(s, ctx, close.x, close.y);
     check::that(!viewer::is_open(), "with the dialog closed the same click closes the viewer");
     frames(s, ctx, 2);
     click(s, ctx);
@@ -391,6 +452,8 @@ fn run() {
     quick_clicks(s, ctx);
     double_click_folder(s, ctx);
     combos_open(s, ctx);
+    audio_submenu(s, ctx);
+    combo_escape(s, ctx);
     quick_nuklear_clicks(s, ctx);
     held_drag(s, ctx);
     held_tree_arrow(s, ctx);

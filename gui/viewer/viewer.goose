@@ -106,8 +106,19 @@ var lookup = index::ModelLookup {};
 var lookup_generation: i64 = -1;
 
 let WIN = "viewer";
-let TOOLBAR_H: f32 = 30.0;
-let BOTTOM_H: f32 = 24.0;
+// ViewerWindow's measures: a 1000 by 720 window, at least 480 by 320; the
+// toolbar (Padding 4,3 round 28 px tools, 50 px where the volume slider
+// is) over a 1 px rule; the info bar (Padding 8,3) under one; the
+// StackPanels' Spacing 2 between tools.
+let WIN_W: f32 = 1000.0;
+let WIN_H: f32 = 720.0;
+let WIN_MIN_W: f32 = 480.0;
+let WIN_MIN_H: f32 = 320.0;
+let BAR_PAD: f32 = 3.0;
+let TOOLS_H: f32 = 28.0;
+let SLIDER_TOOLS_H: f32 = 50.0;
+let INFO_H: f32 = 22.0;
+let TOOL_SPACING: f32 = 2.0;
 let FAV_PURPOSE: i64 = 7701;
 let RENAME_PURPOSE: i64 = 7702;
 
@@ -162,12 +173,17 @@ fn show_text(title: const u8[:], info_line: const u8[:], text: const u8[:]) {
     show(0);
 }
 
+// Escape, from inside the window being built, leaves the closing of its
+// Nuklear window until after ui::end, as the ui layer requires.
+var building = false;
+var close_after_end = false;
+
 fn close_viewer(ctx: ui::Context) {
     shown = false;
     gen++;
     stop_viewer_audio();
     cleanup_video();
-    ui::window_close(ctx, WIN);
+    if building { close_after_end = true; } else { ui::window_close(ctx, WIN); }
     was_closed = true;
 }
 
@@ -723,150 +739,197 @@ fn take_dialog_answers() {
     }
 }
 
-// A toolbar button with a glyph and text; `on` draws it latched.
-fn tool(ctx: ui::Context, w: f32, glyph: const u8[:], text: const u8[:], tip: const u8[:], enabled: bool) -> bool {
-    ui::layout_row_push(ctx, w);
-    if !enabled { theme::disable_begin(ctx); }
-    if tip.len > 0 && ui::widget_is_hovered(ctx) { ui::tooltip(ctx, tip); }
-    let label = if text.len > 0 { str(glyph, "  ", text) } else { str(glyph) };
-    let hit = ui::button_label(ctx, label);
-    if !enabled { theme::disable_end(ctx); }
-    return hit && enabled;
+// The toolbar's next place: its StackPanels lay tools TOOL_SPACING apart,
+// each with its margins, as high as the bar's inside (or `h`, centred in it).
+struct Bar { x: f32, h: f32, first: bool }
+
+fn bar_slot(ctx: ui::Context, b: Bar&, margin_left: f32, w: f32, margin_right: f32, h: f32 = 0.0) {
+    if !b.first { b.x += TOOL_SPACING; }
+    b.first = false;
+    b.x += margin_left;
+    let sh = if h > 0.0 { h } else { b.h };
+    ui::layout_space_push(ctx, ui::rect(b.x, BAR_PAD + (b.h - sh) * 0.5, w, sh));
+    b.x += w + margin_right;
 }
 
-fn toggle(ctx: ui::Context, w: f32, text: const u8[:], on: bool&, tip: const u8[:]) -> bool {
-    ui::layout_row_push(ctx, w);
-    if tip.len > 0 && ui::widget_is_hovered(ctx) { ui::tooltip(ctx, tip); }
-    let before = on;
-    ui::selectable_label(ctx, text, ui::TEXT_CENTERED, on);
-    return before != on;
+// The second StackPanel (Margin 8,0,0,0) starts its own spacing.
+fn bar_group(b: Bar&) {
+    b.x += 8.0;
+    b.first = true;
 }
 
-fn check(ctx: ui::Context, w: f32, text: const u8[:], on: bool&, tip: const u8[:]) -> bool {
-    ui::layout_row_push(ctx, w);
-    if tip.len > 0 && ui::widget_is_hovered(ctx) { ui::tooltip(ctx, tip); }
-    let before = on;
-    ui::checkbox_label(ctx, text, on);
-    return before != on;
+fn bar_tool(ctx: ui::Context, b: Bar&, margin: f32, icon: const u8[:], label: const u8[:], tip: const u8[:],
+            enabled: bool) -> bool {
+    bar_slot(ctx, b, margin, theme::button_w(theme::TOOL, icon, label), 0.0);
+    return theme::tool(ctx, icon, label, tip, enabled);
 }
 
-fn text_cell(ctx: ui::Context, w: f32, text: const u8[:], color: ui::Color, mono: bool) {
-    ui::layout_row_push(ctx, w);
-    if mono { ui::style_push_font(ctx, theme::fonts.mono); }
-    ui::label_colored(ctx, text, ui::TEXT_LEFT, color);
-    if mono { ui::style_pop_font(ctx); }
+fn bar_check(ctx: ui::Context, b: Bar&, margin: f32, label: const u8[:], on: bool&, tip: const u8[:]) -> bool {
+    bar_slot(ctx, b, margin, theme::checkbox_w(label), margin);
+    return theme::checkbox(ctx, label, on, tip);
 }
 
-fn gap(ctx: ui::Context, w: f32) { ui::layout_row_push(ctx, w); ui::spacer(ctx); }
+fn bar_pill(ctx: ui::Context, b: Bar&, margin_left: f32, w: f32, margin_right: f32, label: const u8[:], on: bool,
+            tip: const u8[:]) -> bool {
+    bar_slot(ctx, b, margin_left, if w > 0.0 { w } else { theme::button_w(theme::PILL, "", label) }, margin_right);
+    return theme::pill(ctx, "", label, on, tip);
+}
 
-fn volume_controls(ctx: ui::Context) {
-    gap(ctx, 8.0);
+// A subtle 11 px monospace TextBlock, `w` wide when given (else its text's width).
+fn bar_text(ctx: ui::Context, b: Bar&, margin_left: f32, text: const u8[:], w: f32, margin_right: f32) {
+    let f = theme::fonts.mono;
+    bar_slot(ctx, b, margin_left, if w > 0.0 { w } else { ui::text_width(f, text) }, margin_right);
+    let state, r = ui::widget(ctx);
+    if state != ui::WIDGET_INVALID { theme::text_at(ctx, r.x, r, text, f, theme::pal.subtle); }
+}
+
+// FavoriteButton: the amber star, then the favorite's name (at most 180
+// px, cut with an ellipsis) when the item is one.
+fn favorite_button(ctx: ui::Context, b: Bar&) {
+    let fav = is_favorite();
+    var label: u8[>..] = [];
+    if fav { favorite_label(label); }
+    let f = theme::fonts.text;
+    var shown_label: u8[>..] = [];
+    if fav { audioplay::fit(shown_label, f, label, 180.0); }
+    let k = theme::TOOL;
+    let text_w = if shown_label.len > 0 { 6.0 + ui::text_width(f, shown_label) } else { 0.0 };
+    bar_slot(ctx, b, 0.0, 2.0 * k.side + theme::ICON_BOX + text_w, 0.0);
+    let state, slot = ui::widget(ctx);
+    guard state != ui::WIDGET_INVALID else { return; }
+    let r = theme::place(slot, k);
+    let p = theme::press(ctx, r, state == ui::WIDGET_VALID);
+    if p.over { ui::fill_rect(ctx, r, k.radius, theme::base(if p.down { theme::BASE_MEDIUM_LOW } else { theme::LIST_LOW })); }
+    theme::icon_at(ctx, r.x + k.side, r, icons::STAR, audioplay::color_of(audioplay::AMBER, if fav { 255 } else { 160 }));
+    theme::text_at(ctx, r.x + k.side + theme::ICON_BOX + 6.0, r, shown_label, f, theme::pal.text);
+    if p.over {
+        if fav { theme::show_tip(ctx, str("Favorite: ", label, " (click or Ctrl+D to edit)")); }
+        else { theme::show_tip(ctx, "Add to Favorites (Ctrl+D)"); }
+    }
+    if p.click { edit_favorite(); }
+}
+
+// The mute button, the 96 px volume slider and its percentage (Width 36).
+fn volume_controls(ctx: ui::Context, b: Bar&) {
     let silent = audioplay::muted || audioplay::volume_percent < 0.5;
-    if tool(ctx, 28.0, if silent { icons::VOLUME_X } else { icons::VOLUME_2 }, "", "Mute / Unmute (M)", true) {
+    if bar_tool(ctx, b, 8.0, if silent { icons::VOLUME_X } else { icons::VOLUME_2 }, "", "Mute / Unmute (M)", true) {
         audioplay::toggle_mute();
     }
-    ui::layout_row_push(ctx, 96.0);
+    bar_slot(ctx, b, 4.0, 96.0, 4.0);
     var v = audioplay::volume_percent;
-    if ui::widget_is_hovered(ctx) { ui::tooltip(ctx, "Volume"); }
+    if ui::widget_is_hovered(ctx) { theme::show_tip(ctx, "Volume"); }
     if ui::slider_float(ctx, 0.0, v, 100.0, 1.0) { audioplay::set_volume_percent(v); }
     var t: u8[>..] = [];
     audioplay::volume_text(t);
-    text_cell(ctx, 40.0, t, theme::pal.subtle, true);
+    bar_text(ctx, b, 0.0, t, 36.0, 0.0);
 }
 
 fn toolbar(ctx: ui::Context, w: f32) {
-    ui::layout_row_begin(ctx, ui::STATIC, TOOLBAR_H - 6.0, 32);
-    if tool(ctx, 96.0, icons::DOWNLOAD, "Export...", "Export (Ctrl+S)", mode != MODE_NONE) { begin_export(); }
-    if can_favorite() {
-        let fav = is_favorite();
-        var label: u8[>..] = [];
-        if fav { favorite_label(label); }
-        var tip: u8[>..] = [];
-        if fav { format(tip, "Favorite: ", label, " (click or Ctrl+D to edit)"); } else { tip.append("Add to Favorites (Ctrl+D)"); }
-        let font = ui::font(ctx);
-        let lw = if fav { min(180.0, ui::text_width(font, label)) + 12.0 } else { 0.0 };
-        ui::layout_row_push(ctx, 30.0 + lw);
-        if ui::widget_is_hovered(ctx) { ui::tooltip(ctx, tip); }
-        var s: u8[>..] = [];
-        audioplay::fit(s, font, label, 180.0);
-        let glyph_color = audioplay::color_of(audioplay::AMBER, if fav { 255 } else { 160 });
-        let state, r = ui::widget(ctx);
-        if state != ui::WIDGET_INVALID {
-            let over = state == ui::WIDGET_VALID && gate::hovering(ctx, r);
-            if over { ui::fill_rect(ctx, r, 3.0, theme::pal.hover); }
-            text_at(ctx, r, r.x + 8.0, icons::STAR, font, glyph_color);
-            if fav { text_at(ctx, r, r.x + 28.0, s, font, theme::pal.text); }
-            if over && gate::click_in(ctx, ui::BUTTON_LEFT, r) { edit_favorite(); }
-        }
+    let inner = if mode == MODE_AUDIO || mode == MODE_VIDEO { SLIDER_TOOLS_H } else { TOOLS_H };
+    let h = inner + 2.0 * BAR_PAD;
+    ui::layout_space_begin(ctx, ui::STATIC, h + 1.0, 64);
+    defer ui::layout_space_end(ctx);
+    ui::layout_space_push(ctx, ui::rect(0.0, 0.0, w, h + 1.0));
+    let state, r = ui::widget(ctx);
+    if state != ui::WIDGET_INVALID {
+        ui::fill_rect(ctx, ui::rect(r.x, r.y, r.w, h), 0.0, theme::pal.chrome);
+        ui::fill_rect(ctx, ui::rect(r.x, r.y + h, r.w, 1.0), 0.0, theme::pal.border);
     }
+    var b = Bar { x: 4.0, h: inner, first: true };
+    if bar_tool(ctx, b, 0.0, icons::DOWNLOAD, "Export...", "Export (Ctrl+S)", mode != MODE_NONE) { begin_export(); }
+    if can_favorite() { favorite_button(ctx, b); }
     if items.len > 1 {
-        if tool(ctx, 28.0, icons::CHEVRON_LEFT, "", "Previous file (Left / PageUp)", current > 0) { navigate_by(-1); }
+        if bar_tool(ctx, b, 0.0, icons::CHEVRON_LEFT, "", "Previous file (Left / PageUp)", current > 0) { navigate_by(-1); }
         var pos: u8[>..] = [];
         index::format_n0(pos, current + 1);
         pos.append(" / ");
         index::format_n0(pos, items.len);
-        text_cell(ctx, ui::text_width(theme::fonts.mono, pos) + 10.0, pos, theme::pal.subtle, true);
-        if tool(ctx, 28.0, icons::CHEVRON_RIGHT, "", "Next file (Right / PageDown)", current < items.len - 1) { navigate_by(1); }
+        bar_text(ctx, b, 4.0, pos, 0.0, 4.0);
+        if bar_tool(ctx, b, 0.0, icons::CHEVRON_RIGHT, "", "Next file (Right / PageDown)", current < items.len - 1) {
+            navigate_by(1);
+        }
     }
-    gap(ctx, 8.0);
+    bar_group(b);
     match mode {
         MODE_MODEL => {
             let v .= render::views[render::VIEW_MODEL];
-            if tool(ctx, 104.0, icons::ROTATE_CCW, "Reset View", "Reset camera to default (double-click)", true) {
+            if bar_tool(ctx, b, 0.0, icons::ROTATE_CCW, "Reset View", "Reset camera to default (double-click)", true) {
                 render::reset_view(v.cam, true);
                 status.clear();
                 status.append("Reset 3D camera to default.");
             }
-            check(ctx, 104.0, "Lock Camera", v.cam.lock_camera, "Keep current camera rotation & zoom when switching 3D assets");
-            check(ctx, 92.0, "Wireframe", v.wireframe, "Toggle wireframe mesh view");
-            ui::layout_row_push(ctx, 104.0);
-            render::speed_combo(ctx);
+            bar_check(ctx, b, 6.0, "Lock Camera", v.cam.lock_camera, "Keep current camera rotation & zoom when switching 3D assets");
+            bar_check(ctx, b, 4.0, "Wireframe", v.wireframe, "Toggle wireframe mesh view");
             var meshes: u8[>..] = [];
             if layers.len > 0 { format(meshes, "Meshes (", layers.len, ")"); } else { meshes.append("Meshes"); }
-            toggle(ctx, 100.0, meshes, mesh_panel, "Filter sub-meshes");
+            if bar_pill(ctx, b, 4.0, 0.0, 4.0, meshes, mesh_panel, "Filter sub-meshes and cycle texture slots") {
+                mesh_panel = !mesh_panel;
+            }
+            // Not in the C#: the movement speed every 3D view has here (0c3f579),
+            // a Fluent ComboBox, 24 high: its 12 px padding, the widest
+            // speed, and the 32 px drop-down glyph column.
+            var widest: f32 = 0.0;
+            for l in render::SPEED_LABELS { widest = max(widest, ui::text_width(theme::fonts.text, l)); }
+            bar_slot(ctx, b, 4.0, ceil(12.0 + widest + 32.0), 0.0, 24.0);
+            render::speed_combo(ctx);
         },
         MODE_IMAGE => {
             var z: u8[>..] = [];
             zoom_text(z, zoomed, zoom);
-            if tool(ctx, 72.0, icons::MAXIMIZE_2, z, "Reset zoom (double-click)", true) { reset_zoom(); }
-            gap(ctx, 6.0);
+            if bar_tool(ctx, b, 0.0, icons::MAXIMIZE_2, z, "Reset zoom (double-click)", true) { reset_zoom(); }
             let names = ["R", "G", "B", "A"];
             let tips = ["Toggle Red Channel", "Toggle Green Channel", "Toggle Blue Channel", "Toggle Alpha Channel"];
             for n, i in names {
-                var on = chan[i];
-                if toggle(ctx, 28.0, n, on, tips[i]) { chan[i] = on; upload_view(); }
+                if bar_pill(ctx, b, if i == 0 { 6.0 } else { 0.0 }, 28.0, 0.0, n, chan[i], tips[i]) {
+                    chan[i] = !chan[i];
+                    upload_view();
+                }
             }
-            if tool(ctx, 56.0, "", "Reset", "Reset all RGBA channels", has_channel_filter()) {
+            bar_slot(ctx, b, 4.0, theme::button_w(theme::COMPACT, "", "Reset"), 0.0);
+            if theme::compact(ctx, "", "Reset", "Reset all RGBA channels", has_channel_filter()) {
                 reset_channels();
                 upload_view();
             }
         },
         MODE_AUDIO => {
-            if tool(ctx, 72.0, icons::PLAY, "Play", "", true) { play_vtrack(); }
-            if tool(ctx, 72.0, icons::SQUARE, "Stop", "", vt_playing) { stop_viewer_audio(); }
-            volume_controls(ctx);
+            if bar_tool(ctx, b, 0.0, icons::PLAY, "Play", "", true) { play_vtrack(); }
+            if bar_tool(ctx, b, 0.0, icons::SQUARE, "Stop", "", vt_playing) { stop_viewer_audio(); }
+            volume_controls(ctx, b);
         },
         MODE_VIDEO => {
-            video_toolbar(ctx);
-            volume_controls(ctx);
+            video_toolbar(ctx, b);
+            volume_controls(ctx, b);
         },
         MODE_SHADER => {
-            if check(ctx, 110.0, "Pseudo-HLSL", show_hlsl, "") { update_shader_text(); }
+            if bar_check(ctx, b, 6.0, "Pseudo-HLSL", show_hlsl, "") { update_shader_text(); }
         },
         _ => {},
     }
-    ui::layout_row_end(ctx);
 }
 
-fn bottom_bar(ctx: ui::Context, w: f32) {
-    ui::layout_row_dynamic(ctx, BOTTOM_H - 4.0, 1);
+// The info line and, at the right, the status (Grid "*,Auto", Margin
+// 12,0,0,0 between them); the info is cut with an ellipsis. Its chrome
+// reaches the window's bottom over Nuklear's footer, `footer` px of it.
+fn bottom_bar(ctx: ui::Context, w: f32, footer: f32) {
+    ui::layout_space_begin(ctx, ui::STATIC, INFO_H - footer, 1);
+    ui::layout_space_push(ctx, ui::rect(0.0, 0.0, w, INFO_H));
     let state, r = ui::widget(ctx);
+    ui::layout_space_end(ctx);
     guard state != ui::WIDGET_INVALID else { return; }
-    ui::fill_rect(ctx, ui::rect(r.x - 4.0, r.y - 2.0, r.w + 8.0, r.h + 4.0), 0.0, theme::pal.chrome);
-    let font = ui::font(ctx);
-    let sw = min(r.w * 0.5, ui::text_width(font, status) + 12.0);
-    audioplay::cell(ctx, r, r.x, r.w - sw, info, theme::pal.text, false);
-    audioplay::cell(ctx, r, r.x + r.w - sw - 6.0, sw, status, theme::pal.subtle, true);
+    ui::push_scissor(ctx, ui::window_get_bounds(ctx));
+    ui::fill_rect(ctx, ui::rect(r.x, r.y, r.w, 1.0), 0.0, theme::pal.border);
+    let bar = ui::rect(r.x, r.y + 1.0, r.w, INFO_H - 1.0);
+    ui::fill_rect(ctx, bar, 0.0, theme::pal.chrome);
+    let f = theme::fonts.text;
+    let sw = min(ui::text_width(f, status), max(0.0, bar.w - 28.0));
+    var s: u8[>..] = [];
+    audioplay::fit(s, f, info, bar.w - 16.0 - (if status.len > 0 { sw + 12.0 } else { 0.0 }));
+    theme::text_at(ctx, bar.x + 8.0, bar, s, f, theme::pal.text);
+    if status.len > 0 {
+        var st: u8[>..] = [];
+        audioplay::fit(st, f, status, sw + 1.0);
+        theme::text_at(ctx, bar.x + bar.w - 8.0 - sw, bar, st, f, theme::pal.subtle);
+    }
 }
 
 var spinner: f32 = 0.0;
@@ -879,59 +942,121 @@ fn loading_view(ctx: ui::Context, h: f32) {
     spinner = (spinner + 0.012) % 1.0;
     let x = r.x + (r.w - 200.0) * 0.5;
     let y = r.y + r.h * 0.5 - 2.0;
-    ui::fill_rect(ctx, ui::rect(x, y, 200.0, 4.0), 2.0, theme::pal.border);
-    ui::fill_rect(ctx, ui::rect(x + spinner * 150.0, y, 50.0, 4.0), 2.0, theme::pal.accent);
+    ui::fill_rect(ctx, ui::rect(x, y, 200.0, 4.0), 2.0, theme::base(theme::BASE_LOW));
+    ui::fill_rect(ctx, ui::rect(x + spinner * 150.0, y, 50.0, 4.0), 2.0, theme::hex(theme::SYSTEM_ACCENT));
 }
 
+// A blank row `h` high: the gaps StackPanel spacing and margins leave.
+fn gap_row(ctx: ui::Context, h: f32) {
+    ui::layout_row_dynamic(ctx, h, 1);
+    ui::spacer(ctx);
+}
+
+// A group with `inset` inside and no gaps between its rows; end with group_end.
+fn padded_group(ctx: ui::Context, id: const u8[:], inset: float2, flags: i64) -> bool {
+    var st = ui::style(ctx);
+    st.window.group_padding = inset;
+    st.window.spacing = float2 { 0.0, 0.0 };
+    ui::push_style(ctx, st);
+    let open = ui::group_begin(ctx, id, flags);
+    ui::pop_style(ctx);
+    return open;
+}
+
+// MeshLayerItem: a card (RfCard, 4 px corners, Padding 6,4) holding the
+// check box with the label and the subtitle under it, and the texture slot
+// button at the right.
+fn mesh_card(ctx: ui::Context, l: MeshLayer&, i: i64, w: f32) -> bool, bool {
+    var label: u8[>..] = [];
+    format(label, "#", i + 1, " \xc2\xb7 ");
+    index::format_n0(label, l.triangles);
+    label.append(" tris");
+    var sub: u8[>..] = [];
+    if l.shader != 0 { sub.append("0x"); let at = sub.len; format_uint(sub, l.shader, 16, 8, '0'); to_upper(sub[at..]); } else { sub.append("default"); }
+    sub.append(if l.textured { " \xc2\xb7 textured" } else { " \xc2\xb7 untextured" });
+    var st: u8[>..] = [];
+    slot_text(st, l);
+    let bw = theme::button_w(theme::COMPACT, "", st);
+    let h: f32 = 38.0;
+    ui::layout_space_begin(ctx, ui::STATIC, h, 3);
+    defer ui::layout_space_end(ctx);
+    ui::layout_space_push(ctx, ui::rect(0.0, 0.0, w, h));
+    let state, r = ui::widget(ctx);
+    if state != ui::WIDGET_INVALID {
+        theme::edged(ctx, r, 4.0, theme::pal.card, theme::pal.border);
+    }
+    // The check box's 24 px top row holds the box; its two lines start at the top.
+    ui::layout_space_push(ctx, ui::rect(7.0, 5.0, w - 18.0 - bw, 24.0));
+    let box = ui::widget_bounds(ctx);
+    let toggled = theme::checkbox(ctx, "", l.visible, "");
+    if state != ui::WIDGET_INVALID {
+        let x = box.x + 28.0;
+        let tw = box.w - 28.0;
+        let bold = theme::fonts.bold;
+        let small = theme::fonts.small;
+        let top = box.y;
+        let lh = ui::info(bold).height;
+        ui::draw_text(ctx, ui::rect(theme::snap(ctx, x), theme::snap(ctx, top), tw, lh), label, bold, theme::CLEAR, theme::pal.text);
+        var s: u8[>..] = [];
+        audioplay::fit(s, small, sub, tw);
+        ui::draw_text(ctx, ui::rect(theme::snap(ctx, x), theme::snap(ctx, top + lh), tw, ui::info(small).height), s, small, theme::CLEAR, theme::pal.subtle);
+    }
+    ui::layout_space_push(ctx, ui::rect(w - 7.0 - bw, 6.0, bw, 26.0));
+    let cycled = theme::compact(ctx, "", st, "Cycle texture slots / maps for this sub-mesh", true);
+    return toggled, cycled;
+}
+
+// The Sub-Meshes panel (Width 265 with its 1 px right rule, Padding 8):
+// the heading with All and None, Textured meshes only, then the cards.
+let MESH_PANEL_W: f32 = 264.0;
+
 fn mesh_panel_view(ctx: ui::Context, h: f32) {
-    guard ui::group_begin(ctx, "viewer-meshes", ui::WINDOW_BORDER) else { return; }
-    ui::layout_row_begin(ctx, ui::STATIC, 24.0, 3);
-    ui::layout_row_push(ctx, 120.0);
-    ui::style_push_font(ctx, theme::fonts.bold);
-    ui::label(ctx, "Sub-Meshes", ui::TEXT_LEFT);
-    ui::style_pop_font(ctx);
-    ui::layout_row_push(ctx, 48.0);
+    guard padded_group(ctx, "viewer-meshes", float2 { 8.0, 8.0 }, ui::WINDOW_NO_SCROLLBAR) else { return; }
+    let cw = MESH_PANEL_W - 16.0;
     var changed = false;
-    if ui::button_label(ctx, "All") {
+    ui::layout_space_begin(ctx, ui::STATIC, 26.0, 3);
+    ui::layout_space_push(ctx, ui::rect(0.0, 0.0, cw, 26.0));
+    let hs, hr = ui::widget(ctx);
+    if hs != ui::WIDGET_INVALID { theme::text_at(ctx, hr.x, hr, "Sub-Meshes", theme::fonts.bold, theme::pal.text); }
+    let none_w = theme::button_w(theme::COMPACT, "", "None");
+    let all_w = theme::button_w(theme::COMPACT, "", "All");
+    ui::layout_space_push(ctx, ui::rect(cw - none_w - 4.0 - all_w, 0.0, all_w, 26.0));
+    if theme::compact(ctx, "", "All", "", true) {
         textured_only = false;
         for &l in layers { l.visible = true; }
         changed = true;
     }
-    ui::layout_row_push(ctx, 48.0);
-    if ui::button_label(ctx, "None") {
+    ui::layout_space_push(ctx, ui::rect(cw - none_w, 0.0, none_w, 26.0));
+    if theme::compact(ctx, "", "None", "", true) {
         for &l in layers { l.visible = false; }
         changed = true;
     }
+    ui::layout_space_end(ctx);
+    gap_row(ctx, 6.0);
+    ui::layout_row_begin(ctx, ui::STATIC, 24.0, 1);
+    ui::layout_row_push(ctx, theme::checkbox_w("Textured meshes only"));
+    if theme::checkbox(ctx, "Textured meshes only", textured_only, "") { changed = true; }
     ui::layout_row_end(ctx);
-    ui::layout_row_dynamic(ctx, 22.0, 1);
-    if ui::checkbox_label(ctx, "Textured meshes only", textured_only) { changed = true; }
+    gap_row(ctx, 8.0);
+    let list_h = max(20.0, h - 8.0 - 26.0 - 6.0 - 24.0 - 8.0 - 8.0);
+    ui::layout_row_dynamic(ctx, list_h, 1);
     var cycled = -1;
-    for &l, i in layers {
-        ui::layout_row_begin(ctx, ui::STATIC, 20.0, 2);
-        ui::layout_row_push(ctx, 160.0);
-        var label: u8[>..] = [];
-        format(label, "#", i + 1, " \xc2\xb7 ");
-        index::format_n0(label, l.triangles);
-        label.append(" tris");
-        if ui::checkbox_label(ctx, label, l.visible) { changed = true; }
-        ui::layout_row_push(ctx, 64.0);
-        var st: u8[>..] = [];
-        slot_text(st, l);
-        if ui::widget_is_hovered(ctx) { ui::tooltip(ctx, "Cycle texture slots / maps for this sub-mesh"); }
-        if ui::button_label(ctx, st) { cycled = i; }
-        ui::layout_row_end(ctx);
-        var sub: u8[>..] = [];
-        if l.shader != 0 { sub.append("0x"); let at = sub.len; format_uint(sub, l.shader, 16, 8, '0'); to_upper(sub[at..]); } else { sub.append("default"); }
-        sub.append(if l.textured { " \xc2\xb7 textured" } else { " \xc2\xb7 untextured" });
-        ui::layout_row_begin(ctx, ui::STATIC, 16.0, 2);
-        ui::layout_row_push(ctx, 22.0);
-        ui::spacer(ctx);
-        ui::layout_row_push(ctx, 196.0);
-        ui::style_push_font(ctx, theme::fonts.small);
-        ui::label_colored(ctx, sub, ui::TEXT_LEFT, theme::pal.subtle);
-        ui::style_pop_font(ctx);
-        ui::layout_row_end(ctx);
+    // Margin 0,0,0,4 under each card.
+    let fits = layers.len * 42.0 <= list_h;
+    var st = ui::style(ctx);
+    st.window.group_padding = float2 { 0.0, 0.0 };
+    st.window.spacing = float2 { 0.0, 4.0 };
+    ui::push_style(ctx, st);
+    if ui::group_begin(ctx, "viewer-mesh-cards", if fits { ui::WINDOW_NO_SCROLLBAR } else { 0 }) {
+        let card_w = ui::window_get_content_region(ctx).w;
+        for &l, i in layers {
+            let toggled, cycle = mesh_card(ctx, l, i, card_w);
+            if toggled { changed = true; }
+            if cycle { cycled = i; }
+        }
+        ui::group_end(ctx);
     }
+    ui::pop_style(ctx);
     ui::group_end(ctx);
     if cycled >= 0 { cycle_slot(layers[cycled]); } else if changed { apply_mesh_filter(); }
 }
@@ -948,14 +1073,23 @@ fn model_taken_keys() -> u32 {
     return bits;
 }
 
+// A 1 px RfBorder rule in the next place of the row.
+fn rule(ctx: ui::Context) {
+    let state, r = ui::widget(ctx);
+    if state != ui::WIDGET_INVALID { ui::fill_rect(ctx, r, 0.0, theme::pal.border); }
+}
+
 fn model_view(ctx: ui::Context, w: f32, h: f32) {
-    let panel_w: f32 = if mesh_panel { 265.0 } else { 0.0 };
-    ui::layout_row_begin(ctx, ui::STATIC, h, if mesh_panel { 2 } else { 1 });
+    ui::layout_row_begin(ctx, ui::STATIC, h, 3);
+    var left: f32 = 0.0;
     if mesh_panel {
-        ui::layout_row_push(ctx, panel_w);
+        ui::layout_row_push(ctx, MESH_PANEL_W);
         mesh_panel_view(ctx, h);
+        ui::layout_row_push(ctx, 1.0);
+        rule(ctx);
+        left = MESH_PANEL_W + 1.0;
     }
-    ui::layout_row_push(ctx, w - panel_w - (if mesh_panel { 4.0 } else { 0.0 }));
+    ui::layout_row_push(ctx, w - left);
     render::views[render::VIEW_MODEL].taken_keys = model_taken_keys();
     let r = render::view_widget(ctx, render::VIEW_MODEL);
     ui::layout_row_end(ctx);
@@ -964,35 +1098,77 @@ fn model_view(ctx: ui::Context, w: f32, h: f32) {
     }
 }
 
+// A ListBox's rows: `row_h` apart, no gaps or padding; a scroll bar only
+// when they overflow `h`. End with list_end.
+fn list_begin(ctx: ui::Context, id: const u8[:], count: i64, row_h: f32, h: f32) -> ui::ListView, bool {
+    var st = ui::style(ctx);
+    st.window.spacing = float2 { 0.0, 0.0 };
+    st.window.group_padding = float2 { 0.0, 0.0 };
+    ui::push_style(ctx, st);
+    let view, open = ui::list_view_begin(ctx, id, if count * row_h <= h { ui::WINDOW_NO_SCROLLBAR } else { 0 }, row_h as! i64, count);
+    if !open { ui::pop_style(ctx); }
+    return view, open;
+}
+
+fn list_end(ctx: ui::Context) {
+    ui::list_view_end(ctx);
+    ui::pop_style(ctx);
+}
+
+// Scrolls list `id` just enough to show row `index` (ListBox.ScrollIntoView).
+fn scroll_to_row(ctx: ui::Context, id: const u8[:], index: i64, row_h: f32, h: f32) {
+    let s = ui::group_get_scroll(ctx, id);
+    let top = index * row_h;
+    if top < s.y { ui::group_set_scroll(ctx, id, 0, top as! i64); }
+    else if top + row_h > s.y + h { ui::group_set_scroll(ctx, id, 0, max(0.0, top + row_h - h) as! i64); }
+}
+
+// A list row's place: its fill when selected or under the pointer, and
+// whether it was clicked.
+fn list_row(ctx: ui::Context, row_h: f32, selected: bool) -> ui::Rect, bool {
+    ui::layout_row_dynamic(ctx, row_h, 1);
+    let state, r = ui::widget(ctx);
+    guard state != ui::WIDGET_INVALID else { return r, false; }
+    let live = state == ui::WIDGET_VALID;
+    theme::row_fill(ctx, r, selected, live && gate::hovering(ctx, r), false);
+    return r, live && gate::click_in(ctx, ui::BUTTON_LEFT, r);
+}
+
+// DictList: Width 320, its rows the texture's name, size and format in 11 px mono.
+let DICT_W: f32 = 320.0;
+let DICT_ROW_H: f32 = 21.0;
+// The GridSplitter beside it, as Fluent draws one: 6 px.
+let SPLITTER_W: f32 = 6.0;
+
 fn dict_list(ctx: ui::Context, h: f32) {
-    guard ui::group_begin(ctx, "viewer-dict", 0) else { return; }
-    ui::style_push_font(ctx, theme::fonts.mono);
-    let lh: f32 = 18.0;
     if dict_scroll_to >= 0 {
-        let s = ui::group_get_scroll(ctx, "viewer-dict");
-        let top = dict_scroll_to * (lh + 4.0);
-        if top < s.y || top > s.y + h - 40.0 { ui::group_set_scroll(ctx, "viewer-dict", 0, max(0, (top - h * 0.5) as! i64)); }
+        scroll_to_row(ctx, "viewer-dict", dict_scroll_to, DICT_ROW_H, h);
         dict_scroll_to = -1;
     }
-    for d, i in dict {
-        ui::layout_row_dynamic(ctx, lh, 1);
+    let view, open = list_begin(ctx, "viewer-dict", dict.len, DICT_ROW_H, h);
+    guard open else { return; }
+    let f = theme::fonts.mono;
+    for i in view.begin..view.end {
+        let d = dict[i];
+        let r, clicked = list_row(ctx, DICT_ROW_H, i == dict_selected);
         var s: u8[>..] = [];
         format(s, d.name, "    ", d.width, "x", d.height, "    ", d.format);
-        var sel = i == dict_selected;
-        if ui::selectable_label(ctx, s, ui::TEXT_LEFT, sel) && i != dict_selected { show_dict_texture(i); }
+        theme::text_at(ctx, r.x + 6.0, r, s, f, theme::pal.text);
+        if clicked && i != dict_selected { show_dict_texture(i); }
     }
-    ui::style_pop_font(ctx);
-    ui::group_end(ctx);
+    list_end(ctx);
 }
 
 fn image_view(ctx: ui::Context, w: f32, h: f32) {
-    let list_w: f32 = if dict.len > 0 { 320.0 } else { 0.0 };
-    ui::layout_row_begin(ctx, ui::STATIC, h, if dict.len > 0 { 2 } else { 1 });
-    if dict.len > 0 {
-        ui::layout_row_push(ctx, list_w);
+    let has_dict = dict.len > 0;
+    ui::layout_row_begin(ctx, ui::STATIC, h, 3);
+    if has_dict {
+        ui::layout_row_push(ctx, DICT_W);
         dict_list(ctx, h);
+        ui::layout_row_push(ctx, SPLITTER_W);
+        rule(ctx);
     }
-    ui::layout_row_push(ctx, w - list_w - (if dict.len > 0 { 4.0 } else { 0.0 }));
+    ui::layout_row_push(ctx, w - (if has_dict { DICT_W + SPLITTER_W } else { 0.0 }));
     let state, r = ui::widget(ctx);
     if state != ui::WIDGET_INVALID {
         image_host(ctx, r, state == ui::WIDGET_VALID, "Wheel: zoom \xc2\xb7 Drag: pan \xc2\xb7 Double-click: fit");
@@ -1004,26 +1180,35 @@ fn audio_view(ctx: ui::Context, w: f32, h: f32) {
     let dur = if has_vtrack() { vtrack_seconds(vt.tracks[vt_selected]) } else { 0.0 };
     let pos = viewer_position();
     let progress = if dur > 0.0 && pos >= 0.0 { pos / dur } else { 0.0 };
-    let ratio, ended = audioplay::waveform(ctx, vtrack_bins(), progress, 88.0, audioplay::SCRUB_VIEWER_WAVE);
+    // WaveformControl: 88 high, Margin 8,8,8,4.
+    ui::layout_space_begin(ctx, ui::STATIC, 100.0, 1);
+    ui::layout_space_push(ctx, ui::rect(8.0, 8.0, w - 16.0, 88.0));
+    let ratio, ended = audioplay::waveform_here(ctx, vtrack_bins(), progress, audioplay::SCRUB_VIEWER_WAVE);
+    ui::layout_space_end(ctx);
     if ratio >= 0.0 && ended && dur > 0.0 && has_vtrack() {
         if !vt_playing { play_vtrack(); }
         if v_voice.id != 0 { audio::seek(v_voice, ratio * dur); }
     }
-    ui::layout_row_dynamic(ctx, max(40.0, h - 96.0), 1);
-    guard ui::group_begin(ctx, "viewer-tracks", 0) else { return; }
+    let list_h = max(20.0, h - 100.0);
+    ui::layout_row_dynamic(ctx, list_h, 1);
     if dict_scroll_to >= 0 && mode == MODE_AUDIO {
-        ui::group_set_scroll(ctx, "viewer-tracks", 0, max(0, (dict_scroll_to - 3) * 26));
+        scroll_to_row(ctx, "viewer-tracks", dict_scroll_to, audioplay::TRACK_ROW_H, list_h);
         dict_scroll_to = -1;
     }
-    for t, i in vt.tracks {
-        let state, r = audioplay::row(ctx);
-        audioplay::paint_row(ctx, state, r, i == vt_selected, 0, false);
-        audioplay::cell(ctx, r, r.x, 30.0, icons::FILE_AUDIO, theme::pal.file_glyph, false);
+    let view, open = list_begin(ctx, "viewer-tracks", vt.tracks.len, audioplay::TRACK_ROW_H, list_h);
+    guard open else { return; }
+    let f = theme::fonts.mono;
+    for i in view.begin..view.end {
+        let t = vt.tracks[i];
+        ui::layout_row_dynamic(ctx, audioplay::TRACK_ROW_H, 1);
+        let state, r = ui::widget(ctx);
+        if state == ui::WIDGET_INVALID { continue; }
+        theme::row_fill(ctx, r, i == vt_selected, state == ui::WIDGET_VALID && gate::hovering(ctx, r), false);
+        // ListBoxItem padding 4, Margin 4,2, Spacing 8: the glyph, then the track.
+        theme::icon_at(ctx, r.x + 8.0, r, icons::FILE_AUDIO, theme::pal.file_glyph);
         var s: u8[>..] = [];
         track_display(s, t.index, "", "", t.channels, t.rate, vtrack_seconds(t));
-        ui::style_push_font(ctx, theme::fonts.mono);
-        audioplay::cell(ctx, r, r.x + 20.0, r.w - 20.0, s, theme::pal.text, false);
-        ui::style_pop_font(ctx);
+        theme::text_at(ctx, r.x + 8.0 + theme::ICON_BOX + 8.0, r, s, f, theme::pal.text);
         let k = audioplay::hit(ctx, state, r);
         if k.clicked && i != vt_selected {
             vt_selected = i;
@@ -1031,7 +1216,13 @@ fn audio_view(ctx: ui::Context, w: f32, h: f32) {
         }
         if k.double { vt_selected = i; play_vtrack(); }
     }
-    ui::group_end(ctx);
+    list_end(ctx);
+}
+
+// The TextBox the C# showed text and hex dumps in: Padding 10,8, on
+// Fluent's text box fill (the alt colour at 40% over the window).
+fn text_view_box(ctx: ui::Context, w: f32, h: f32) {
+    text_box(ctx, text_view, body, w, h, 10.0, 8.0, theme::alt(theme::ALT_MEDIUM_LOW));
 }
 
 fn body_view(ctx: ui::Context, w: f32, h: f32) {
@@ -1042,14 +1233,16 @@ fn body_view(ctx: ui::Context, w: f32, h: f32) {
         MODE_AUDIO => audio_view(ctx, w, h),
         MODE_VIDEO => video_view(ctx, w, h),
         MODE_SHADER => shader_view(ctx, w, h),
-        _ => text_box(ctx, text_view, body, w, h, 10.0, 8.0, theme::pal.surface),
+        _ => text_view_box(ctx, w, h),
     }
 }
 
-// The window's place: large, over the main window, a margin all round.
-fn window_rect(sw: f32, sh: f32) -> ui::Rect {
-    let m: f32 = 28.0;
-    return ui::rect(m, m, max(480.0, sw - 2.0 * m), max(320.0, sh - 2.0 * m));
+// The window's place: WindowStartupLocation CenterOwner, 1000 by 720
+// inside its frame, kept on the screen.
+fn window_rect(frame: float2, sw: f32, sh: f32) -> ui::Rect {
+    let w = min(sw, WIN_W + frame.x);
+    let h = min(sh, WIN_H + frame.y);
+    return ui::rect(max(0.0, (sw - w) * 0.5), max(0.0, (sh - h) * 0.5), w, h);
 }
 
 // Once a frame, after the main window: the viewer when it is open, the
@@ -1072,15 +1265,19 @@ fn draw(ctx: ui::Context) {
 // The viewer window: a floating window over the main one, covering its
 // place at the gate's FLOATING layer. While a modal dialog is open it takes
 // no input, as the C# viewer could not while one of its dialogs was up.
+// Its parts meet edge to edge, as the C#'s DockPanel laid them: no window
+// padding or spacing, and Nuklear's resize grip kept but not drawn.
 fn draw_window(ctx: ui::Context) {
     take_dialog_answers();
     let px = gfx::screen_size();
     let scale = ui::scale(ctx);
     let sw = px.x / scale;
     let sh = px.y / scale;
+    let frame = dialogs::window_frame(ctx);
+    let place = window_rect(frame, sw, sh);
     if was_closed {
         ui::window_show(ctx, WIN, ui::SHOWN);
-        ui::window_set_bounds(ctx, WIN, window_rect(sw, sh));
+        ui::window_set_bounds(ctx, WIN, place);
         was_closed = false;
     }
     var wt: u8[>..] = [];
@@ -1088,7 +1285,17 @@ fn draw_window(ctx: ui::Context) {
     let modal = dialogs::is_open() || rad_open;
     let flags = ui::WINDOW_BORDER | ui::WINDOW_MOVABLE | ui::WINDOW_SCALABLE | ui::WINDOW_CLOSABLE | ui::WINDOW_TITLE |
                 ui::WINDOW_NO_SCROLLBAR | (if modal { ui::WINDOW_NO_INPUT } else { 0 });
-    if !ui::begin_titled(ctx, WIN, wt, window_rect(sw, sh), flags) {
+    var st = ui::style(ctx);
+    st.window.padding = float2 { 0.0, 0.0 };
+    st.window.spacing = float2 { 0.0, 0.0 };
+    st.window.scaler = ui::style_item_hide();
+    st.window.min_size = float2 { WIN_MIN_W + frame.x, WIN_MIN_H + frame.y };
+    // A scalable window keeps a strip this high under its rows for the grip.
+    let footer = min(st.window.scrollbar_size.y, INFO_H - 1.0);
+    st.window.scrollbar_size.y = footer;
+    ui::push_style(ctx, st);
+    defer ui::pop_style(ctx);
+    if !ui::begin_titled(ctx, WIN, wt, place, flags) {
         ui::end(ctx);
         shown = false;
         gen++;
@@ -1100,12 +1307,21 @@ fn draw_window(ctx: ui::Context) {
     gate::cover(ui::window_get_bounds(ctx));
     let region = ui::window_get_content_region(ctx);
     let w = region.w;
-    let body_h = max(40.0, region.h - TOOLBAR_H - BOTTOM_H - 12.0);
+    let bar_h = BAR_PAD * 2.0 + 1.0 + (if mode == MODE_AUDIO || mode == MODE_VIDEO { SLIDER_TOOLS_H } else { TOOLS_H });
+    let body_h = max(40.0, region.h + footer - bar_h - INFO_H);
+    building = true;
     keys(ctx);
-    toolbar(ctx, w);
-    body_view(ctx, w, body_h);
-    bottom_bar(ctx, w);
+    if shown {
+        toolbar(ctx, w);
+        body_view(ctx, w, body_h);
+        bottom_bar(ctx, w, footer);
+    }
+    building = false;
     ui::end(ctx);
+    if close_after_end {
+        close_after_end = false;
+        ui::window_close(ctx, WIN);
+    }
 }
 
 // At exit: the video decoder stopped and its temp folder removed, as the

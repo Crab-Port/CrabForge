@@ -53,32 +53,53 @@ var tree_scroll_to: i64 = -1;
 // open, whatever is selected (ShowAudioPreviewPane).
 var last_pane_row: i64 = -1;
 
-fn row_pitch(ctx: ui::Context) -> f32 { ROW_H + ui::style(ctx).window.spacing.y }
+fn row_pitch(ctx: ui::Context) -> f32 { theme::ROW_H }
 
 // --- the toolbar row (in the mode strip) ---
 
-fn toolbar(ctx: ui::Context, width: f32) {
-    if tool_button(ctx, icons::ARROW_LEFT, "Back (Alt+Left)", can_back()) { go_back(); }
-    ui::layout_row_push(ctx, 30.0);
-    if tool_button(ctx, icons::ARROW_RIGHT, "Forward (Alt+Right)", can_forward()) { go_forward(); }
-    ui::layout_row_push(ctx, 30.0);
-    if tool_button(ctx, icons::ARROW_UP, "Up (Alt+Up)", current >= 0 && nodes[current].parent >= 0) { go_up(); }
-    ui::layout_row_push(ctx, 30.0);
-    if tool_button(ctx, icons::REFRESH_CW, "Refresh (F5)", true) { refresh(); }
-    ui::layout_row_push(ctx, max(80.0, width - 30.0 * 4.0 - 20.0 - 260.0 - 96.0 - 30.0));
+// --- the toolbar row (in the main window's toolbar row, from `x0` to `right`) ---
+
+// Back, Forward, Up, Refresh (Button.tool), the location box filling the
+// rest 6 px in from each side, the search icon 4 px either side, the 260 px
+// filter box, Search All 6 px after it (Button.compact): the C#'s Grid.
+fn toolbar(ctx: ui::Context, x0: f32, right: f32) {
+    var x = x0;
+    let tw = theme::button_w(theme::TOOL, icons::ARROW_LEFT, "");
+    ui::layout_space_push(ctx, ui::rect(x, 3.0, tw, 28.0));
+    if theme::tool(ctx, icons::ARROW_LEFT, "", "Back (Alt+Left)", can_back()) { go_back(); }
+    x += tw;
+    ui::layout_space_push(ctx, ui::rect(x, 3.0, tw, 28.0));
+    if theme::tool(ctx, icons::ARROW_RIGHT, "", "Forward (Alt+Right)", can_forward()) { go_forward(); }
+    x += tw;
+    ui::layout_space_push(ctx, ui::rect(x, 3.0, tw, 28.0));
+    if theme::tool(ctx, icons::ARROW_UP, "", "Up (Alt+Up)", current >= 0 && nodes[current].parent >= 0) { go_up(); }
+    x += tw;
+    ui::layout_space_push(ctx, ui::rect(x, 3.0, tw, 28.0));
+    if theme::tool(ctx, icons::REFRESH_CW, "", "Refresh (F5)", true) { refresh(); }
+    x += tw;
+    let search_all_w = theme::button_w(theme::COMPACT, "", "Search All");
+    let box_right = right - search_all_w - 6.0 - 260.0 - 4.0 - theme::ICON_BOX - 4.0;
+    // The location: a read-only TextBox.
+    ui::layout_space_push(ctx, ui::rect(x + 6.0, 3.0, max(40.0, box_right - 6.0 - x - 6.0), 28.0));
     var location: u8[>..] = [];
     if current >= 0 { node_path(location, current); }
     let lr = ui::widget_bounds(ctx);
-    ui::fill_rect(ctx, lr, 3.0, theme::pal.card);
-    ui::stroke_rect(ctx, lr, 3.0, 1.0, theme::pal.border);
     ui::spacing(ctx, 1);
-    text_in(ctx, ui::rect(lr.x + 6.0, lr.y, lr.w - 12.0, lr.h), location, theme::fonts.text, theme::pal.text, false);
-    ui::layout_row_push(ctx, 20.0);
-    ui::label_colored(ctx, icons::SEARCH, ui::TEXT_CENTERED, theme::pal.subtle);
-    ui::layout_row_push(ctx, 260.0);
+    let over = gate::hovering(ctx, lr);
+    ui::fill_rect(ctx, ui::rect(lr.x + 1.0, lr.y + 1.0, lr.w - 2.0, lr.h - 2.0), 2.0,
+                  theme::alt(if over { theme::ALT_MEDIUM } else { theme::ALT_MEDIUM_LOW }));
+    theme::edged(ctx, lr, 3.0, theme::CLEAR, theme::base(if over { theme::BASE_MEDIUM_HIGH } else { theme::BASE_MEDIUM }));
+    text_in(ctx, ui::rect(lr.x + 5.0, lr.y, lr.w - 10.0, lr.h), location, theme::fonts.text, theme::pal.text, false);
+    x = box_right;
+    ui::layout_space_push(ctx, ui::rect(x + 4.0, 3.0, theme::ICON_BOX, 28.0));
+    let ir = ui::widget_bounds(ctx);
+    ui::spacing(ctx, 1);
+    theme::icon_at(ctx, ir.x, ir, icons::SEARCH, theme::pal.subtle);
+    x += 4.0 + theme::ICON_BOX + 4.0;
+    ui::layout_space_push(ctx, ui::rect(x, 3.0, 260.0, 28.0));
     let flags = ui::EDIT_FIELD | ui::EDIT_SIG_ENTER;
     let before = str(search);
-    let state = field_with_placeholder(ctx, search, "Filter folder, Enter = search all", focus_search, flags);
+    let state = theme::field(ctx, search, "Filter folder, Enter = search all", focus_search, flags);
     focus_search = false;
     if before != search { search_changed(); }
     if (state & ui::EDIT_COMMITTED) != 0 { search_all(); }
@@ -87,71 +108,80 @@ fn toolbar(ctx: ui::Context, width: f32) {
         ui::edit_unfocus(ctx);
         focus_pane = PANE_LIST;
     }
-    ui::layout_row_push(ctx, 90.0);
-    if tool_button(ctx, "Search All", "Search every indexed file by name", true) { search_all(); }
+    x += 260.0 + 6.0;
+    ui::layout_space_push(ctx, ui::rect(x, 3.0, search_all_w, 28.0));
+    if theme::compact(ctx, "", "Search All", "Search every indexed file by name", true) { search_all(); }
 }
 
 // --- the tree ---
 
+// --- the tree ---
+
+// The C#'s left pane: a chrome header (Expand / Collapse, the filter box)
+// 6 px in, a 1 px border, then the TreeView, 2 px in and 4 down.
 fn draw_tree(ctx: ui::Context, w: f32, h: f32) {
-    ui::layout_row_dynamic(ctx, 26.0, 2);
-    if tool_button(ctx, str(icons::CHEVRON_DOWN, "  Expand"), "Expand all folders", true) { set_all_expanded(true); }
-    if tool_button(ctx, str(icons::CHEVRON_UP, "  Collapse"), "Collapse all folders", true) { set_all_expanded(false); }
-    ui::layout_row_dynamic(ctx, 26.0, 1);
+    let b = theme::space_row(ctx, 69.0, 3);
+    ui::fill_rect(ctx, ui::rect(b.x, b.y, b.w, 68.0), 0.0, theme::pal.chrome);
+    ui::fill_rect(ctx, ui::rect(b.x, b.y + 68.0, b.w, 1.0), 0.0, theme::pal.border);
+    let ew = theme::button_w(theme::COMPACT, icons::CHEVRON_DOWN, "Expand");
+    ui::layout_space_push(ctx, ui::rect(6.0, 6.0, ew, 26.0));
+    if theme::compact(ctx, icons::CHEVRON_DOWN, "Expand", "Expand all folders", true) { set_all_expanded(true); }
+    ui::layout_space_push(ctx, ui::rect(6.0 + ew + 6.0, 6.0, theme::button_w(theme::COMPACT, icons::CHEVRON_UP, "Collapse"), 26.0));
+    if theme::compact(ctx, icons::CHEVRON_UP, "Collapse", "Collapse all folders", true) { set_all_expanded(false); }
+    ui::layout_space_push(ctx, ui::rect(6.0, 38.0, w - 12.0, 24.0));
     let before = str(tree_filter);
-    field_with_placeholder(ctx, tree_filter, "Filter files...", false, ui::EDIT_FIELD);
+    theme::field(ctx, tree_filter, "Filter files...", false, ui::EDIT_FIELD);
     if before != tree_filter { apply_tree_filter(); }
+    ui::layout_space_end(ctx);
     if tree_dirty { flatten(); }
 
-    ui::layout_row_dynamic(ctx, max(40.0, h - 70.0), 1);
+    ui::layout_row_dynamic(ctx, max(40.0, h - 69.0), 1);
     let area = ui::widget_bounds(ctx);
     if tree_scroll_to >= 0 {
-        let pitch = row_pitch(ctx);
         let s = ui::group_get_scroll(ctx, "explorer_tree");
-        let top = tree_scroll_to * pitch;
-        let view_h = area.h - 8.0;
-        if top < s.y || top + pitch > s.y + view_h {
+        let top = tree_scroll_to * theme::ROW_H;
+        let view_h = area.h - 4.0;
+        if top < s.y || top + theme::ROW_H > s.y + view_h {
             // Scroll offsets are whole units; the fraction of a pixel is dropped.
             ui::group_set_scroll(ctx, "explorer_tree", 0, max(0.0, top - view_h / 2.0) as! i64);
         }
         tree_scroll_to = -1;
     }
-    let view, open = ui::list_view_begin(ctx, "explorer_tree", 0, ROW_H as i64, flat.len);
+    let view, open = theme::list_begin_padded(ctx, "explorer_tree", flat.len, float2 { 2.0, 4.0 });
     if open {
         for k in view.begin..view.end {
-            ui::layout_row_dynamic(ctx, ROW_H, 1);
+            ui::layout_row_dynamic(ctx, theme::ROW_H, 1);
             tree_row(ctx, flat[k], k);
         }
-        ui::list_view_end(ctx);
+        theme::list_end(ctx);
     }
     tree_context_menu(ctx, area);
 }
 
+// A TreeViewItem: the chevron 18 px in (16 more per level), the glyph 37 in,
+// the label after it, the file size right-aligned 6 px from the end.
 fn tree_row(ctx: ui::Context, i: i64, k: i64) {
     let state, r = ui::widget(ctx);
     if state == ui::WIDGET_INVALID { return; }
     let n = nodes[i];
     let hovered = state == ui::WIDGET_VALID && gate::hovering(ctx, r);
-    if i == tree_selected { ui::fill_rect(ctx, r, 2.0, theme::with_alpha(theme::pal.accent, 90)); }
-    else if hovered { ui::fill_rect(ctx, r, 2.0, theme::pal.hover); }
-    var x = r.x + 4.0 + n.depth * 16.0;
-    let chevron = ui::rect(x, r.y, 14.0, r.h);
-    if n.first_child >= 0 {
-        glyph_in(ctx, chevron, if n.expanded { icons::CHEVRON_DOWN } else { icons::CHEVRON_RIGHT }, theme::pal.subtle);
-    }
-    x += 16.0;
-    glyph_in(ctx, ui::rect(x, r.y, 16.0, r.h), node_glyph(n.kind), theme::pal.glyph);
-    x += 20.0;
+    theme::row_fill(ctx, r, i == tree_selected, hovered, true);
+    let indent = n.depth * 16.0;
+    let chevron = ui::rect(r.x + indent + 10.0, r.y, 18.0, r.h);
+    if n.first_child >= 0 { draw_chevron(ctx, r.x + indent + 18.5, r.y + r.h * 0.5, n.expanded, theme::pal.text); }
+    let gx = r.x + indent + 37.0;
+    theme::icon_at(ctx, gx, r, node_glyph(n.kind), theme::pal.glyph);
+    let x = gx + theme::ICON_BOX + 6.0;
     var size_w: f32 = 0.0;
     if n.file_size > 0 {
         var size: u8[>..] = [];
         format_size(size, n.file_size);
         size_w = ui::text_width(theme::fonts.mono, size) + 8.0;
-        text_in(ctx, ui::rect(r.x + r.w - size_w - 4.0, r.y, size_w, r.h), size, theme::fonts.mono, theme::pal.subtle, true);
+        text_in(ctx, ui::rect(r.x + r.w - size_w - 6.0, r.y, size_w, r.h), size, theme::fonts.mono, theme::pal.subtle, true);
     }
     var label: u8[>..] = [];
     node_label(label, i);
-    text_in(ctx, ui::rect(x, r.y, r.x + r.w - x - size_w - 8.0, r.h), label, theme::fonts.text, theme::pal.text, false);
+    text_in(ctx, ui::rect(x, r.y, r.x + r.w - 6.0 - size_w - x, r.h), label, theme::fonts.text, theme::pal.text, false);
     if state != ui::WIDGET_VALID { return; }
     if gate::pressed(ctx, ui::BUTTON_LEFT) && hovered {
         focus_pane = PANE_TREE;
@@ -173,37 +203,60 @@ fn tree_row(ctx: ui::Context, i: i64, k: i64) {
     }
 }
 
-fn tree_context_menu(ctx: ui::Context, area: ui::Rect) {
-    if ui::contextual_begin(ctx, 0, float2 { 190.0, 70.0 }, gate::trigger(ctx, area)) {
-        let outer = gate::enter_popup(ctx);
-        ui::layout_row_dynamic(ctx, 22.0, 1);
-        if ui::contextual_item_label(ctx, "Add / Edit Note...", ui::TEXT_LEFT) { edit_note(tree_selected); }
-        if ui::contextual_item_label(ctx, "Clear Note", ui::TEXT_LEFT) && tree_selected >= 0 { set_node_note(tree_selected, ""); }
-        gate::leave(outer);
-        ui::contextual_end(ctx);
+// The TreeViewItem's expander: a chevron pointing down (open) or right.
+fn draw_chevron(ctx: ui::Context, cx: f32, cy: f32, open: bool, color: ui::Color) {
+    if open {
+        let pts: float2[3] = [float2 { cx - 5.5, cy - 2.5 }, float2 { cx, cy + 3.0 }, float2 { cx + 5.5, cy - 2.5 }];
+        ui::stroke_polyline(ctx, pts, 1.0, color);
+    } else {
+        let pts: float2[3] = [float2 { cx - 2.5, cy - 5.5 }, float2 { cx + 3.0, cy }, float2 { cx - 2.5, cy + 5.5 }];
+        ui::stroke_polyline(ctx, pts, 1.0, color);
     }
+}
+
+let TREE_MENU = ["Add / Edit Note...", "Clear Note"];
+
+// The tree's ContextMenu.
+fn tree_context_menu(ctx: ui::Context, area: ui::Rect) {
+    let size = float2 { theme::menu_w(theme::widest(TREE_MENU, true), 0.0, false, false), theme::menu_h(2.0 * theme::CONTEXT_ITEM_H) };
+    if !theme::context_menu(ctx, size, area, false) { return; }
+    if theme::menu_item(ctx, "Add / Edit Note...", "", false) { edit_note(tree_selected); }
+    if theme::menu_item(ctx, "Clear Note", "", false) && tree_selected >= 0 { set_node_note(tree_selected, ""); }
+    theme::context_menu_end(ctx);
 }
 
 // --- the list ---
 
+// --- the list ---
+
+// Button.header: transparent, a 1 px RfBorder edge on its right, the label
+// 6 px in (right-aligned for Size), the sort mark two spaces after it.
 fn header_button(ctx: ui::Context, r: ui::Rect, label: const u8[:], column: i64, right: bool) {
-    let hovered = gate::hovering(ctx, r);
-    if hovered { ui::fill_rect(ctx, r, 0.0, theme::pal.hover); }
-    // The arrow is a Lucide glyph, which only the text font carries.
+    let p = theme::press(ctx, r, drag_column == 0);
+    if p.down { ui::fill_rect(ctx, r, 0.0, theme::base(theme::BASE_MEDIUM_LOW)); }
+    else if p.over { ui::fill_rect(ctx, r, 0.0, theme::base(theme::LIST_LOW)); }
+    ui::fill_rect(ctx, ui::rect(r.x + r.w - 1.0, r.y, 1.0, r.h), 0.0, theme::pal.border);
+    let f = theme::fonts.text;
     let sorted = sort_column == column;
-    let arrow_w: f32 = if sorted { 24.0 } else { 0.0 };
-    let lw = ui::text_width(theme::fonts.bold, label);
-    let lx = if right { r.x + r.w - 6.0 - arrow_w - lw } else { r.x + 6.0 };
-    text_in(ctx, ui::rect(lx, r.y, min(lw + 1.0, r.w - 12.0 - arrow_w), r.h), label, theme::fonts.bold, theme::pal.text, false);
+    let mark_w: f32 = if sorted { ui::text_width(f, "  ") + 7.0 } else { 0.0 };
+    let lw = ui::text_width(f, label);
+    let lx = if right { r.x + r.w - 1.0 - 6.0 - mark_w - lw } else { r.x + 6.0 };
+    text_in(ctx, ui::rect(lx, r.y, min(lw + 1.0, r.w - 12.0 - mark_w), r.h), label, f, theme::pal.text, false);
     if sorted {
-        glyph_in(ctx, ui::rect(lx + lw + 6.0, r.y, 18.0, r.h), if sort_desc { icons::CHEVRON_DOWN } else { icons::CHEVRON_UP }, theme::pal.text);
+        // U+25B4 / U+25BE: a small triangle up (ascending) or down.
+        let tx = lx + lw + ui::text_width(f, "  ");
+        let ty = r.y + r.h * 0.5;
+        if sort_desc { ui::fill_triangle(ctx, tx, ty - 2.0, tx + 7.0, ty - 2.0, tx + 3.5, ty + 2.5, theme::pal.text); }
+        else { ui::fill_triangle(ctx, tx, ty + 2.5, tx + 7.0, ty + 2.5, tx + 3.5, ty - 2.0, theme::pal.text); }
     }
-    if hovered && gate::click_in(ctx, ui::BUTTON_LEFT, r) && drag_column == 0 { sort_by(column); }
+    if p.click { sort_by(column); }
 }
 
+// A column's resize handle: 6 px wide, a 1 px RfBorder line in its middle
+// 4 px short of the header's top and bottom.
 fn resize_handle(ctx: ui::Context, x: f32, r: ui::Rect, column: i64, width: f64) {
-    let handle = ui::rect(x - 3.0, r.y, 6.0, r.h);
-    ui::stroke_line(ctx, x, r.y + 4.0, x, r.y + r.h - 4.0, 1.0, theme::pal.border);
+    let handle = ui::rect(x, r.y, 6.0, r.h);
+    ui::fill_rect(ctx, ui::rect(x + 2.0, r.y + 4.0, 1.0, r.h - 8.0), 0.0, theme::pal.border);
     if gate::hovering(ctx, handle) {
         gfx::set_cursor(gfx::CURSOR_EW_RESIZE);
         if gate::pressed(ctx, ui::BUTTON_LEFT) {
@@ -243,47 +296,53 @@ fn column_x(r: ui::Rect) -> ColumnX {
     return ColumnX { name_x: r.x + 48.0, type_x: type_x, size_x: size_x, loc_x: loc_x, right: right };
 }
 
+// The header row: 26 high on the surface with a 1 px border under it, 14 px
+// short of the right edge (the C# kept room for a scroll bar there); "#"
+// right-aligned in its 48 px, the columns' handles and buttons.
 fn draw_headers(ctx: ui::Context) {
-    ui::layout_row_dynamic(ctx, 24.0, 1);
+    ui::layout_row_dynamic(ctx, 27.0, 1);
     let state, r0 = ui::widget(ctx);
-    let r = ui::rect(r0.x, r0.y, r0.w - 14.0, r0.h);
-    ui::stroke_line(ctx, r0.x, r0.y + r0.h, r0.x + r0.w, r0.y + r0.h, 1.0, theme::pal.border);
+    if state == ui::WIDGET_INVALID { return; }
+    ui::fill_rect(ctx, ui::rect(r0.x, r0.y + 26.0, r0.w, 1.0), 0.0, theme::pal.border);
+    let r = ui::rect(r0.x, r0.y, r0.w - 14.0, 26.0);
     let c = column_x(r);
     text_in(ctx, ui::rect(r.x, r.y, 40.0, r.h), "#", theme::fonts.mono, theme::pal.subtle, true);
     header_button(ctx, ui::rect(c.name_x, r.y, c.type_x - c.name_x, r.h), "Name", COL_NAME, false);
     if columns.show_type {
+        resize_handle(ctx, c.type_x, r, 1, columns.type_w);
         header_button(ctx, ui::rect(c.type_x + 6.0, r.y, c.size_x - c.type_x - 6.0, r.h), "Type", COL_TYPE, false);
-        resize_handle(ctx, c.type_x + 3.0, r, 1, columns.type_w);
     }
     if columns.show_size {
+        resize_handle(ctx, c.size_x, r, 2, columns.size_w);
         header_button(ctx, ui::rect(c.size_x + 6.0, r.y, c.loc_x - c.size_x - 6.0, r.h), "Size", COL_SIZE, true);
-        resize_handle(ctx, c.size_x + 3.0, r, 2, columns.size_w);
     }
     if columns.show_location {
+        resize_handle(ctx, c.loc_x, r, 3, columns.location_w);
         header_button(ctx, ui::rect(c.loc_x + 6.0, r.y, c.right - c.loc_x - 6.0, r.h), "Location", COL_LOCATION, false);
-        resize_handle(ctx, c.loc_x + 3.0, r, 3, columns.location_w);
     }
 }
 
-// One list row: the color tag, the number, star, glyph and name, then the
-// right-docked columns.
+// One list row (the C#'s DockPanel): the selection under the tag colour's
+// tint and 3 px bar, the number right-aligned in 48 px, the star, glyph and
+// name from 6 px after it, then the right-docked columns, 6 px in each.
 fn draw_row(ctx: ui::Context, r: ui::Rect, row: Row, is_selected: bool, hovered: bool) {
     let t = row_tags(row);
+    theme::row_fill(ctx, r, is_selected, hovered, false);
+    var x0 = r.x;
     if t.color.len > 0 {
         ui::fill_rect(ctx, r, 0.0, hex_color(t.color, 0x2e));
         ui::fill_rect(ctx, ui::rect(r.x, r.y, 3.0, r.h), 0.0, hex_color(t.color, 255));
+        x0 += 3.0;
     }
-    if is_selected { ui::fill_rect(ctx, r, 2.0, theme::with_alpha(theme::pal.accent, 90)); }
-    else if hovered { ui::fill_rect(ctx, r, 2.0, theme::pal.hover); }
-    let c = column_x(r);
-    if row.number > 0 { text_in(ctx, ui::rect(r.x, r.y, 40.0, r.h), str(row.number), theme::fonts.mono, theme::pal.subtle, true); }
+    let c = column_x(ui::rect(x0, r.y, r.x + r.w - x0, r.h));
+    if row.number > 0 { text_in(ctx, ui::rect(x0, r.y, 40.0, r.h), str(row.number), theme::fonts.mono, theme::pal.subtle, true); }
     var x = c.name_x + 6.0;
     if t.favorite {
-        glyph_in(ctx, ui::rect(x, r.y, 14.0, r.h), icons::STAR, ui::rgb_hex(STAR_COLOR));
-        x += 20.0;
+        theme::icon_at(ctx, x - 0.5, r, icons::STAR, ui::rgb_hex(STAR_COLOR));
+        x += 12.0 + 6.0;
     }
-    glyph_in(ctx, ui::rect(x, r.y, 16.0, r.h), row_glyph(row), theme::pal.file_glyph);
-    x += 21.0;
+    theme::icon_at(ctx, x, r, row_glyph(row), theme::pal.file_glyph);
+    x += theme::ICON_BOX + 7.0;
     var name: u8[>..] = [];
     row_display(name, row, t);
     text_in(ctx, ui::rect(x, r.y, c.type_x - x - 6.0, r.h), name, theme::fonts.text, theme::pal.text, false);
@@ -323,192 +382,265 @@ fn list_row(ctx: ui::Context, k: i64) {
 
 fn scroll_list_to(ctx: ui::Context, area: ui::Rect) {
     if scroll_to < 0 { return; }
-    let pitch = row_pitch(ctx);
     let s = ui::group_get_scroll(ctx, "explorer_rows");
-    let top = scroll_to * pitch;
-    let view_h = area.h - 8.0;
+    let top = scroll_to * theme::ROW_H;
+    let view_h = area.h;
     // Scroll offsets are whole units; the fraction of a pixel is dropped.
     if top < s.y { ui::group_set_scroll(ctx, "explorer_rows", 0, top as! i64); }
-    else if top + pitch > s.y + view_h { ui::group_set_scroll(ctx, "explorer_rows", 0, (top + pitch - view_h) as! i64); }
+    else if top + theme::ROW_H > s.y + view_h { ui::group_set_scroll(ctx, "explorer_rows", 0, (top + theme::ROW_H - view_h) as! i64); }
     scroll_to = -1;
 }
 
-// A toggle drawn as a rounded button: accent and white text when on;
-// `dim` fades it when off, as the original's pills (opacity 0.45).
-fn pill(ctx: ui::Context, text: const u8[:], on: bool, radius: f32, f: ui::Font, dim: bool) -> bool {
-    let state, r = ui::widget(ctx);
-    if state == ui::WIDGET_INVALID { return false; }
-    let hovered = state == ui::WIDGET_VALID && gate::hovering(ctx, r);
-    if on {
-        ui::fill_rect(ctx, r, radius, theme::pal.accent);
-    } else {
-        ui::fill_rect(ctx, r, radius, if hovered { theme::pal.hover } else { theme::pal.card });
-        ui::stroke_rect(ctx, r, radius, 1.0, if dim { theme::with_alpha(theme::pal.border, 115) } else { theme::pal.border });
-    }
-    let color = if on { ui::rgb(255, 255, 255) } else if dim { theme::with_alpha(theme::pal.text, 115) } else { theme::pal.text };
-    let tw = ui::text_width(f, text);
-    text_in(ctx, ui::rect(r.x + (r.w - tw) / 2.0, r.y, tw + 2.0, r.h), text, f, color, false);
-    return state == ui::WIDGET_VALID && gate::click_in(ctx, ui::BUTTON_LEFT, r);
-}
 
+// The extension chips (ToggleButton.chip), in a chrome strip 8 px in and
+// 4 down, 4 apart, with a 1 px border under it.
 fn draw_chips(ctx: ui::Context) {
     if chips.len == 0 { return; }
-    ui::layout_row_begin(ctx, ui::STATIC, 24.0, chips.len);
+    let b = theme::space_row(ctx, 33.0, chips.len);
+    ui::fill_rect(ctx, ui::rect(b.x, b.y, b.w, 32.0), 0.0, theme::pal.chrome);
+    ui::fill_rect(ctx, ui::rect(b.x, b.y + 32.0, b.w, 1.0), 0.0, theme::pal.border);
+    var x: f32 = 8.0;
     for c in chips {
         var text: u8[>..] = [];
         text.append(if c.key.len == 0 { "All" } else { c.key[..] });
         text.append(" (");
         index::format_n0(text, c.count);
         text.push(')');
-        ui::layout_row_push(ctx, ui::text_width(theme::fonts.small, text) + 18.0);
-        if pill(ctx, text, ext_filter == c.key, 12.0, theme::fonts.small, false) && ext_filter != c.key { select_extension(c.key); }
+        let cw = theme::button_w(theme::CHIP, "", text);
+        ui::layout_space_push(ctx, ui::rect(x, 4.0, cw, 24.0));
+        if theme::chip(ctx, text, ext_filter == c.key) && ext_filter != c.key { select_extension(c.key); }
+        x += cw + 4.0;
     }
-    ui::layout_row_end(ctx);
+    ui::layout_space_end(ctx);
 }
 
-// The strip over the list: Gallery / List, the item count, Find, and in the
-// gallery the tile size and the alpha checkerboard.
+// The strip's height with its border: Fluent's Slider (50 high) makes it
+// taller in the gallery.
+fn strip_h() -> f32 { if gallery { 59.0 } else { 35.0 } }
+
+// The strip over the list, under the 2 px of the focus bar's room (chrome,
+// 8 px in, 4 down, a 1 px border under it): the Gallery and List pills 4 apart, the item count 8 after them,
+// Find 8 after that; in the gallery, Size, its slider and Alpha at the right.
 fn draw_view_strip(ctx: ui::Context, w: f32) {
-    let gallery_label = str(icons::IMAGE, "  Gallery");
-    let list_label = str(icons::LIST, "  List");
-    let gw = ui::text_width(theme::fonts.text, gallery_label) + 24.0;
-    let lw = ui::text_width(theme::fonts.text, list_label) + 24.0;
-    let iw = ui::text_width(theme::fonts.text, items_text) + 16.0;
-    ui::layout_row_begin(ctx, ui::STATIC, 26.0, 8);
-    ui::layout_row_push(ctx, gw);
-    if ui::widget_is_hovered(ctx) { ui::tooltip(ctx, "Visual thumbnail gallery"); }
-    if pill(ctx, gallery_label, gallery, 4.0, theme::fonts.text, true) { gallery = true; }
-    ui::layout_row_push(ctx, lw);
-    if ui::widget_is_hovered(ctx) { ui::tooltip(ctx, "Detailed file list"); }
-    if pill(ctx, list_label, !gallery, 4.0, theme::fonts.text, true) { gallery = false; }
-    ui::layout_row_push(ctx, iw);
-    ui::label_colored(ctx, items_text, ui::TEXT_CENTERED, theme::pal.subtle);
-    ui::layout_row_push(ctx, 120.0);
-    if tool_button(ctx, "Find (Ctrl+G)", "Jump to matching files without hiding surrounding items (Ctrl+G, F3 / Shift+F3)", true) {
+    let sh = strip_h();
+    let b = theme::space_row(ctx, 2.0 + sh, 7);
+    ui::fill_rect(ctx, ui::rect(b.x, b.y + 2.0, b.w, sh - 1.0), 0.0, theme::pal.chrome);
+    ui::fill_rect(ctx, ui::rect(b.x, b.y + 1.0 + sh, b.w, 1.0), 0.0, theme::pal.border);
+    // Its controls centred in the strip, under the room for the focus bar.
+    let y = 2.0 + (sh - 1.0 - 26.0) / 2.0;
+    var x: f32 = 8.0;
+    let gw = theme::button_w(theme::PILL, icons::GALLERY, "Gallery");
+    ui::layout_space_push(ctx, ui::rect(x, y, gw, 26.0));
+    if theme::pill(ctx, icons::GALLERY, "Gallery", gallery, "Visual thumbnail gallery") { gallery = true; }
+    x += gw + 4.0;
+    let lw = theme::button_w(theme::PILL, icons::LIST, "List");
+    ui::layout_space_push(ctx, ui::rect(x, y, lw, 26.0));
+    if theme::pill(ctx, icons::LIST, "List", !gallery, "Detailed file list") { gallery = false; }
+    x += lw + 4.0 + 8.0;
+    let iw = ui::text_width(theme::fonts.text, items_text);
+    ui::layout_space_push(ctx, ui::rect(x, y, iw + 1.0, 26.0));
+    let ir = ui::widget_bounds(ctx);
+    ui::spacing(ctx, 1);
+    theme::text_at(ctx, ir.x, ir, items_text, theme::fonts.text, theme::pal.subtle);
+    x += iw + 8.0;
+    let fw = theme::button_w(theme::COMPACT, "", "Find (Ctrl+G)");
+    ui::layout_space_push(ctx, ui::rect(x, y, fw, 26.0));
+    if theme::compact(ctx, "", "Find (Ctrl+G)", "Jump to matching files without hiding surrounding items (Ctrl+G, F3 / Shift+F3)", true) {
         open_find();
         focus_find = true;
     }
-    let right: f32 = if gallery { 34.0 + 100.0 + 76.0 + 12.0 } else { 0.0 };
-    ui::layout_row_push(ctx, max(0.0, w - gw - lw - iw - 120.0 - right - 50.0));
-    ui::spacing(ctx, 1);
     if gallery {
-        ui::layout_row_push(ctx, 34.0);
-        ui::label_colored(ctx, "Size", ui::TEXT_LEFT, theme::pal.subtle);
-        ui::layout_row_push(ctx, 100.0);
-        if ui::widget_is_hovered(ctx) { ui::tooltip(ctx, "Thumbnail tile size"); }
+        let aw = theme::checkbox_w("Alpha");
+        var rx = w - 8.0 - aw;
+        ui::layout_space_push(ctx, ui::rect(rx, y, aw, 26.0));
+        theme::checkbox(ctx, "Alpha", show_alpha, "Show checkerboard behind transparent textures");
+        rx -= 8.0 + 100.0;
+        ui::layout_space_push(ctx, ui::rect(rx, y, 100.0, 26.0));
+        let over_slider = ui::widget_is_hovered(ctx);
         ui::slider_float(ctx, 96.0, tile_size, 220.0, 1.0);
-        ui::layout_row_push(ctx, 76.0);
-        if ui::widget_is_hovered(ctx) { ui::tooltip(ctx, "Show checkerboard behind transparent textures"); }
-        ui::checkbox_label(ctx, "Alpha", show_alpha);
+        if over_slider { theme::show_tip(ctx, "Thumbnail tile size"); }
+        let sw = ui::text_width(theme::fonts.text, "Size");
+        rx -= 8.0 + sw;
+        ui::layout_space_push(ctx, ui::rect(rx, y, sw + 1.0, 26.0));
+        let sr = ui::widget_bounds(ctx);
+        ui::spacing(ctx, 1);
+        theme::text_at(ctx, sr.x, sr, "Size", theme::fonts.text, theme::pal.subtle);
     }
-    ui::layout_row_end(ctx);
+    ui::layout_space_end(ctx);
 }
 
+// Find in List (the C#'s FindInListBar): chrome, 8 px in and 5 down, the
+// search icon, a 280 px box, the match count, Prev / Next / Close, 6 apart.
 fn draw_find_bar(ctx: ui::Context) {
     if !find_open { return; }
-    ui::layout_row_begin(ctx, ui::STATIC, 26.0, 6);
-    ui::layout_row_push(ctx, 20.0);
-    ui::label_colored(ctx, icons::SEARCH, ui::TEXT_CENTERED, theme::pal.subtle);
-    ui::layout_row_push(ctx, 280.0);
+    let b = theme::space_row(ctx, 37.0, 6);
+    ui::fill_rect(ctx, ui::rect(b.x, b.y, b.w, 36.0), 0.0, theme::pal.chrome);
+    ui::fill_rect(ctx, ui::rect(b.x, b.y + 36.0, b.w, 1.0), 0.0, theme::pal.border);
+    var x: f32 = 8.0;
+    ui::layout_space_push(ctx, ui::rect(x, 5.0, theme::ICON_BOX, 26.0));
+    let ir = ui::widget_bounds(ctx);
+    ui::spacing(ctx, 1);
+    theme::icon_at(ctx, ir.x, ir, icons::SEARCH, theme::pal.subtle);
+    x += theme::ICON_BOX + 6.0;
+    ui::layout_space_push(ctx, ui::rect(x, 6.0, 280.0, 24.0));
     let flags = ui::EDIT_FIELD | ui::EDIT_SIG_ENTER;
-    let state = field_with_placeholder(ctx, find_text, "Jump to name, label or offset (keeps all rows)...", focus_find, flags);
+    let state = theme::field(ctx, find_text, "Jump to name, label or offset (keeps all rows)...", focus_find, flags);
     focus_find = false;
     if last_find != find_text { last_find.clear(); last_find.append(find_text); update_find(true); }
     if (state & ui::EDIT_COMMITTED) != 0 { jump_find(if shift_down() { -1 } else { 1 }); }
-    ui::layout_row_push(ctx, 90.0);
-    ui::style_push_font(ctx, theme::fonts.mono);
-    ui::label_colored(ctx, find_status, ui::TEXT_LEFT, theme::pal.subtle);
-    ui::style_pop_font(ctx);
-    ui::layout_row_push(ctx, 56.0);
-    if tool_button(ctx, "Prev", "Previous match (Shift+F3)", true) { jump_find(-1); }
-    ui::layout_row_push(ctx, 56.0);
-    if tool_button(ctx, "Next", "Next match (F3)", true) { jump_find(1); }
-    ui::layout_row_push(ctx, 60.0);
-    if tool_button(ctx, "Close", "Close (Esc)", true) { close_find(); }
-    ui::layout_row_end(ctx);
+    x += 280.0 + 6.0 + 2.0;
+    let status_w = max(74.0, ui::text_width(theme::fonts.mono, find_status));
+    ui::layout_space_push(ctx, ui::rect(x, 5.0, status_w, 26.0));
+    let sr = ui::widget_bounds(ctx);
+    ui::spacing(ctx, 1);
+    theme::text_at(ctx, sr.x, sr, find_status, theme::fonts.mono, theme::pal.subtle);
+    x += status_w + 2.0 + 6.0;
+    let labels = ["Prev", "Next", "Close"];
+    let tips = ["Previous match (Shift+F3)", "Next match (F3)", "Close (Esc)"];
+    for label, i in labels {
+        let bw = theme::button_w(theme::COMPACT, "", label);
+        ui::layout_space_push(ctx, ui::rect(x, 5.0, bw, 26.0));
+        if theme::compact(ctx, "", label, tips[i], true) {
+            if i == 0 { jump_find(-1); } else if i == 1 { jump_find(1); } else { close_find(); }
+        }
+        x += bw + 6.0;
+    }
+    ui::layout_space_end(ctx);
 }
 
+// The list column: the view strip (with the 2 px focus bar's room over it),
+// chips and find bar, then the header and rows (or the gallery).
 fn draw_list(ctx: ui::Context, w: f32, h: f32) {
     drag_columns(ctx);
     draw_view_strip(ctx, w);
     draw_chips(ctx);
     draw_find_bar(ctx);
-    let strips = 30.0 + (if chips.len > 0 { 28.0 } else { 0.0 }) + (if find_open { 30.0 } else { 0.0 }) + 8.0;
+    let strips = 2.0 + strip_h() + (if chips.len > 0 { 33.0 } else { 0.0 }) + (if find_open { 37.0 } else { 0.0 });
     if gallery {
         draw_gallery(ctx, max(40.0, h - strips));
         open_pending();
         return;
     }
     draw_headers(ctx);
-    ui::layout_row_dynamic(ctx, max(40.0, h - strips - 28.0), 1);
+    ui::layout_row_dynamic(ctx, max(40.0, h - strips - 27.0), 1);
     let area = ui::widget_bounds(ctx);
     take_keys_on_press(ctx, area);
     scroll_list_to(ctx, area);
-    let view, open = ui::list_view_begin(ctx, "explorer_rows", 0, ROW_H as i64, rows.len);
+    let view, open = theme::list_begin(ctx, "explorer_rows", rows.len);
     if open {
         for k in view.begin..view.end {
-            ui::layout_row_dynamic(ctx, ROW_H, 1);
+            ui::layout_row_dynamic(ctx, theme::ROW_H, 1);
             list_row(ctx, k);
         }
-        ui::list_view_end(ctx);
+        theme::list_end(ctx);
     }
     open_pending();
     list_context_menu(ctx, area);
 }
 
-fn color_row(ctx: ui::Context, sel: const Row[:]) -> bool {
-    ui::layout_row_static(ctx, 18.0, 18, stores::COLOR_HEXES.len);
-    var picked = false;
+// --- Set Color and Apply Preset (the Edit menu's and the list's submenus) ---
+
+let SUB_COLOR = 10;
+let SUB_PRESET = 11;
+
+// PopulateColorMenu: a swatch and name for each colour, then Clear Color.
+fn color_menu(ctx: ui::Context, sel: const Row[:]) {
     for hex, i in stores::COLOR_HEXES {
-        if ui::widget_is_hovered(ctx) { ui::tooltip(ctx, stores::COLOR_NAMES[i]); }
-        if ui::button_color(ctx, ui::rgb_hex(hex)) { set_color(sel, hex); picked = true; }
+        if theme::menu_swatch(ctx, stores::COLOR_NAMES[i], ui::rgb_hex(hex)) { set_color(sel, hex); }
     }
-    return picked;
+    theme::menu_separator(ctx);
+    if theme::menu_item(ctx, "Clear Color", "", true) { set_color(sel, ""); }
 }
 
-fn preset_items(ctx: ui::Context, sel: const Row[:]) {
-    ui::layout_row_dynamic(ctx, 22.0, 1);
-    if stores::presets.len == 0 { ui::label_colored(ctx, "  (No presets yet)", ui::TEXT_LEFT, theme::pal.subtle); }
+fn color_menu_size(big: bool) -> float2 {
+    let w = max(theme::widest(stores::COLOR_NAMES, big), theme::widest(["Clear Color"], big));
+    let n = stores::COLOR_HEXES.len;
+    return float2 { theme::menu_w(w, 0.0, true, false),
+                    theme::menu_h(n * theme::row_h(big, true) + theme::MENU_SEPARATOR_H + theme::row_h(big, false)) };
+}
+
+// PopulatePresetsMenu: each preset (its keybind after it, its colour's
+// swatch when it sets one), or a disabled "(No presets yet)"; then Manage
+// Presets. A swatch gives every label the column of icons.
+fn preset_menu(ctx: ui::Context, sel: const Row[:]) {
+    let icons = presets_have_swatches();
+    if stores::presets.len == 0 { theme::menu_disabled(ctx, "(No presets yet)", icons); }
     for p in stores::presets {
-        let label = if p.keybind.len > 0 { str("  ", p.name, "  [", p.keybind, "]") } else { str("  ", p.name) };
-        if ui::contextual_item_label(ctx, label, ui::TEXT_LEFT) { apply_preset(sel, p); }
+        let label = preset_label(p);
+        let swatch = stores::color_swatch_hex(p);
+        let chosen = if swatch.len > 0 { theme::menu_swatch(ctx, label, ui::rgb_hex(swatch)) } else { theme::menu_item(ctx, label, "", icons) };
+        if chosen { apply_preset(sel, p); }
     }
-    if ui::contextual_item_label(ctx, "  Manage Presets...", ui::TEXT_LEFT) { dialogs::open_presets(); }
+    theme::menu_separator(ctx);
+    if theme::menu_item(ctx, "Manage Presets...", "", icons) { dialogs::open_presets(); }
 }
 
-fn list_context_menu(ctx: ui::Context, area: ui::Rect) {
+fn preset_label(p: const stores::Preset&) -> u8[>..] {
+    if p.keybind.len == 0 { return str(p.name); }
+    return str(p.name, "  [", p.keybind, "]");
+}
 
-    let menu_h = 22.0 * 16.0 + 30.0 + 22.0 * (stores::presets.len + 1) + 40.0;
-    if !ui::contextual_begin(ctx, 0, float2 { 240.0, menu_h }, gate::trigger(ctx, area)) { return; }
-    let outer = gate::enter_popup(ctx);
+fn presets_have_swatches() -> bool {
+    for p in stores::presets { if stores::color_swatch_hex(p).len > 0 { return true; } }
+    return false;
+}
+
+fn preset_menu_size(big: bool) -> float2 {
+    var w = theme::widest(["(No presets yet)", "Manage Presets..."], big);
+    var h = theme::MENU_SEPARATOR_H + theme::row_h(big, false);
+    if stores::presets.len == 0 { h += theme::row_h(big, false); }
+    let f = if big { theme::fonts.menu } else { theme::fonts.text };
+    for p in stores::presets {
+        w = max(w, ui::text_width(f, preset_label(p)));
+        h += theme::row_h(big, stores::color_swatch_hex(p).len > 0);
+    }
+    return float2 { theme::menu_w(w, 0.0, presets_have_swatches(), false), theme::menu_h(h) };
+}
+
+// The list's submenus, after the main window.
+fn submenus(ctx: ui::Context) {
+    let sel = selected_rows();
+    var size = color_menu_size(true);
+    if theme::flyout_begin(ctx, SUB_COLOR, size.x, size.y) {
+        color_menu(ctx, sel);
+        theme::flyout_end(ctx);
+    }
+    size = preset_menu_size(true);
+    if theme::flyout_begin(ctx, SUB_PRESET, size.x, size.y) {
+        preset_menu(ctx, sel);
+        theme::flyout_end(ctx);
+    }
+}
+
+let LIST_MENU = ["Open", "Reveal in Archive", "Extract to Folder...", "Batch Export Converted...", "Rename...", "Set Color", "Apply Preset",
+                 "Add / Rename Favorite...", "Remove from Favorites", "Copy Name", "Copy Path", "Properties", "Open in World"];
+
+// The list's ContextMenu (Fluent's 14 px text, Open semibold).
+fn list_context_menu(ctx: ui::Context, area: ui::Rect) {
+    let size = float2 { theme::menu_w(theme::widest(LIST_MENU, true), 0.0, false, true),
+                        theme::menu_h(LIST_MENU.len * theme::CONTEXT_ITEM_H + 4.0 * theme::MENU_SEPARATOR_H) };
+    if !theme::context_menu(ctx, size, area, true) { return; }
     let sel = selected_rows();
     var one = Row { kind: -1, ref: -1 };
     let has_one = current_row(one);
-    ui::layout_row_dynamic(ctx, 22.0, 1);
-    ui::style_push_font(ctx, theme::fonts.bold);
-    let open = ui::contextual_item_label(ctx, "Open", ui::TEXT_LEFT);
-    ui::style_pop_font(ctx);
-    if open && has_one { open_row(one); }
-    if ui::contextual_item_label(ctx, "Reveal in Archive", ui::TEXT_LEFT) && has_one { reveal(one); }
-    if ui::contextual_item_label(ctx, "Extract to Folder...", ui::TEXT_LEFT) { extract(sel); }
-    if ui::contextual_item_label(ctx, "Batch Export Converted...", ui::TEXT_LEFT) { batch_export(sel); }
-    if ui::contextual_item_label(ctx, "Rename...", ui::TEXT_LEFT) { rename_selected(sel); }
-    ui::layout_row_dynamic(ctx, 18.0, 1);
-    ui::label_colored(ctx, "Set Color", ui::TEXT_LEFT, theme::pal.subtle);
-    if color_row(ctx, sel) { ui::contextual_close(ctx); }
-    ui::layout_row_dynamic(ctx, 22.0, 1);
-    if ui::contextual_item_label(ctx, "Clear Color", ui::TEXT_LEFT) { set_color(sel, ""); }
-    ui::layout_row_dynamic(ctx, 18.0, 1);
-    ui::label_colored(ctx, "Apply Preset", ui::TEXT_LEFT, theme::pal.subtle);
-    preset_items(ctx, sel);
-    if ui::contextual_item_label(ctx, "Add / Rename Favorite...", ui::TEXT_LEFT) && has_one { favorite_row(one); }
-    if ui::contextual_item_label(ctx, "Remove from Favorites", ui::TEXT_LEFT) && has_one { remove_favorite(one); }
-    if ui::contextual_item_label(ctx, "Copy Name", ui::TEXT_LEFT) { copy_rows(false); }
-    if ui::contextual_item_label(ctx, "Copy Path", ui::TEXT_LEFT) { copy_rows(true); }
-    if ui::contextual_item_label(ctx, "Properties", ui::TEXT_LEFT) { properties(); }
-    if ui::contextual_item_label(ctx, "Open in World", ui::TEXT_LEFT) { open_in_world(); }
-    gate::leave(outer);
-    ui::contextual_end(ctx);
+    if theme::menu_item_in(ctx, "Open", "", false, theme::fonts.menu_bold) && has_one { open_row(one); }
+    if theme::menu_item(ctx, "Reveal in Archive", "", false) && has_one { reveal(one); }
+    if theme::menu_item(ctx, "Extract to Folder...", "", false) { extract(sel); }
+    if theme::menu_item(ctx, "Batch Export Converted...", "", false) { batch_export(sel); }
+    theme::menu_separator(ctx);
+    if theme::menu_item(ctx, "Rename...", "", false) { rename_selected(sel); }
+    theme::submenu_item(ctx, SUB_COLOR, "Set Color", false);
+    theme::submenu_item(ctx, SUB_PRESET, "Apply Preset", false);
+    if theme::menu_item(ctx, "Add / Rename Favorite...", "", false) && has_one { favorite_row(one); }
+    if theme::menu_item(ctx, "Remove from Favorites", "", false) && has_one { remove_favorite(one); }
+    theme::menu_separator(ctx);
+    if theme::menu_item(ctx, "Copy Name", "", false) { copy_rows(false); }
+    if theme::menu_item(ctx, "Copy Path", "", false) { copy_rows(true); }
+    theme::menu_separator(ctx);
+    if theme::menu_item(ctx, "Properties", "", false) { properties(); }
+    theme::menu_separator(ctx);
+    if theme::menu_item(ctx, "Open in World", "", false) { open_in_world(); }
+    theme::context_menu_end(ctx);
 }
 
 // OpenInWorld: interiors and map placements only.
@@ -620,33 +752,54 @@ fn preview_row() -> i64 {
     return -1;
 }
 
+// --- the page ---
+
+// The C#'s ExplorerGrid: the 290 px tree pane, a 6 px splitter, the list,
+// and with audio or video selected another splitter and the 340 px pane.
+// Its panes sit flush: no padding or gaps.
 fn draw(ctx: ui::Context, w: f32, h: f32) {
     audioplay::actions_tick(ctx);
     let pane_row = preview_row();
-    let pane_w = if pane_row >= 0 { PANE_W } else { 0.0 };
-    let list_w = max(200.0, w - TREE_W - pane_w - (if pane_row >= 0 { 12.0 } else { 6.0 }));
-    ui::layout_row_begin(ctx, ui::STATIC, h, if pane_row >= 0 { 3 } else { 2 });
+    let with_pane = pane_row >= 0;
+    let list_w = max(200.0, w - TREE_W - 6.0 - (if with_pane { 6.0 + PANE_W } else { 0.0 }));
+    var flat_style = ui::style(ctx);
+    flat_style.window.spacing = float2 { 0.0, 0.0 };
+    flat_style.window.group_padding = float2 { 0.0, 0.0 };
+    ui::push_style(ctx, flat_style);
+    ui::layout_row_begin(ctx, ui::STATIC, h, if with_pane { 5 } else { 3 });
     ui::layout_row_push(ctx, TREE_W);
     if ui::group_begin(ctx, "explorer_tree_pane", ui::WINDOW_NO_SCROLLBAR) {
         draw_tree(ctx, TREE_W, h);
         ui::group_end(ctx);
     }
+    splitter(ctx);
     ui::layout_row_push(ctx, list_w);
     if ui::group_begin(ctx, "explorer_list_pane", ui::WINDOW_NO_SCROLLBAR) {
         let area = ui::window_get_content_region(ctx);
         draw_list(ctx, list_w, h);
         // ExplorerListFocusBar, over the list's top edge: the list has the keys while the pane plays audio.
-        if pane_row >= 0 && viewer::is_audio_row(pane_row) && !audioplay::pane_active { audioplay::focus_bar(ctx, area); }
+        if with_pane && viewer::is_audio_row(pane_row) && !audioplay::pane_active { audioplay::focus_bar(ctx, area); }
         ui::group_end(ctx);
     }
-    if pane_row >= 0 {
-        ui::layout_row_push(ctx, pane_w);
+    if with_pane {
+        splitter(ctx);
+        ui::layout_row_push(ctx, PANE_W);
+        ui::pop_style(ctx);
         if ui::group_begin(ctx, "explorer_preview_pane", ui::WINDOW_NO_SCROLLBAR) {
-            viewer::preview(ctx, pane_row, pane_w - 8.0, h - 8.0);
+            viewer::preview(ctx, pane_row, PANE_W - 8.0, h - 8.0);
             ui::group_end(ctx);
         }
+        ui::push_style(ctx, flat_style);
     }
     ui::layout_row_end(ctx);
+    ui::pop_style(ctx);
     // The pane's star and WAV export buttons, handled on the frame they were clicked.
     audioplay::pane_requests();
+}
+
+// Avalonia's GridSplitter: 6 px of RfBorder.
+fn splitter(ctx: ui::Context) {
+    ui::layout_row_push(ctx, 6.0);
+    let state, r = ui::widget(ctx);
+    if state != ui::WIDGET_INVALID { ui::fill_rect(ctx, r, 0.0, theme::pal.border); }
 }

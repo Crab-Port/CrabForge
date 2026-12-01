@@ -20,6 +20,7 @@ import tests.gui_render_test;
 import tests.gui_viewer_test;
 import tests.gui_stores_test;
 import tests.gui_gate_test;
+import tests.gui_icons_test;
 
 fn main() {
     // Settings files the GUI tests write go to scratch, never to the user's profile.
@@ -44,5 +45,6 @@ fn main() {
     test_gui_viewer();
     test_gui_stores();
     test_gui_gate();
+    test_gui_icons();
     check::finish();
 }

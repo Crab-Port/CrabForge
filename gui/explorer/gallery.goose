@@ -45,11 +45,18 @@ fn choose_view(node: i64) {
     if list_only { gallery = false; }
 }
 
-fn card_h() -> f32 { tile_size + 48.0 }
+// A card (Border.gallery-card, tile_size wide): its 1 px edge and 1 px
+// padding, the tile_size-high thumbnail panel, then the name (11 px mono)
+// and the type row (10 px) 2 apart, 5 px above and below them.
+let CARD_TEXT_H: f32 = 28.0;
 
-// The pitch of a card row, whole units so the list view and the layout agree.
-fn gallery_row_h() -> i64 { (card_h() + 10.0) as! i64 }
+fn card_h() -> f32 { 2.0 + tile_size + 5.0 + CARD_TEXT_H + 5.0 + 2.0 }
 
+// The pitch of a card row (the cards' 4 px margins either side), whole
+// units so the list view and the layout agree.
+fn gallery_row_h() -> i64 { (card_h() + 8.0) as! i64 }
+
+// UpdateGalleryColumns.
 fn columns_for(width: f32) -> i64 { max(1, ((width - 20.0) / (tile_size + 10.0)) as! i64) }
 
 // The thumbnail of a row on screen, asked for on the first call (RequestThumbnail).
@@ -84,46 +91,52 @@ fn dimensions(out: u8[>..]&, r: Row) {
     row_size_text(out, r);
 }
 
+// A card: RfCard with a 1 px RfBorder edge (RfSubtle under the pointer, a
+// 2 px RfAccent one selected), the tag colour's 3 px bar, the panel
+// (#1A1A1D, the checkerboard when Alpha is on) with the thumbnail 4 px in
+// or the 28 px glyph, then the name and, under it, the type and the
+// dimensions right-aligned, 6 px in.
 fn draw_card(ctx: ui::Context, card: ui::Rect, k: i64, valid: bool) {
     let row = rows[k];
     let t = row_tags(row);
     let is_selected = k < selected.len && selected[k];
     let hovered = valid && gate::hovering(ctx, card);
-    ui::fill_rect(ctx, card, 4.0, theme::pal.card);
     let edge = if is_selected { theme::pal.accent } else if hovered { theme::pal.subtle } else { theme::pal.border };
-    ui::stroke_rect(ctx, card, 4.0, if is_selected { 2.0 } else { 1.0 }, edge);
+    theme::edged(ctx, card, 4.0, theme::pal.card, edge);
+    if is_selected { theme::edged(ctx, ui::rect(card.x + 1.0, card.y + 1.0, card.w - 2.0, card.h - 2.0), 3.0, theme::CLEAR, edge); }
+    let x = card.x + 2.0;
+    let w = card.w - 4.0;
     var y = card.y + 2.0;
     if t.color.len > 0 {
-        ui::fill_rect(ctx, ui::rect(card.x + 2.0, y, card.w - 4.0, 3.0), 0.0, hex_color(t.color, 255));
+        ui::fill_rect(ctx, ui::rect(x, y, w, 3.0), 0.0, hex_color(t.color, 255));
         y += 3.0;
     }
-    let panel = ui::rect(card.x + 2.0, y, card.w - 4.0, tile_size);
+    let panel = ui::rect(x, y, w, tile_size);
     ui::fill_rect(ctx, panel, 0.0, theme::hex(PANEL_COLOR));
     if show_alpha { checkerboard(ctx, panel); }
     let img, has = thumb_of(row);
     if has && img.w > 0 && img.h > 0 {
-        let room = tile_size - 8.0;
-        let scale = min(room / img.w, room / img.h);
+        let scale = min((panel.w - 8.0) / img.w, (panel.h - 8.0) / img.h);
         let iw = img.w * scale;
         let ih = img.h * scale;
         ui::draw_image(ctx, ui::rect(panel.x + (panel.w - iw) / 2.0, panel.y + (panel.h - ih) / 2.0, iw, ih), img, ui::rgb(255, 255, 255));
     } else {
+        let f = theme::fonts.icon_big;
         let glyph = row_glyph(row);
-        let gw = ui::text_width(theme::fonts.text, glyph);
-        glyph_in(ctx, ui::rect(panel.x + (panel.w - gw) / 2.0, panel.y, gw + 2.0, panel.h), glyph, theme::pal.file_glyph);
+        theme::text_at(ctx, panel.x + (panel.w - ui::text_width(f, glyph)) / 2.0, panel, glyph, f, theme::pal.file_glyph);
     }
     y += tile_size + 5.0;
     var name: u8[>..] = [];
     row_display(name, row, t);
-    text_in(ctx, ui::rect(card.x + 7.0, y, card.w - 14.0, 15.0), name, theme::fonts.mono, theme::pal.text, false);
-    y += 17.0;
+    text_in(ctx, ui::rect(x + 6.0, y, w - 12.0, 14.0), name, theme::fonts.mono, theme::pal.text, false);
+    y += 16.0;
     var dims: u8[>..] = [];
     dimensions(dims, row);
-    let dw = ui::text_width(theme::fonts.mono, dims) + 2.0;
-    text_in(ctx, ui::rect(card.x + card.w - 7.0 - dw, y, dw, 14.0), dims, theme::fonts.mono, theme::pal.subtle, false);
+    let dw = ui::text_width(theme::fonts.mono_tiny, dims);
+    text_in(ctx, ui::rect(x + w - 6.0 - dw - 1.0, y, dw + 1.0, 12.0), dims, theme::fonts.mono_tiny, theme::pal.subtle, false);
     var kind: u8[>..] = [];
     row_type(kind, row);
-    text_in(ctx, ui::rect(card.x + 7.0, y, card.w - 20.0 - dw, 14.0), kind, theme::fonts.small, theme::pal.subtle, false);
+    text_in(ctx, ui::rect(x + 6.0, y, w - 12.0 - 6.0 - dw, 12.0), kind, theme::fonts.tiny, theme::pal.subtle, false);
     if !valid { return; }
     if hovered && gate::pressed(ctx, ui::BUTTON_LEFT) { select_only(k); }
     if gate::click_in(ctx, ui::BUTTON_DOUBLE, card) { open_later(row); }
@@ -131,12 +144,12 @@ fn draw_card(ctx: ui::Context, card: ui::Rect, k: i64, valid: bool) {
 
 fn scroll_gallery_to(ctx: ui::Context, area: ui::Rect) {
     if scroll_to < 0 { return; }
-    let pitch = gallery_row_h() + ui::style(ctx).window.spacing.y;
+    let pitch = gallery_row_h();
     let top = (scroll_to / gallery_cols) * pitch;
     let s = ui::group_get_scroll(ctx, GALLERY_ID);
-    let view_h = area.h - 8.0;
+    let view_h = area.h - 12.0;
     // Scroll offsets are whole units; the fraction of a pixel is dropped.
-    if top < s.y { ui::group_set_scroll(ctx, GALLERY_ID, 0, top as! i64); }
+    if top < s.y { ui::group_set_scroll(ctx, GALLERY_ID, 0, top); }
     else if top + pitch > s.y + view_h { ui::group_set_scroll(ctx, GALLERY_ID, 0, (top + pitch - view_h) as! i64); }
     scroll_to = -1;
 }
@@ -149,6 +162,8 @@ fn take_keys_on_press(ctx: ui::Context, area: ui::Rect) {
     }
 }
 
+// GalleryList: 6 px in from its edges, a row of cards per line, each card
+// 4 px in from its place.
 fn draw_gallery(ctx: ui::Context, h: f32) {
     ui::layout_row_dynamic(ctx, h, 1);
     let area = ui::widget_bounds(ctx);
@@ -157,8 +172,15 @@ fn draw_gallery(ctx: ui::Context, h: f32) {
     scroll_gallery_to(ctx, area);
     let row_h = gallery_row_h();
     let card_rows = (rows.len + gallery_cols - 1) / gallery_cols;
+    var st = ui::style(ctx);
+    st.window.spacing.y = 0.0;
+    st.window.group_padding = float2 { 6.0, 6.0 };
+    ui::push_style(ctx, st);
     let view, open = ui::list_view_begin(ctx, GALLERY_ID, 0, row_h, card_rows);
-    if !open { return; }
+    if !open {
+        ui::pop_style(ctx);
+        return;
+    }
     for g in view.begin..view.end {
         ui::layout_row_dynamic(ctx, row_h, 1);
         let state, r = ui::widget(ctx);
@@ -166,9 +188,10 @@ fn draw_gallery(ctx: ui::Context, h: f32) {
         for c in gallery_cols {
             let k = g * gallery_cols + c;
             if k >= rows.len { break; }
-            let card = ui::rect(r.x + 4.0 + c * (tile_size + 10.0), r.y + 4.0, tile_size + 4.0, card_h());
+            let card = ui::rect(r.x + 4.0 + c * (tile_size + 8.0), r.y + 4.0, tile_size, card_h());
             draw_card(ctx, card, k, state == ui::WIDGET_VALID);
         }
     }
     ui::list_view_end(ctx);
+    ui::pop_style(ctx);
 }

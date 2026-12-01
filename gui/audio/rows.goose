@@ -8,10 +8,22 @@ import gfx;
 import ui;
 import gui.gate;
 import gui.theme;
+import gui.icons;
 namespace audioplay;
 
+// The C#'s metrics: Fluent's Compact density, Window FontSize 12.
+// ListBox.details rows: ListBoxItem MinHeight 22, cells with Padding 6,0.
 let ROW_H: f32 = 22.0;
 let CELL_PAD: f32 = 6.0;
+// The group lists' rows: Grid Margin 6,3 around the line of a 13 px icon,
+// 24 px apart in the C#. The preview's tracks: StackPanel Margin 4,2 in a
+// ListBoxItem padded 4,2, 26 px apart.
+let GROUP_ROW_H: f32 = 24.0;
+let TRACK_ROW_H: f32 = 26.0;
+// A TextBlock.icon's advance: Segoe Fluent Icons is square, FontSize 13
+// (the favorite star is 12). Icons sit in that slot, text after it.
+let ICON_W: f32 = 13.0;
+let STAR_W: f32 = 12.0;
 let AMBER: u32 = 0xf59e0b;
 
 struct RowHit { clicked: bool, double: bool, right: bool }
@@ -61,7 +73,49 @@ fn cell_in(ctx: ui::Context, font: ui::Font, r: ui::Rect, x: f32, w: f32, text: 
     fit(s, font, text, w - 2.0 * CELL_PAD);
     let tw = ui::text_width(font, s);
     let tx = if right { x + w - CELL_PAD - tw } else { x + CELL_PAD };
-    ui::draw_text(ctx, ui::rect(tx, r.y, tw + 1.0, r.h), s, font, ui::rgba(0, 0, 0, 0), color);
+    text_at(ctx, font, tx, centred_top(r.y, r.h, font), s, color);
+}
+
+// Avalonia's layout rounding: to the nearest pixel, halves to the even one.
+fn round_even(v: f32) -> f32 {
+    let f = floor(v);
+    if v - f != 0.5 { return floor(v + 0.5); }
+    return if floor(f * 0.5) * 2.0 == f { f } else { f + 1.0 };
+}
+
+// A TextBlock's height: its font's line, rounded up to whole pixels.
+fn line_box(font: ui::Font) -> f32 { ceil(ui::info(font).height - 0.01) }
+
+// The top of a text line centred in `y`..`y + h`, as VerticalAlignment
+// Center places it.
+fn centred_top(y: f32, h: f32, font: ui::Font) -> f32 { y + round_even((h - line_box(font)) * 0.5) }
+
+// One line of text with its line box's top-left at (x, y).
+fn text_at(ctx: ui::Context, font: ui::Font, x: f32, y: f32, text: const u8[:], color: ui::Color) {
+    // On whole pixels, where the glyphs were baked (theme::snap).
+    ui::draw_text(ctx, ui::rect(theme::snap(ctx, x), theme::snap(ctx, y), ui::text_width(font, text) + 1.0, line_box(font)), text, font,
+                  ui::rgba(0, 0, 0, 0), color);
+}
+
+// A glyph centred in a slot `w` wide starting at x: icons are drawn from the
+// text font, whose advance is not the C#'s.
+fn icon_at(ctx: ui::Context, x: f32, w: f32, r: ui::Rect, glyph: const u8[:], color: ui::Color) {
+    let font = ui::font(ctx);
+    text_at(ctx, font, x + round_even((w - ui::text_width(font, glyph)) * 0.5), centred_top(r.y, r.h, font), glyph, color);
+}
+
+fn dark_theme() -> bool { theme::pal.surface.r < 128 }
+
+// Fluent's ListBoxItem backgrounds: the system accent at 60% selected and
+// 80% selected under the pointer (40% and 60% in the light theme), the base
+// colour at 10% under the pointer.
+fn row_fill(selected: bool, hovered: bool) -> ui::Color {
+    let dark = dark_theme();
+    if selected {
+        let a = if hovered { if dark { 204 } else { 153 } } else { if dark { 153 } else { 102 } };
+        return theme::sys_accent(a);
+    }
+    return if dark { ui::rgba(255, 255, 255, 25) } else { ui::rgba(0, 0, 0, 25) };
 }
 
 // Takes a full-width row: its state and rectangle.
@@ -73,15 +127,42 @@ fn row(ctx: ui::Context) -> i64, ui::Rect {
 // The row's background: selection, hover, and its tag color (the C#
 // TagRowBrush at 0x2E alpha, and the 3 px TagAccentBrush bar).
 fn paint_row(ctx: ui::Context, state: i64, r: ui::Rect, selected: bool, tag: u32, has_tag: bool) {
-    if selected {
-        ui::fill_rect(ctx, r, 0.0, theme::with_alpha(theme::pal.accent, 90));
-    } else if state == ui::WIDGET_VALID && gate::hovering(ctx, r) {
-        ui::fill_rect(ctx, r, 0.0, theme::pal.hover);
-    }
+    let hovered = state == ui::WIDGET_VALID && gate::hovering(ctx, r);
+    if selected || hovered { ui::fill_rect(ctx, r, 0.0, row_fill(selected, hovered)); }
     if has_tag {
         ui::fill_rect(ctx, r, 0.0, color_of(tag, 0x2e));
         ui::fill_rect(ctx, ui::rect(r.x, r.y, 3.0, r.h), 0.0, color_of(tag, 255));
     }
+}
+
+// A details list over `bounds` (already placed): its rows ROW_H apart,
+// with no scroll bar while they all fit, so they span the whole width as
+// the C#'s do under its overlay scroll bar.
+fn list_begin(ctx: ui::Context, id: const u8[:], bounds: ui::Rect, count: i64) -> ui::ListView, bool {
+    return list_begin_rows(ctx, id, bounds, count, ROW_H);
+}
+
+fn list_begin_rows(ctx: ui::Context, id: const u8[:], bounds: ui::Rect, count: i64, row_h: f32) -> ui::ListView, bool {
+    let fits = count * row_h <= bounds.h;
+    return ui::list_view_begin(ctx, id, if fits { ui::WINDOW_NO_SCROLLBAR } else { 0 }, row_h as! i64, count);
+}
+
+// The name column of a list row (Grid Margin 6,0, after the 3 px tag bar
+// when the row has a tag colour): the favorite star (FontSize 12, Margin
+// 0,0,6,0), the file glyph (13, Margin 0,0,7,0) and the name, cut before
+// the column at `end_x`.
+fn name_cell(ctx: ui::Context, r: ui::Rect, end_x: f32, tagged: bool, favorite: bool, name: const u8[:]) {
+    var x = r.x + 6.0 + (if tagged { 3.0 } else { 0.0 });
+    if favorite {
+        icon_at(ctx, x, STAR_W, r, icons::STAR, color_of(AMBER, 255));
+        x += STAR_W + 6.0;
+    }
+    icon_at(ctx, x, ICON_W, r, icons::FILE_AUDIO, theme::pal.file_glyph);
+    x += ICON_W + 7.0;
+    let font = ui::font(ctx);
+    var s: u8[>..] = [];
+    fit(s, font, name, end_x - 6.0 - x);
+    text_at(ctx, font, x, centred_top(r.y, r.h, font), s, theme::pal.text);
 }
 
 fn hit(ctx: ui::Context, state: i64, r: ui::Rect) -> RowHit {
@@ -125,7 +206,7 @@ fn header_cell(ctx: ui::Context, r: ui::Rect, x: f32, w: f32, text: const u8[:],
 // One-line strip in the chrome color with a bottom border, for tool rows.
 fn strip(ctx: ui::Context, r: ui::Rect) {
     ui::fill_rect(ctx, r, 0.0, theme::pal.chrome);
-    ui::stroke_line(ctx, r.x, r.y + r.h - 0.5, r.x + r.w, r.y + r.h - 0.5, 1.0, theme::pal.border);
+    ui::fill_rect(ctx, ui::rect(r.x, r.y + r.h - 1.0, r.w, 1.0), 0.0, theme::pal.border);
 }
 
 fn ctrl_down() -> bool { gfx::key_down("Left Ctrl") || gfx::key_down("Right Ctrl") }
@@ -165,11 +246,11 @@ fn icon_button(ctx: ui::Context, glyph: const u8[:], color: ui::Color, tip: cons
     let over = live && gate::hovering(ctx, r);
     if over {
         ui::fill_rect(ctx, r, 3.0, theme::pal.hover);
-        if tip.len > 0 { ui::tooltip(ctx, tip); }
+        if tip.len > 0 { theme::show_tip(ctx, tip); }
     }
     let font = ui::font(ctx);
     let tw = ui::text_width(font, glyph);
-    ui::draw_text(ctx, ui::rect(r.x + (r.w - tw) * 0.5, r.y, tw + 1.0, r.h), glyph, font, ui::rgba(0, 0, 0, 0), color);
+    ui::draw_text(ctx, ui::rect(theme::snap(ctx, r.x + (r.w - tw) * 0.5), theme::snap(ctx, r.y), tw + 1.0, r.h), glyph, font, ui::rgba(0, 0, 0, 0), color);
     return live && gate::click_in(ctx, ui::BUTTON_LEFT, r);
 }
 

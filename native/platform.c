@@ -123,6 +123,37 @@ int32_t cf_is_windows(void)
 #endif
 }
 
+/* The user's accent colour and its shades (Settings > Personalization >
+   Colors), which Avalonia's Fluent theme draws with on Windows: the seven
+   0xRRGGBB entries of AccentPalette, lightest first, the accent itself 4th.
+   advapi32 is loaded here, so no program has to link it. 0 when there is
+   none (and off Windows). */
+int32_t cf_accent_palette(uint32_t *out)
+{
+#ifdef _WIN32
+#ifndef RRF_RT_REG_BINARY
+#define RRF_RT_REG_BINARY 0x00000008
+#endif
+    typedef LONG (WINAPI *reg_get_value)(HKEY, LPCWSTR, LPCWSTR, DWORD, LPDWORD, PVOID, LPDWORD);
+    HMODULE lib = LoadLibraryW(L"advapi32.dll");
+    if (!lib)
+        return 0;
+    reg_get_value get = (reg_get_value)(void *)GetProcAddress(lib, "RegGetValueW");
+    uint8_t p[32];
+    DWORD n = sizeof p;
+    int32_t ok = get && get(HKEY_CURRENT_USER, L"Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Accent",
+                            L"AccentPalette", RRF_RT_REG_BINARY, NULL, p, &n) == ERROR_SUCCESS && n >= 28;
+    if (ok)
+        for (int i = 0; i < 7; i++)
+            out[i] = ((uint32_t)p[4 * i] << 16) | ((uint32_t)p[4 * i + 1] << 8) | p[4 * i + 2];
+    FreeLibrary(lib);
+    return ok;
+#else
+    (void)out;
+    return 0;
+#endif
+}
+
 /* Subprocesses: argv arrives as NUL-separated strings (count of them in argc),
    stdout/stderr go to out_path when given (NUL-terminated, may be empty). */
 

@@ -24,11 +24,12 @@ fn pressed_key() -> u8[>..] {
     return out;
 }
 
+// KeybindingsDialog.axaml: Width 420, a StackPanel (Margin 16, Spacing 10)
+// of the hint, the grid ("*,140", RowSpacing 8, Margin 0,4) of actions and
+// their key buttons, and Reset Defaults with Close (Margin 0,6,0,0).
 fn draw_keybindings(ctx: ui::Context, w: f32, h: f32) {
     let dw: f32 = 420.0;
-    if !begin(ctx, "Keybindings", w, h, dw, 330.0) { capturing = -1; end_closed(ctx); return; }
-    ui::layout_row_dynamic(ctx, 34.0, 1);
-    wrapped(ctx, "Click a button, then press any key to rebind. Applies within the active directory only.", theme::pal.subtle);
+    if !begin(ctx, "Keybindings", w, h, dw, 316.0) { capturing = -1; end_closed(ctx); return; }
     var esc_used = false;
     if capturing >= 0 {
         if escape() { capturing = -1; esc_used = true; }
@@ -40,19 +41,25 @@ fn draw_keybindings(ctx: ui::Context, w: f32, h: f32) {
             }
         }
     }
+    var s = stack(ctx, 16.0, 16.0, dw, 10.0);
+    wrapped_row(ctx, s, "Click a button, then press any key to rebind. Applies within the active directory only.",
+                theme::fonts.text, theme::pal.subtle, LINE_H);
+    let row_h = PLAIN.h;
+    let n = stores::BIND_LABELS.len;
+    row(ctx, s, n * row_h + (n - 1) * 8.0 + 8.0);
     for label, i in stores::BIND_LABELS {
-        ui::layout_row_begin(ctx, ui::STATIC, 28.0, 2);
-        ui::layout_row_push(ctx, dw - 180.0);
-        ui::label(ctx, label, ui::TEXT_LEFT);
-        ui::layout_row_push(ctx, 140.0);
-        let text = if capturing == i { str("Press a key...") } else { stores::binding_text(i) };
-        if ui::button_label(ctx, text) { capturing = i; }
-        ui::layout_row_end(ctx);
+        let y = 4.0 + i * (row_h + 8.0);
+        at(ctx, s, 0.0, y, s.w - 140.0, row_h);
+        let ls, lr = ui::widget(ctx);
+        if ls != ui::WIDGET_INVALID { theme::text_at(ctx, lr.x, lr, label, theme::fonts.text, theme::pal.text); }
+        at(ctx, s, s.w - 140.0, y, 140.0, row_h);
+        let key = if capturing == i { str("Press a key...") } else { stores::binding_text(i) };
+        if plain_button(ctx, key, true) { capturing = i; }
     }
-    ui::layout_row_dynamic(ctx, 6.0, 1);
-    ui::spacing(ctx, 1);
+    row_end(ctx);
     let labels = ["Close"];
-    let b = right_buttons(ctx, dw, "Reset Defaults", labels);
+    let b = button_row(ctx, s, 6.0, "Reset Defaults", labels, true);
+    stack_end(s, 16.0);
     if b == 100 { capturing = -1; stores::reset_bindings(); stores::save_bindings(); }
     else if b == 0 || (escape() && !esc_used && capturing < 0) { capturing = -1; close(ctx); }
     end(ctx);

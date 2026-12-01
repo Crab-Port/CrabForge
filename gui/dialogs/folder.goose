@@ -9,10 +9,11 @@ import gui.icons;
 import gui.game;
 import gui.dialog;
 import gui.stores.settings_stores;
+import gui.gate;
 import gui.dialogs.common;
 namespace dialogs;
 
-var of_path: u8[..512];
+var of_path: u8[..256];
 var of_recent: u8[>..];
 var of_error: u8[..256];
 var of_browsing = false;
@@ -26,7 +27,7 @@ fn open_folder_dialog(scan_after: bool) {
     if of_recent.len == 0 && last.len > 0 { format(of_recent, last, "\n"); }
     of_path.clear();
     let start = if game::root.len > 0 { str(game::root) } else { str(last) };
-    of_path.append(start[..min(start.len, 512)]);
+    of_path.append(start[..min(start.len, 256)]);
     of_error.clear();
     open(OPEN_FOLDER);
 }
@@ -75,6 +76,9 @@ fn try_open(ctx: ui::Context, path: const u8[:]) {
     of_error.append(e[..min(e.len, 256)]);
 }
 
+// Not in the C#, which only had the system's picker: a path box with
+// Browse, the folders opened before, Cancel and Open, laid out as its
+// dialogs were (Margin 16, Spacing 12).
 fn draw_open_folder(ctx: ui::Context, w: f32, h: f32) {
     let dw: f32 = 560.0;
     let dh: f32 = 380.0;
@@ -82,39 +86,61 @@ fn draw_open_folder(ctx: ui::Context, w: f32, h: f32) {
         var picked: u8[>..] = [];
         let r = dialog::poll(picked);
         if r != 0 { of_browsing = false; }
-        if r > 0 { of_path.clear(); of_path.append(picked[..min(picked.len, 512)]); }
+        if r > 0 { of_path.clear(); of_path.append(picked[..min(picked.len, 256)]); }
     }
-    if !begin(ctx, "Game folder (contains the .rpf archives)", w, h, dw, dh) { end_closed(ctx); return; }
-    ui::layout_row_dynamic(ctx, 20.0, 1);
-    bold(ctx, "Folder");
-    ui::layout_row_begin(ctx, ui::STATIC, 28.0, 2);
-    ui::layout_row_push(ctx, dw - 130.0);
-    let state = field(ctx, of_path);
-    ui::layout_row_push(ctx, 92.0);
-    if ui::button_label(ctx, "Browse...") && !of_browsing { of_browsing = dialog::open_folder(of_path); }
-    ui::layout_row_end(ctx);
-    ui::layout_row_dynamic(ctx, 20.0, 1);
-    if of_error.len > 0 { ui::label_colored(ctx, of_error, ui::TEXT_LEFT, ui::rgb_hex("#EF4444")); } else { ui::spacing(ctx, 1); }
-    ui::layout_row_dynamic(ctx, 20.0, 1);
-    subtle(ctx, "Recent folders");
-    ui::layout_row_dynamic(ctx, dh - 190.0, 1);
-    if ui::group_begin(ctx, "recent_folders", ui::WINDOW_BORDER) {
-        ui::layout_row_dynamic(ctx, 22.0, 1);
+    if !begin_fixed(ctx, "Game folder (contains the .rpf archives)", w, h, dw, dh) { end_closed(ctx); return; }
+    var s = stack(ctx, 16.0, 16.0, dw, 12.0);
+    text_row(ctx, s, "Folder", theme::fonts.bold, theme::pal.text);
+    let browse_w = theme::button_w(theme::COMPACT, "", "Browse...");
+    row(ctx, s, 26.0);
+    at(ctx, s, 0.0, 1.0, s.w - browse_w - 6.0, 24.0);
+    let state = field(ctx, of_path, "");
+    at(ctx, s, s.w - browse_w, 0.0, browse_w, 26.0);
+    if theme::compact(ctx, "", "Browse...", "", true) && !of_browsing { of_browsing = dialog::open_folder(of_path); }
+    row_end(ctx);
+    if of_error.len > 0 { text_row(ctx, s, of_error, theme::fonts.text, theme::hex(RED)); }
+    text_row(ctx, s, "Recent folders", theme::fonts.text, theme::pal.subtle);
+    let list_h = max(60.0, dh - s.y - 12.0 - 12.0 - theme::DIALOG.h - 16.0);
+    let row_h = ui::info(theme::fonts.text).height + 10.0;
+    row(ctx, s, list_h);
+    at(ctx, s, 0.0, 0.0, s.w, list_h);
+    var st = ui::style(ctx);
+    st.window.group_padding = float2 { 1.0, 1.0 };
+    ui::push_style(ctx, st);
+    if ui::group_begin(ctx, "recent_folders", 0) {
         var any = false;
         each_split(of_recent, '\n') {
             if it.len > 0 {
                 any = true;
-                if ui::select_label(ctx, str(icons::FOLDER, "  ", it), ui::TEXT_LEFT, trim(of_path) == it) {
-                    of_path.clear();
-                    of_path.append(it[..min(it.len, 512)]);
+                ui::layout_row_dynamic(ctx, row_h, 1);
+                let rs, r = ui::widget(ctx);
+                if rs != ui::WIDGET_INVALID {
+                    let live = rs == ui::WIDGET_VALID;
+                    theme::row_fill(ctx, r, trim(of_path) == it, live && gate::hovering(ctx, r), false);
+                    theme::icon_at(ctx, r.x + 8.0, r, icons::FOLDER, theme::pal.glyph);
+                    var t: u8[>..] = [];
+                    fit_text(t, theme::fonts.text, it, r.w - 37.0);
+                    theme::text_at(ctx, r.x + 29.0, r, t, theme::fonts.text, theme::pal.text);
+                    if live && gate::click_in(ctx, ui::BUTTON_LEFT, r) {
+                        of_path.clear();
+                        of_path.append(it[..min(it.len, 256)]);
+                    }
                 }
             }
         };
-        if !any { subtle(ctx, "No folder opened yet."); }
+        if !any {
+            ui::layout_row_dynamic(ctx, row_h, 1);
+            let rs, r = ui::widget(ctx);
+            if rs != ui::WIDGET_INVALID { theme::text_at(ctx, r.x + 8.0, r, "No folder opened yet.", theme::fonts.text, theme::pal.subtle); }
+        }
         ui::group_end(ctx);
     }
+    ui::pop_style(ctx);
+    at(ctx, s, 0.0, 0.0, s.w, list_h);
+    outline(ctx);
+    row_end(ctx);
     let labels = ["Cancel", "Open"];
-    let b = right_buttons(ctx, dw, "", labels);
+    let b = button_row(ctx, s, 0.0, "", labels, true);
     if b == 1 || committed(state) { try_open(ctx, of_path); }
     else if b == 0 || escape() { close(ctx); }
     end(ctx);

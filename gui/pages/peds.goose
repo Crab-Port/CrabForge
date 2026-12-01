@@ -27,11 +27,8 @@ namespace pedsview;
 
 let V = render::VIEW_PEDS;
 let FILTERS = ["All", "People", "Animals"];
-let KIND_LABELS = ["Cutscene", "Story", "Unique", "Special", "Player", "World ped", "Animal"];
-let SIDE_W: f32 = 300.0;
-let ROW_H: f32 = 26.0;
 let SEARCH_DEBOUNCE: f64 = 0.18;
-let HELP = "Left drag: rotate · Right drag: pan · Wheel: zoom · WASD: move · Shift/Ctrl: faster/slower · Speed: move speed · Double-click: reset";
+let HELP = "Left drag: rotate · Right drag: pan · Wheel: zoom · WASD: move · Shift: faster · Ctrl: slower · Speed: move speed · Double-click: reset";
 
 var lib_generation = -1;               // game::generation the list was shown for
 var faces = peds::FacePresets {};
@@ -315,23 +312,32 @@ fn step_keys(ctx: ui::Context) {
 
 // Scrolls the character list so row `k` shows, as ListBox.ScrollIntoView.
 fn bring_into_view(ctx: ui::Context, k: i64) {
-    let row = render::list_row_height() as f32;
+    let row = theme::ROW_H;
     let top = k * row;
     let now = ui::group_get_scroll(ctx, "ped_list");
-    let view_h = list_h - 8.0;
+    let view_h = list_h;
     if top < now.y { ui::group_set_scroll(ctx, "ped_list", 0, top as! i64); }
     else if top + row > now.y + view_h { ui::group_set_scroll(ctx, "ped_list", 0, (top + row - view_h) as! i64); }
 }
 
+// The side panel as MainWindow.axaml stacks it: the search, the filter,
+// Export .glb, then the characters.
 fn side(ctx: ui::Context, h: f32) {
-    ui::layout_row_dynamic(ctx, ROW_H, 1);
+    let x = render::MARGIN;
+    let w = render::SIDE_W - 2.0 * render::MARGIN;
+    let y_filter = render::MARGIN + render::BOX_H + render::GAP;
+    let y_export = y_filter + render::BOX_H + render::GAP;
+    let y_speed = y_export + render::BUTTON_H + render::GAP;
+    let top_h = y_speed + render::BOX_H + render::MARGIN;
+    ui::layout_space_begin(ctx, ui::STATIC, top_h, 4);
+
+    ui::layout_space_push(ctx, ui::rect(x, render::MARGIN, w, render::BOX_H));
     if render::search_field(ctx, search, "Search characters by name...") { search_changed_at = gfx::time(); }
-    ui::layout_row_dynamic(ctx, ROW_H, 2);
-    let over_filter = ui::widget_is_hovered(ctx);
-    filter = gate::combo(ctx, FILTERS, filter, 22, float2 { 140.0, 100.0 });
-    render::combo_tip(ctx, over_filter, "Show people, animals or both");
-    render::speed_combo(ctx);
-    ui::layout_row_dynamic(ctx, ROW_H, 1);
+
+    ui::layout_space_push(ctx, ui::rect(x, y_filter, w, render::BOX_H));
+    theme::combo_box(ctx, FILTERS, filter, "Show people, animals or both");
+
+    ui::layout_space_push(ctx, ui::rect(x, y_export, w, render::BUTTON_H));
     let can_export = has_meshes && !exporting;
     if !can_export { theme::disable_begin(ctx); }
     if ui::button_label(ctx, "Export .glb") {
@@ -339,31 +345,33 @@ fn side(ctx: ui::Context, h: f32) {
     }
     if !can_export { theme::disable_end(ctx); }
 
-    list_h = max(40.0, h - 3.0 * ROW_H - 20.0 - 4.0 * 4.0 - 12.0);
+    // Not in the C#: the movement speed every 3D view has here, under its controls.
+    ui::layout_space_push(ctx, ui::rect(x, y_speed, w, render::BOX_H));
+    render::speed_combo(ctx);
+    ui::layout_space_end(ctx);
+
+    list_h = max(theme::ROW_H, h - top_h - render::FOOTER_H);
     if scroll_to >= 0 {
         bring_into_view(ctx, scroll_to);
         scroll_to = -1;
     }
     ui::layout_row_dynamic(ctx, list_h, 1);
-    let lv, open = ui::list_view_begin(ctx, "ped_list", 0, render::list_row_height(), items.len);
+    let lv, open = theme::list_begin(ctx, "ped_list", items.len);
     if open {
-        let kind_w = render::kind_width(KIND_LABELS);
-        let avail = ui::window_get_content_region(ctx).w;
         for k in lv.begin..lv.end {
             let i = items[k];
             let c = game::peds_lib.characters[i];
             let animal = c.kind == peds::PedKind.Animal;
-            let picked, twice = render::list_row(ctx, avail, kind_w, if animal { icons::DOG } else { icons::USERS },
+            let picked, twice = render::list_row(ctx, if animal { icons::DOG } else { icons::USERS },
                                                  peds::character_name(game::peds_lib, c), peds::kind_label(c.kind), i == selected);
             if picked && i != selected {
                 selected = i;
                 show(i);
             }
         }
-        ui::list_view_end(ctx);
+        theme::list_end(ctx);
     }
-    ui::layout_row_dynamic(ctx, 20.0, 1);
-    ui::label_colored(ctx, list_info, ui::TEXT_LEFT, theme::pal.subtle);
+    render::list_footer(ctx, list_info);
 }
 
 fn draw(ctx: ui::Context, w: f32, h: f32) {
@@ -374,16 +382,20 @@ fn draw(ctx: ui::Context, w: f32, h: f32) {
     step_keys(ctx);
     render::views[V].world = false;
 
-    let row_h = max(1.0, h - 10.0);
-    ui::layout_row_begin(ctx, ui::STATIC, row_h, 2);
-    ui::layout_row_push(ctx, SIDE_W);
+    let page = render::page_style(ctx);
+    ui::push_style(ctx, page);
+    ui::layout_row_begin(ctx, ui::STATIC, h, 3);
+    ui::layout_row_push(ctx, render::SIDE_W);
     if ui::group_begin(ctx, "peds_side", ui::WINDOW_NO_SCROLLBAR) {
-        side(ctx, row_h);
+        side(ctx, h);
         ui::group_end(ctx);
     }
-    ui::layout_row_push(ctx, max(1.0, w - SIDE_W - 16.0));
+    ui::layout_row_push(ctx, render::SPLIT_W);
+    render::splitter(ctx);
+    ui::layout_row_push(ctx, max(1.0, w - render::SIDE_W - render::SPLIT_W));
     let r = render::view_widget(ctx, V);
     ui::layout_row_end(ctx);
+    ui::pop_style(ctx);
     if loading { render::busy_bar(ctx, r); }
     render::info_bar(ctx, r, info, HELP);
 }

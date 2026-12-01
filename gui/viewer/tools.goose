@@ -11,6 +11,7 @@ import gui.gate;
 import core.platform;
 import gui.theme;
 import gui.dialog;
+import gui.dialogs.common;
 import gui.dialogs.index_prompt;
 import gui.stores.settings_stores;
 namespace viewer;
@@ -77,12 +78,19 @@ var rad_message: u8[..160];
 var rad_message_bad = false;
 var rad_dismissed = false;
 var rad_picking = false;
+// Its content height as last laid out (SizeToContent), and whether it is
+// still to be placed, or centred again once its height is known.
+var rad_fit: f32 = 0.0;
+var rad_placing = false;
+var rad_centring = false;
 
 let RAD_WIN = "rad-setup";
 
 // Tools > RAD Video Tools (Bink 2)...
 fn open_rad_setup() {
     rad_open = true;
+    rad_placing = true;
+    rad_centring = true;
     rad_found = rad_path();
     rad_message.clear();
     rad_dismissed = stores::rad_video_prompt_dismissed();
@@ -94,11 +102,19 @@ fn close_rad_setup(ctx: ui::Context) {
     ui::window_close(ctx, RAD_WIN);
 }
 
-fn colored_line(ctx: ui::Context, text: const u8[:], hex: const u8[:]) {
-    ui::layout_row_dynamic(ctx, 20.0, 1);
-    ui::label_colored(ctx, text, ui::TEXT_LEFT, ui::rgb_hex(hex));
+// The card's first line: what was found, or what went wrong.
+fn rad_status() -> u8[>..], ui::Color {
+    if rad_message.len > 0 { return str(rad_message), theme::hex(if rad_message_bad { 0xef4444 } else { 0xf59e0b }); }
+    if rad_found.len > 0 { return str("[OK] Found: ", rad_found), theme::hex(0x22c55e); }
+    return str("[!] radvideo64.exe was not found on your system."), theme::hex(0xf59e0b);
 }
 
+// RadVideoSetupDialog.axaml: Width 520, Border Padding 20,18 round a
+// StackPanel (Spacing 12): the title and its line (Spacing 2), the card
+// (RfCard, CornerRadius 6, Padding 12, Spacing 8) with the status, the
+// licensing note (LineHeight 18) and the download address (RfChrome,
+// CornerRadius 4, Padding 8,6), the three buttons (Spacing 8), and the
+// startup check box with Later (Margin 0,4,0,0).
 fn draw_rad_setup(ctx: ui::Context) {
     if rad_picking {
         var picked: u8[>..] = [];
@@ -113,76 +129,98 @@ fn draw_rad_setup(ctx: ui::Context) {
     }
     guard rad_open else { return; }
     let dw: f32 = 520.0;
-    let dh: f32 = 316.0;
     let px = gfx_screen_ui(ctx);
-    let x = max(0.0, (px.x - dw) * 0.5);
-    let y = max(0.0, (px.y - dh) / 3.0);
-    let flags = ui::WINDOW_TITLE | ui::WINDOW_BORDER | ui::WINDOW_MOVABLE | ui::WINDOW_CLOSABLE | ui::WINDOW_NO_SCROLLBAR;
+    let place = dialogs::centred(ctx, px.x, px.y, float2 { dw, if rad_fit > 0.0 { rad_fit } else { 315.0 } });
     // A modal dialog, as RadVideoSetupDialog.ShowDialog was: it covers its
     // place at the gate's DIALOG layer and holds every other window still.
     let outer = gate::enter(gate::DIALOG);
     defer gate::leave(outer);
     gate::modal();
     ui::window_show(ctx, RAD_WIN, ui::SHOWN);
-    if !ui::begin_titled(ctx, RAD_WIN, "RAD Video Tools (Bink 2)", ui::rect(x, y, dw, dh), flags) {
-        ui::end(ctx);
+    if rad_placing { ui::window_set_bounds(ctx, RAD_WIN, place); rad_placing = false; }
+    if !dialogs::begin_window(ctx, RAD_WIN, "RAD Video Tools (Bink 2)", place, ui::WINDOW_CLOSABLE) {
+        dialogs::end_window(ctx);
         close_rad_setup(ctx);
         return;
     }
-    ui::window_set_focus(ctx, RAD_WIN);
-    gate::cover(ui::window_get_bounds(ctx));
-    ui::layout_row_dynamic(ctx, 26.0, 1);
-    ui::style_push_font(ctx, theme::fonts.title);
-    ui::label(ctx, "RAD Video Tools (Bink 2)", ui::TEXT_LEFT);
-    ui::style_pop_font(ctx);
-    ui::layout_row_dynamic(ctx, 18.0, 1);
-    ui::label_colored(ctx, "Required for previewing .bk2 / .bik game videos inside CrabForge.", ui::TEXT_LEFT, theme::pal.subtle);
-    ui::layout_row_dynamic(ctx, 136.0, 1);
-    if ui::group_begin(ctx, "rad-card", ui::WINDOW_BORDER | ui::WINDOW_NO_SCROLLBAR) {
-        if rad_message.len > 0 {
-            colored_line(ctx, rad_message, if rad_message_bad { "#EF4444" } else { "#F59E0B" });
-        } else if rad_found.len > 0 {
-            colored_line(ctx, str("[OK] Found: ", rad_found), "#22C55E");
-        } else {
-            colored_line(ctx, "[!] radvideo64.exe was not found on your system.", "#F59E0B");
-        }
-        if !platform::is_windows() && rad_found.len > 0 && !rad_runner_ok() {
-            colored_line(ctx, "[!] wine was not found on PATH; radvideo64.exe runs under Wine here.", "#F59E0B");
-        }
-        ui::layout_row_dynamic(ctx, 56.0, 1);
-        ui::label_colored_wrap(ctx, "CrabForge cannot bundle RAD Video Tools (Bink 2) for licensing reasons. Download and install the free RAD Video Tools from RAD Game Tools, then click Rescan or locate radvideo64.exe manually.", theme::pal.subtle);
-        ui::layout_row_dynamic(ctx, 22.0, 1);
-        ui::style_push_font(ctx, theme::fonts.mono);
-        ui::label_colored(ctx, stores::RAD_VIDEO_DOWNLOAD_URL, ui::TEXT_LEFT, theme::pal.accent);
-        ui::style_pop_font(ctx);
-        ui::group_end(ctx);
+    dialogs::laid_h = 0.0;
+    var s = dialogs::stack(ctx, 20.0, 18.0, dw, 12.0);
+    let title = theme::fonts.title;
+    let f = theme::fonts.text;
+    let sub = "Required for previewing .bk2 / .bik game videos inside CrabForge.";
+    let th = dialogs::text_h(title);
+    let sh = dialogs::wrapped_h(f, sub, s.w, dialogs::LINE_H);
+    dialogs::row(ctx, s, th + 2.0 + sh);
+    dialogs::at(ctx, s, 0.0, 0.0, s.w, th);
+    dialogs::text(ctx, "RAD Video Tools (Bink 2)", title, theme::pal.text);
+    dialogs::at(ctx, s, 0.0, th + 2.0, s.w, sh);
+    dialogs::wrapped(ctx, sub, f, theme::pal.subtle, dialogs::LINE_H);
+    dialogs::row_end(ctx);
+    // The card.
+    let status, color = rad_status();
+    var lines: u8[>..] = [];
+    lines.append(status);
+    if !platform::is_windows() && rad_found.len > 0 && !rad_runner_ok() {
+        lines.append("\n[!] wine was not found on PATH; radvideo64.exe runs under Wine here.");
     }
-    ui::layout_row_begin(ctx, ui::STATIC, 28.0, 3);
-    ui::layout_row_push(ctx, 190.0);
-    if ui::button_label(ctx, "Download RAD Video Tools") && !dialogs::open_url(stores::RAD_VIDEO_DOWNLOAD_URL) {
+    let info = "CrabForge cannot bundle RAD Video Tools (Bink 2) for licensing reasons. Download and install the free RAD Video Tools from RAD Game Tools, then click Rescan or locate radvideo64.exe manually.";
+    let bold = theme::fonts.semibold13;
+    let mono = theme::fonts.mono;
+    let iw = s.w - 26.0;
+    let lh = dialogs::wrapped_h(bold, lines, iw, dialogs::LINE_H);
+    let ih = dialogs::wrapped_h(f, info, iw, 18.0);
+    let uh = ui::info(mono).height + 14.0;
+    let ch = 26.0 + lh + 8.0 + ih + 8.0 + uh;
+    dialogs::row(ctx, s, ch);
+    dialogs::at(ctx, s, 0.0, 0.0, s.w, ch);
+    dialogs::card(ctx, theme::pal.card, 6.0);
+    dialogs::at(ctx, s, 13.0, 13.0, iw, lh);
+    dialogs::wrapped(ctx, lines, bold, color, dialogs::LINE_H);
+    dialogs::at(ctx, s, 13.0, 13.0 + lh + 8.0, iw, ih);
+    dialogs::wrapped(ctx, info, f, theme::pal.subtle, 18.0);
+    let uy = 13.0 + lh + 8.0 + ih + 8.0;
+    dialogs::at(ctx, s, 13.0, uy, iw, uh);
+    dialogs::card(ctx, theme::pal.chrome, 4.0);
+    dialogs::at(ctx, s, 22.0, uy + 7.0, iw - 18.0, ui::info(mono).height);
+    dialogs::text(ctx, stores::RAD_VIDEO_DOWNLOAD_URL, mono, theme::pal.accent);
+    dialogs::row_end(ctx);
+    // The buttons, at the left.
+    let bh = theme::DIALOG.h;
+    dialogs::row(ctx, s, bh);
+    let dl = "Download RAD Video Tools";
+    let loc = "Locate radvideo64.exe...";
+    var x: f32 = 0.0;
+    dialogs::at(ctx, s, x, 0.0, dialogs::dialog_w(dl), bh);
+    if dialogs::accent_button(ctx, dl) && !dialogs::open_url(stores::RAD_VIDEO_DOWNLOAD_URL) {
         rad_message.clear();
         rad_message.append("[!] Could not open browser.");
         rad_message_bad = true;
     }
-    ui::layout_row_push(ctx, 170.0);
-    if ui::button_label(ctx, "Locate radvideo64.exe...") && !rad_picking {
-        rad_picking = dialog::open_file("", "radvideo64.exe", "exe");
-    }
-    ui::layout_row_push(ctx, 100.0);
-    if ui::button_label(ctx, "Rescan") {
+    x += dialogs::dialog_w(dl) + 8.0;
+    dialogs::at(ctx, s, x, 0.0, dialogs::dialog_w(loc), bh);
+    if theme::dialog_button(ctx, loc, true) && !rad_picking { rad_picking = dialog::open_file("", "radvideo64.exe", "exe"); }
+    x += dialogs::dialog_w(loc) + 8.0;
+    dialogs::at(ctx, s, x, 0.0, dialogs::dialog_w("Rescan"), bh);
+    if theme::dialog_button(ctx, "Rescan", true) {
         rad_found = rad_path();
         rad_message.clear();
     }
-    ui::layout_row_end(ctx);
-    ui::layout_row_begin(ctx, ui::STATIC, 28.0, 3);
-    ui::layout_row_push(ctx, 220.0);
-    ui::checkbox_label(ctx, "Don't show this on startup", rad_dismissed);
-    ui::layout_row_push(ctx, dw - 220.0 - 110.0);
-    ui::spacer(ctx);
-    ui::layout_row_push(ctx, 80.0);
-    let done = ui::button_label(ctx, if rad_found.len > 0 { "Done" } else { "Later" });
-    ui::layout_row_end(ctx);
-    ui::end(ctx);
+    dialogs::row_end(ctx);
+    // The startup check box, and Later (Done once found) at the right.
+    let later = if rad_found.len > 0 { "Done" } else { "Later" };
+    let check = "Don't show this on startup";
+    dialogs::row(ctx, s, bh, 4.0);
+    dialogs::at(ctx, s, 0.0, 0.0, theme::checkbox_w(check), bh);
+    theme::checkbox(ctx, check, rad_dismissed, "");
+    dialogs::at(ctx, s, s.w - dialogs::dialog_w(later), 0.0, dialogs::dialog_w(later), bh);
+    let done = theme::dialog_button(ctx, later, true);
+    dialogs::row_end(ctx);
+    dialogs::stack_end(s, 18.0);
+    let b = ui::window_get_bounds(ctx);
+    dialogs::end_window(ctx);
+    dialogs::fit_window(ctx, RAD_WIN, b, dialogs::laid_h, rad_centring, px);
+    rad_fit = dialogs::laid_h;
+    rad_centring = false;
     if done || gfx_escape() { close_rad_setup(ctx); }
 }
 

@@ -17,6 +17,7 @@ import core.index.game_index;
 import core.index.asset_category;
 import core.imaging.png;
 import gui.theme;
+import gui.gate;
 import gui.game;
 import gui.app;
 import gui.explorer.tree;
@@ -25,6 +26,8 @@ import gui.explorer.rows;
 import gui.audio.player;
 import gui.stores.settings_stores;
 import gui.render.gpu;
+import gui.dialogs.common;
+import gui.dialogs.presets;
 import gui.viewer.loader;
 import gui.viewer.viewer;
 import gui.viewer.view_audio;
@@ -37,6 +40,38 @@ namespace gui_viewer_keys_test;
 
 let W = 1400;
 let H = 860;
+
+// Whether something was open over the dialogs last frame: a drop-down.
+fn dropdown_open() -> bool {
+    for c in gate::last_covers { if c.layer == gate::MENU { return true; } }
+    return false;
+}
+
+// Escape with a dialog's own drop-down open closes only the drop-down, as
+// the C#'s ComboBox took it; the next Escape closes the dialog.
+fn dialog_escape(s: app::State&, ctx: ui::Context) {
+    dialogs::open_presets();
+    frames(s, ctx, 3);
+    check::that(dialogs::is_open(), "Settings > Presets opens its dialog");
+    let r = dialogs::last_combo;
+    let x = r.x + r.w * 0.5;
+    let y = r.y + r.h * 0.5;
+    gfx::inject_mouse(x, y, 0, false);
+    frame(s, ctx);
+    gfx::inject_mouse(x, y, gfx::MOUSE_LEFT, true);
+    frame(s, ctx);
+    gfx::inject_mouse(x, y, gfx::MOUSE_LEFT, false);
+    frames(s, ctx, 2);
+    check::that(dropdown_open(), "a click on Color Tag opens its drop-down");
+    tap(s, ctx, "Escape");
+    check::that(!dropdown_open(), "Escape closes the drop-down");
+    check::that(dialogs::is_open(), "and leaves the dialog open");
+    tap(s, ctx, "Escape");
+    check::that(!dialogs::is_open(), "the next Escape closes the dialog");
+    // The mouse off the main window's widgets for the tests after this one.
+    gfx::inject_mouse(1.0, H - 1.0, 0, false);
+    frames(s, ctx, 2);
+}
 
 // The synthetic archive's entries, in index order.
 let E_MODEL_A = 0;
@@ -472,6 +507,11 @@ fn from_the_explorer(s: app::State&, ctx: ui::Context) {
     tap(s, ctx, "W");
     settle(s, ctx);
     check::eq(at_entry(), E_MODEL_A, "and W back");
+    // Escape comes in while the viewer's window is being built; closing it
+    // there is a ui misuse, which aborts the program at the next frame.
+    tap(s, ctx, "Escape");
+    check::that(!viewer::is_open(), "Escape closes the viewer");
+    frames(s, ctx, 2);
 }
 
 fn run() {
@@ -493,6 +533,7 @@ fn run() {
     model_view_keys(s, ctx);
     rebound(s, ctx);
     from_the_explorer(s, ctx);
+    dialog_escape(s, ctx);
     // Leave no viewer open: the tests after this one need the main window's keys.
     viewer::close_viewer(ctx);
     viewer::shutdown();

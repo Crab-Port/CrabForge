@@ -55,7 +55,8 @@ fn text_box(ctx: ui::Context, v: TextView&, text: const u8[:], w: f32, h: f32, p
     if v.len != text.len { measure(v, text); }
     let font = theme::fonts.mono;
     let cw = max(1.0, ui::text_width(font, "MMMMMMMMMM") / 10.0);
-    let lh = ui::info(font).height + 3.0;
+    // A TextBox's line in Consolas or Cascadia Mono at 12 px: 14 apart.
+    let lh: f32 = 14.0;
     ui::layout_row_dynamic(ctx, h, 1);
     let r = ui::widget_bounds(ctx);
     ui::fill_rect(ctx, r, 0.0, bg);
