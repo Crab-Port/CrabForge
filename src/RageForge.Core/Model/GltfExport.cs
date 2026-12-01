@@ -150,7 +150,7 @@ public static class GltfExport
 
         var gltf = new Dictionary<string, object>
         {
-            ["asset"] = new Dictionary<string, object> { ["version"] = "2.0", ["generator"] = "RageForge" },
+            ["asset"] = new Dictionary<string, object> { ["version"] = "2.0", ["generator"] = "CrabForge" },
             ["scene"] = 0,
             ["scenes"] = new[] { new Dictionary<string, object> { ["nodes"] = Enumerable.Range(0, nodes.Count).ToArray() } },
             ["nodes"] = nodes,

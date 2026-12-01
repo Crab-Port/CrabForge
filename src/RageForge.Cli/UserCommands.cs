@@ -40,7 +40,7 @@ static class UserCommands
 
     public static void PrintUsage()
     {
-        Console.WriteLine("RageForge - RAGE engine archive toolkit (RPF9 / TTPF)");
+        Console.WriteLine("CrabForge - RAGE engine archive toolkit (RPF9 / TTPF)");
         Console.WriteLine();
         Console.WriteLine("Browse (same views as the Explorer):");
         Console.WriteLine("  rageforge index <gameRoot>                       Index every archive (cached)");

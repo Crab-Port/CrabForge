@@ -1109,7 +1109,7 @@ public sealed partial class PreviewViewModel : ViewModelBase, IDisposable
         }
         if (FindRadVideo() is not { } rad)
         {
-            Status = "radvideo64.exe not found next to RageForge.";
+            Status = "radvideo64.exe not found next to CrabForge.";
             return;
         }
 
@@ -1468,8 +1468,8 @@ public sealed partial class PreviewViewModel : ViewModelBase, IDisposable
     {
         if (_data is null || _row.Entry is not { } e)
             throw new InvalidOperationException("No video data loaded.");
-        var rad = FindRadVideo() ?? throw new FileNotFoundException("radvideo64.exe not found next to RageForge or in RADVideo.");
-        var ffmpeg = FindFfmpeg() ?? throw new FileNotFoundException("ffmpeg.exe not found in PATH or next to RageForge.");
+        var rad = FindRadVideo() ?? throw new FileNotFoundException("radvideo64.exe not found next to CrabForge or in RADVideo.");
+        var ffmpeg = FindFfmpeg() ?? throw new FileNotFoundException("ffmpeg.exe not found in PATH or next to CrabForge.");
 
         var bk2Path = Path.Combine(Path.GetTempPath(), "RageForge", e.Name + ".bk2");
         Directory.CreateDirectory(Path.GetDirectoryName(bk2Path)!);

@@ -4,7 +4,7 @@
         Icon="/Assets/rageforge.ico"
         Width="520" SizeToContent="Height" CanResize="False"
         WindowStartupLocation="CenterOwner"
-        Title="Welcome to RageForge">
+        Title="Welcome to CrabForge">
 
     <Border Background="{DynamicResource RfSurface}" Padding="20,18">
         <StackPanel Spacing="12">

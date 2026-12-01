@@ -26,7 +26,7 @@ public static class Updater
     private static HttpClient CreateClient()
     {
         var c = new HttpClient { Timeout = TimeSpan.FromMinutes(10) };
-        c.DefaultRequestHeaders.UserAgent.ParseAdd("RageForge-Updater");
+        c.DefaultRequestHeaders.UserAgent.ParseAdd("CrabForge-Updater");
         c.DefaultRequestHeaders.Accept.ParseAdd("application/vnd.github+json");
         return c;
     }
@@ -156,7 +156,7 @@ public static class Updater
                 $"if errorlevel 1 (echo [!] Git pull failed. >>\"{log}\" & goto cleanup)\r\n" +
                 $"dotnet build \"{repoRoot}\\RageForge.slnx\" -c Release >>\"{log}\" 2>&1\r\n" +
                 $"if errorlevel 1 (echo [!] Build failed. >>\"{log}\" & goto cleanup)\r\n" +
-                $"echo [%date% %time%] Restarting RageForge... >>\"{log}\"\r\n" +
+                $"echo [%date% %time%] Restarting CrabForge... >>\"{log}\"\r\n" +
                 $"start \"\" \"{exe}\"\r\n" +
                 ":cleanup\r\n" +
                 "del \"%~f0\" >nul 2>&1\r\n", ct);
@@ -211,7 +211,7 @@ public static class Updater
             $"tasklist /FI \"PID eq {Environment.ProcessId}\" | find \"{Environment.ProcessId}\" >nul && (ping -n 2 127.0.0.1 >nul & goto wait)\r\n" +
             $"robocopy \"{unpacked}\" \"{appDir}\" /E /R:5 /W:1 /NFL /NDL /NJH /NJS >>\"{log}\" 2>&1\r\n" +
             $"if errorlevel 8 (echo [!] File copy failed. >>\"{log}\" & goto cleanup)\r\n" +
-            $"echo [%date% %time%] Restarting RageForge... >>\"{log}\"\r\n" +
+            $"echo [%date% %time%] Restarting CrabForge... >>\"{log}\"\r\n" +
             $"start \"\" \"{exe}\"\r\n" +
             ":cleanup\r\n" +
             $"rmdir /S /Q \"{unpacked}\" >nul 2>&1\r\n" +

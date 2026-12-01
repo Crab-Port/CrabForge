@@ -14,8 +14,15 @@ public static class ChangelogStore
     public static IReadOnlyList<ChangelogRelease> Releases { get; } =
     [
         new(
-            "v0.9.3",
+            "v0.9.4",
             "Current Release",
+            "CrabForge Branding Polish Hotfix",
+            [
+                "Updated remaining user-visible \"RageForge\" strings to \"CrabForge\" across Tag Pack exports (crabforge-tags.json), .glb glTF generator metadata, dialogs (What's New, Welcome, RAD Video Setup, Viewer Window title), update/status tooltips, and CLI output while keeping all legacy data paths and auto-update compatibility intact.",
+            ]),
+        new(
+            "v0.9.3",
+            "Previous Release",
             "3D Preview Auto-Rotate & Lock Camera Hotfix",
             [
                 "Fixed 3D Preview Auto-Rotate stalling after orbiting, panning, zooming, or moving the camera manually; it now pauses during interaction and smoothly resumes after 1.5s with a cubic-bezier ease-in curve.",

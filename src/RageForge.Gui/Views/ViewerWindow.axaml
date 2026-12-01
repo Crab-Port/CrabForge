@@ -8,7 +8,7 @@
         Icon="/Assets/rageforge.ico"
         Width="1000" Height="720" MinWidth="480" MinHeight="320"
         WindowStartupLocation="CenterOwner"
-        Title="{Binding Title, StringFormat='{}{0} - RageForge'}">
+        Title="{Binding Title, StringFormat='{}{0} - CrabForge'}">
 
     <DockPanel>
 
