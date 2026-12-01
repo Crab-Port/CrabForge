@@ -44,6 +44,7 @@ public sealed partial class ModelPreviewViewModel : ObservableObject, IDisposabl
     [ObservableProperty] private bool _autoRotate;
     [ObservableProperty] private bool _wireframe;
     [ObservableProperty] private bool _texturesEnabled = true;
+    [ObservableProperty] private bool _lockCamera;
     [ObservableProperty] private string _selectedGeometry = "All";
     [ObservableProperty] private PreviewViewModel? _preview;
     [ObservableProperty] private RowItem? _currentRow;

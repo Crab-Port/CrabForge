@@ -8,6 +8,7 @@ using Avalonia;
 using Avalonia.Input;
 using Avalonia.OpenGL;
 using Avalonia.OpenGL.Controls;
+using Avalonia.Threading;
 using RageForge.Core.Model;
 using RageForge.Core.Ttpf;
 using RageForge.Core.World;
@@ -320,7 +321,15 @@ public sealed class ModelViewport : OpenGlControlBase, Avalonia.Rendering.ICusto
         }
     }
 
+    private const float AutoRotateSpeed = 0.35f;
+    private const double AutoRotateResumeDelay = 1.5;
+    private const double AutoRotateRampDuration = 1.6;
+    private const double AutoRotateToggleRampDuration = 0.9;
+
     private bool _autoRotate;
+    private double _autoRotateResumeAt;
+    private double _autoRotateRampDuration = AutoRotateToggleRampDuration;
+    private DispatcherTimer? _autoRotateTimer;
 
     public bool AutoRotate
     {
@@ -329,8 +338,66 @@ public sealed class ModelViewport : OpenGlControlBase, Avalonia.Rendering.ICusto
         {
             if (_autoRotate == value) return;
             _autoRotate = value;
+            if (value)
+            {
+                _autoRotateTimer?.Stop();
+                double now = _clock.Elapsed.TotalSeconds;
+                _autoRotateResumeAt = now;
+                _autoRotateRampDuration = AutoRotateToggleRampDuration;
+                _lastFrame = now;
+            }
+            else
+            {
+                _autoRotateTimer?.Stop();
+            }
             RequestNextFrameRendering();
         }
+    }
+
+    private void PauseAutoRotate()
+    {
+        if (!_autoRotate) return;
+        _autoRotateTimer?.Stop();
+        _autoRotateResumeAt = double.PositiveInfinity;
+    }
+
+    private void ScheduleAutoRotateResume()
+    {
+        if (!_autoRotate) return;
+        _autoRotateResumeAt = _clock.Elapsed.TotalSeconds + AutoRotateResumeDelay;
+        _autoRotateRampDuration = AutoRotateRampDuration;
+        if (_autoRotateTimer is null)
+        {
+            _autoRotateTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(AutoRotateResumeDelay) };
+            _autoRotateTimer.Tick += (_, _) =>
+            {
+                _autoRotateTimer?.Stop();
+                if (!_autoRotate || _last is not null || _keys.Count > 0 || _firstPerson) return;
+                double now = _clock.Elapsed.TotalSeconds;
+                _autoRotateResumeAt = Math.Min(_autoRotateResumeAt, now);
+                _lastFrame = now;
+                RequestNextFrameRendering();
+            };
+        }
+        _autoRotateTimer.Stop();
+        _autoRotateTimer.Start();
+    }
+
+    private static float CubicBezierEase(float x, float x1, float y1, float x2, float y2)
+    {
+        if (x <= 0f) return 0f;
+        if (x >= 1f) return 1f;
+        float u = x;
+        for (int i = 0; i < 5; i++)
+        {
+            float inv = 1f - u;
+            float bx = 3f * inv * inv * u * x1 + 3f * inv * u * u * x2 + u * u * u;
+            float dbx = 3f * inv * inv * x1 + 6f * inv * u * (x2 - x1) + 3f * u * u * (1f - x2);
+            if (MathF.Abs(dbx) < 1e-5f) break;
+            u = Math.Clamp(u - (bx - x) / dbx, 0f, 1f);
+        }
+        float invU = 1f - u;
+        return 3f * invU * invU * u * y1 + 3f * invU * u * u * y2 + u * u * u;
     }
 
     private bool _showTextures = true;
@@ -1586,10 +1653,22 @@ public sealed class ModelViewport : OpenGlControlBase, Avalonia.Rendering.ICusto
         float dt = (float)Math.Clamp(now - _lastFrame, 0, 0.1);
         _lastFrame = now;
         bool moving = ApplyMovement(dt);
-        if (AutoRotate && _last is null)
+        if (AutoRotate && !_firstPerson && _last is null)
         {
-            _yaw += dt * 0.35f;
-            moving = true;
+            if (moving)
+            {
+                _autoRotateResumeAt = now + AutoRotateResumeDelay;
+                _autoRotateRampDuration = AutoRotateRampDuration;
+            }
+            else if (now >= _autoRotateResumeAt)
+            {
+                float t = _autoRotateRampDuration > 0
+                    ? (float)Math.Clamp((now - _autoRotateResumeAt) / _autoRotateRampDuration, 0.0, 1.0)
+                    : 1f;
+                float factor = CubicBezierEase(t, 0.42f, 0f, 0.58f, 1f);
+                _yaw += dt * AutoRotateSpeed * factor;
+                moving = true;
+            }
         }
         if (_benchLog is not null && _benchFly && _streaming)
         {
@@ -2041,6 +2120,7 @@ public sealed class ModelViewport : OpenGlControlBase, Avalonia.Rendering.ICusto
             return;
         if (_keys.Add(e.Key))
         {
+            PauseAutoRotate();
             _lastFrame = _clock.Elapsed.TotalSeconds;
             RequestNextFrameRendering();
         }
@@ -2050,18 +2130,23 @@ public sealed class ModelViewport : OpenGlControlBase, Avalonia.Rendering.ICusto
     protected override void OnKeyUp(KeyEventArgs e)
     {
         base.OnKeyUp(e);
-        _keys.Remove(e.Key);
+        if (_keys.Remove(e.Key) && _keys.Count == 0 && _last is null && !_firstPerson)
+            ScheduleAutoRotateResume();
     }
 
     protected override void OnLostFocus(FocusChangedEventArgs e)
     {
         base.OnLostFocus(e);
         _keys.Clear();
+        _last = null;
         UnlockFirstPersonMouse();
+        if (AutoRotate && !_firstPerson)
+            ScheduleAutoRotateResume();
     }
 
     protected override void OnOpenGlDeinit(GlInterface gl)
     {
+        _autoRotateTimer?.Stop();
         FreeAll(gl);
         while (_pending.TryDequeue(out _)) { }
         FreeMultisample(gl);
@@ -2102,6 +2187,7 @@ public sealed class ModelViewport : OpenGlControlBase, Avalonia.Rendering.ICusto
         }
         _panning = props.IsRightButtonPressed || props.IsMiddleButtonPressed;
         _last = e.GetPosition(this);
+        PauseAutoRotate();
         e.Pointer.Capture(this);
         if (e.ClickCount == 2)
             ResetView();
@@ -2114,6 +2200,8 @@ public sealed class ModelViewport : OpenGlControlBase, Avalonia.Rendering.ICusto
         _last = null;
         if (e.Pointer.Captured == this)
             e.Pointer.Capture(null);
+        if (!_firstPerson && _keys.Count == 0)
+            ScheduleAutoRotateResume();
     }
 
     protected override void OnPointerMoved(PointerEventArgs e)
@@ -2177,6 +2265,8 @@ public sealed class ModelViewport : OpenGlControlBase, Avalonia.Rendering.ICusto
         }
         float max = _streaming ? MathF.Max(4000f, _viewRadius * 0.8f) : _radius * 40f;
         _distance = Math.Clamp(_distance * (e.Delta.Y > 0 ? 1f / 1.1f : 1.1f), MathF.Min(_radius * 0.05f, 1f), max);
+        if (_last is null && _keys.Count == 0)
+            ScheduleAutoRotateResume();
         RequestNextFrameRendering();
         e.Handled = true;
     }

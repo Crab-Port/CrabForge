@@ -1702,7 +1702,7 @@
                     <Border DockPanel.Dock="Bottom" Background="{DynamicResource RfSurface}"
                             BorderBrush="{DynamicResource RfBorder}" BorderThickness="0,1,0,0" Padding="8,6">
                         <StackPanel Spacing="6">
-                            <Grid ColumnDefinitions="*,*,*,*" ColumnSpacing="4">
+                            <Grid ColumnDefinitions="*,*,*,*,*" ColumnSpacing="4">
                                 <ToggleButton Grid.Column="0" Name="ModelPreviewAutoRotate" Classes="pill" Content="Rotate"
                                               IsChecked="{Binding AutoRotate}" Height="26"
                                               HorizontalAlignment="Stretch" HorizontalContentAlignment="Center"
@@ -1715,7 +1715,11 @@
                                               IsChecked="{Binding TexturesEnabled}" Height="26"
                                               HorizontalAlignment="Stretch" HorizontalContentAlignment="Center"
                                               ToolTip.Tip="Toggle textures" />
-                                <Button Grid.Column="3" Name="ModelPreviewResetButton" Classes="compact" Content="Reset"
+                                <ToggleButton Grid.Column="3" Name="ModelPreviewLockCamera" Classes="pill" Content="Lock Cam"
+                                              IsChecked="{Binding LockCamera}" Height="26"
+                                              HorizontalAlignment="Stretch" HorizontalContentAlignment="Center"
+                                              ToolTip.Tip="Keep current camera angle when switching models" />
+                                <Button Grid.Column="4" Name="ModelPreviewResetButton" Classes="compact" Content="Reset"
                                         Height="26" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center"
                                         ToolTip.Tip="Reset camera" />
                             </Grid>
