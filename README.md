@@ -1,8 +1,6 @@
-# RageForge
+# CrabForge
 
 Independent open-source research, visualization, and extraction toolkit for next-generation RAGE engine archives (`RPF9` archives and `TTPF` texture stores). GUI + CLI, Windows x64.
-
-> **Two editions.** This is the main CrabForge, the C# edition (.NET 10 and Avalonia, Windows). A port to Goose that runs natively on Linux and Windows is in development on the [`goose-port`](https://github.com/Crab-Port/CrabForge/tree/goose-port) branch, with its own `goose-v` releases. Both editions read and write the same index caches and settings. This edition's updater installs only its own `v` releases, and a git checkout updates from the branch it is on (`update.cmd`, or the update item in the Settings menu).
 
 > **Disclaimer:** This repository contains **source code only**. It contains **no copyrighted game files, game assets, encryption keys, or proprietary third-party binaries**. All tests use synthetic data. Users are solely responsible for ensuring they only inspect lawfully accessible local files.
 
