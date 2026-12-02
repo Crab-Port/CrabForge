@@ -70,6 +70,7 @@ public sealed class DecodedMesh
     public int RebuiltNormals { get; set; }
     public int[] AxisOrder { get; set; } = [0, 1, 2];
     public List<ulong> TextureHashes { get; set; } = [];
+    public IReadOnlyList<(ulong? Hash, EmbeddedTexture? Embedded)> TextureCandidates { get; set; } = [];
     public ulong? TextureHash { get; set; }
     public RageForge.Core.Ttpf.DecodedTexture? Texture { get; set; }
     public bool TextureCutout { get; set; }

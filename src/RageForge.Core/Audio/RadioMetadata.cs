@@ -17,6 +17,70 @@ public sealed record RadioMusicRecord(uint HashA, uint HashB, uint StreamId, int
 
 public readonly record struct IndexedConfigRecord(uint Key, int DataOffset, int Length, byte Kind);
 
+public enum RadioPoolKind
+{
+    Songs,
+    SongsWithTransitions,
+    FullSongRadio,
+    PreSong,
+    Host,
+    Ads,
+    Idents,
+    Jingles,
+    News,
+    Weather,
+    Other,
+}
+
+public sealed record RadioNamedPool(
+    uint Key,
+    string Name,
+    int Count,
+    uint GroupId,
+    uint Flags,
+    byte KindHint,
+    RadioPoolKind Kind);
+
+public sealed record RadioNamedListEntry(string Name, uint Value);
+
+public sealed record RadioNamedList(
+    uint Key,
+    string Name,
+    uint HeaderValue,
+    IReadOnlyList<RadioNamedListEntry> Entries);
+
+public sealed record RadioCuePair(uint MarkerHash, uint SampleOffset);
+
+public sealed record RadioTrackCue(
+    uint Key,
+    uint SoundId,
+    IReadOnlyList<RadioCuePair> Cues);
+
+public sealed record RadioStationTrackList(
+    uint SettingsKey,
+    uint ListKey,
+    byte ListKind,
+    string Type,
+    uint GroupId,
+    IReadOnlyList<uint> SoundIds);
+
+public sealed record RadioStationSchedule(
+    RadioStation Station,
+    IReadOnlyList<RadioStationTrackList> Lists,
+    IReadOnlyList<RadioTrackCue> Tracks);
+
+public sealed record RadioStationPools(
+    RadioStation Station,
+    IReadOnlyList<RadioNamedPool> Pools,
+    IReadOnlyList<RadioNamedList> Lists);
+
+public sealed record RadioSchedule(
+    IReadOnlyList<RadioStation> Stations,
+    IReadOnlyList<RadioNamedPool> Pools,
+    IReadOnlyList<RadioNamedList> Lists,
+    IReadOnlyList<RadioStationPools> StationPools,
+    IReadOnlyList<RadioNamedPool> UnassignedPools);
+
 public enum RadioBankKind
 {
     Music,
@@ -258,6 +322,319 @@ public static partial class RadioMetadata
         }
         records = result;
         return true;
+    }
+
+    /// <summary>
+    /// Parses 0x69 named pool/sound records. Observed layout (104 bytes):
+    /// kind at 0, NUL-terminated name at +5 (64 bytes), u32 group id at +0x48,
+    /// u32 flags at +0x4c, byte kind hint at +0x60, u32 count at +0x64.
+    /// </summary>
+    public static IReadOnlyList<RadioNamedPool> ParseNamedPools(ReadOnlySpan<byte> gameConfig)
+    {
+        if (!TryParseIndexedConfig(gameConfig, out var records))
+            return [];
+
+        var result = new List<RadioNamedPool>();
+        foreach (var record in records)
+        {
+            if (record.Kind != 0x69 || record.Length < 104)
+                continue;
+            var span = gameConfig.Slice(record.DataOffset, record.Length);
+            string name = ReadFixedString(span, 5, 64);
+            if (name.Length < 1 || name.Any(c => c < 0x20 || c > 0x7E))
+                continue;
+            int count = (int)BinaryPrimitives.ReadUInt32LittleEndian(span[100..]);
+            if (count < 0) continue;
+            result.Add(new RadioNamedPool(
+                record.Key,
+                name,
+                count,
+                BinaryPrimitives.ReadUInt32LittleEndian(span[72..]),
+                BinaryPrimitives.ReadUInt32LittleEndian(span[76..]),
+                span[96],
+                ClassifyPoolName(name)));
+        }
+        return result;
+    }
+
+    /// <summary>
+    /// Parses 0x67 named string-list records. Observed layout:
+    /// u16 element count at +6, first 64-byte name at +8, then count-1 entries of
+    /// 64-byte name + u32 value (68 bytes each).
+    /// </summary>
+    public static IReadOnlyList<RadioNamedList> ParseNamedLists(ReadOnlySpan<byte> gameConfig)
+    {
+        if (!TryParseIndexedConfig(gameConfig, out var records))
+            return [];
+
+        var result = new List<RadioNamedList>();
+        foreach (var record in records)
+        {
+            if (record.Kind != 0x67 || record.Length < 8)
+                continue;
+            var span = gameConfig.Slice(record.DataOffset, record.Length);
+            int count = BinaryPrimitives.ReadUInt16LittleEndian(span[6..]);
+            if (count < 1 || (long)8 + (long)count * 68 > span.Length)
+                continue;
+            string listName = ReadFixedString(span, 8, 64);
+            if (listName.Length < 1 || listName.Any(c => c < 0x20 || c > 0x7E))
+                continue;
+
+            var entries = new List<RadioNamedListEntry>(Math.Max(0, count - 1));
+            for (int i = 1; i < count; i++)
+            {
+                int at = 8 + i * 68;
+                string entryName = ReadFixedString(span, at, 64);
+                if (entryName.Length == 0) continue;
+                entries.Add(new RadioNamedListEntry(
+                    entryName,
+                    BinaryPrimitives.ReadUInt32LittleEndian(span[(at + 64)..])));
+            }
+            result.Add(new RadioNamedList(
+                record.Key,
+                listName,
+                span.Length >= 0x4C ? BinaryPrimitives.ReadUInt32LittleEndian(span[0x48..]) : 0,
+                entries));
+        }
+        return result;
+    }
+
+    public static RadioSchedule ParseSchedule(ReadOnlySpan<byte> gameConfig, string? stationRegistryText = null)
+    {
+        var stations = string.IsNullOrWhiteSpace(stationRegistryText)
+            ? []
+            : ParseStationRegistry(stationRegistryText);
+        var pools = ParseNamedPools(gameConfig);
+        var lists = ParseNamedLists(gameConfig);
+
+        var stationPools = new List<RadioStationPools>(stations.Count);
+        var assigned = new HashSet<uint>();
+        foreach (var station in stations)
+        {
+            var stationPoolList = pools
+                .Where(p => RecordTargetsStation(p.Name, station))
+                .ToList();
+            var stationListList = lists
+                .Where(l => RecordTargetsStation(l.Name, station))
+                .ToList();
+            foreach (var pool in stationPoolList) assigned.Add(pool.Key);
+            stationPools.Add(new RadioStationPools(station, stationPoolList, stationListList));
+        }
+
+        var unassigned = pools.Where(p => !assigned.Contains(p.Key)).ToList();
+        return new RadioSchedule(stations, pools, lists, stationPools, unassigned);
+    }
+
+    /// <summary>
+    /// Parses 0x13 cue tables. Observed layout: 12-byte header, u32 pair count at +8,
+    /// then count pairs of (u32 marker hash, u32 sample offset). The first pair is
+    /// (0, sound id); the remaining pairs are cue markers such as INTRO_START/END.
+    /// </summary>
+    public static IReadOnlyList<RadioTrackCue> ParseTrackCues(ReadOnlySpan<byte> gameConfig)
+    {
+        if (!TryParseIndexedConfig(gameConfig, out var records))
+            return [];
+
+        var result = new List<RadioTrackCue>();
+        foreach (var record in records)
+        {
+            if (record.Kind != 0x13 || record.Length < 20)
+                continue;
+            var span = gameConfig.Slice(record.DataOffset, record.Length);
+            int count = (int)BinaryPrimitives.ReadUInt32LittleEndian(span[8..]);
+            if (count < 1 || count > 100_000 || 12L + count * 8L > span.Length)
+                continue;
+            if (BinaryPrimitives.ReadUInt32LittleEndian(span[12..]) != 0)
+                continue;
+
+            uint soundId = BinaryPrimitives.ReadUInt32LittleEndian(span[16..]);
+            var cues = new List<RadioCuePair>(count - 1);
+            for (int i = 1; i < count; i++)
+            {
+                int at = 12 + i * 8;
+                cues.Add(new RadioCuePair(
+                    BinaryPrimitives.ReadUInt32LittleEndian(span[at..]),
+                    BinaryPrimitives.ReadUInt32LittleEndian(span[(at + 4)..])));
+            }
+            result.Add(new RadioTrackCue(record.Key, soundId, cues));
+        }
+        return result;
+    }
+
+    /// <summary>
+    /// Resolves native station settings records (kind 0x11) to their adjacent
+    /// sound-id lists (kind 0x02/0x8F) or inline ADS lists, then attaches any
+    /// matching 0x13 cue table by sound id.
+    /// </summary>
+    public static IReadOnlyList<RadioStationSchedule> ParseStationSchedules(
+        ReadOnlySpan<byte> gameConfig,
+        string? stationRegistryText = null)
+    {
+        if (string.IsNullOrWhiteSpace(stationRegistryText)
+            || !TryParseIndexedConfig(gameConfig, out var records))
+            return [];
+
+        var stations = ParseStationRegistry(stationRegistryText);
+        var ordered = records.OrderBy(r => r.DataOffset).ToList();
+        var cues = ParseTrackCues(gameConfig)
+            .GroupBy(c => c.SoundId)
+            .ToDictionary(g => g.Key, g => g.First());
+        var result = new List<RadioStationSchedule>(stations.Count);
+        string[] types = ["MUSIC", "IDENT", "ADS", "NEWS", "WEATHER", "HOST", "JINGLE"];
+
+        foreach (var station in stations)
+        {
+            var lists = new List<RadioStationTrackList>();
+            var tracks = new List<RadioTrackCue>();
+            var seenTracks = new HashSet<uint>();
+            var candidates = new List<(string Type, uint Key)>();
+            string id = StationIdentifier(station.Key);
+            foreach (string type in types)
+            {
+                candidates.Add((type, Joaat.Hash(station.Key + "_" + type)));
+            }
+            candidates.Add(("ADS", Joaat.Hash("RADIO_" + id + "_ADS")));
+
+            foreach (var (type, settingsKey) in candidates)
+            {
+                int pos = ordered.FindIndex(r => r.Key == settingsKey);
+                if (pos < 0) continue;
+                var settings = ordered[pos];
+                if (settings.Kind != 0x11 || settings.Length < 12) continue;
+                var next = pos + 1 < ordered.Count ? ordered[pos + 1] : default;
+                if (!TryReadTrackList(gameConfig, settings, next, out uint listKey, out byte listKind, out var soundIds))
+                    continue;
+
+                uint groupId = BinaryPrimitives.ReadUInt32LittleEndian(
+                    gameConfig.Slice(settings.DataOffset + 8, 4));
+                lists.Add(new RadioStationTrackList(settingsKey, listKey, listKind, type, groupId, soundIds));
+                foreach (uint soundId in soundIds)
+                {
+                    if (cues.TryGetValue(soundId, out var cue) && seenTracks.Add(soundId))
+                        tracks.Add(cue);
+                }
+            }
+
+            result.Add(new RadioStationSchedule(station, lists, tracks));
+        }
+        return result;
+    }
+
+    private static bool TryReadTrackList(
+        ReadOnlySpan<byte> data,
+        IndexedConfigRecord settings,
+        IndexedConfigRecord next,
+        out uint listKey,
+        out byte listKind,
+        out IReadOnlyList<uint> soundIds)
+    {
+        listKey = 0;
+        listKind = 0;
+        soundIds = [];
+
+        if (next.Length >= 12 && next.Kind is 0x02 or 0x8F)
+        {
+            var span = data.Slice(next.DataOffset, next.Length);
+            int count = (int)BinaryPrimitives.ReadUInt32LittleEndian(span[8..]);
+            if (count > 0 && count <= 100_000 && 12L + count * 4L <= span.Length)
+            {
+                var ids = new uint[count];
+                for (int i = 0; i < count; i++)
+                    ids[i] = BinaryPrimitives.ReadUInt32LittleEndian(span[(12 + i * 4)..]);
+                listKey = next.Key;
+                listKind = next.Kind;
+                soundIds = ids;
+                return true;
+            }
+        }
+
+        if (settings.Length >= 0x4C)
+        {
+            var span = data.Slice(settings.DataOffset, settings.Length);
+            if (BinaryPrimitives.ReadUInt32LittleEndian(span[0x44..]) != 0xFFFFFFFF)
+                return false;
+            int count = (int)BinaryPrimitives.ReadUInt32LittleEndian(span[0x48..]);
+            if (count <= 0 || count > 100_000 || 0x4CL + count * 4L > span.Length)
+                return false;
+            var ids = new uint[count];
+            for (int i = 0; i < count; i++)
+                ids[i] = BinaryPrimitives.ReadUInt32LittleEndian(span[(0x4C + i * 4)..]);
+            listKey = settings.Key;
+            listKind = settings.Kind;
+            soundIds = ids;
+            return true;
+        }
+
+        return false;
+    }
+
+    public static RadioPoolKind ClassifyPoolName(string name)
+    {
+        if (string.IsNullOrWhiteSpace(name))
+            return RadioPoolKind.Other;
+
+        string upper = name.ToUpperInvariant();
+        bool songWord = HasWord(upper, "SONG") || HasWord(upper, "SONGS");
+        if (songWord && upper.Contains("TRANSITION", StringComparison.Ordinal))
+            return RadioPoolKind.SongsWithTransitions;
+        if (songWord && (HasWord(upper, "PRE") || upper.Contains("PRE-", StringComparison.Ordinal)))
+            return RadioPoolKind.PreSong;
+        if (HasWord(upper, "FULL") && songWord)
+            return RadioPoolKind.FullSongRadio;
+        if (songWord || HasWord(upper, "MUSIC") || HasWord(upper, "TRACK") || HasWord(upper, "TRACKS"))
+            return RadioPoolKind.Songs;
+        if (HasWord(upper, "HOST") || HasWord(upper, "CHATTER") || HasWord(upper, "DJ")
+            || upper.Contains("TALK", StringComparison.Ordinal))
+            return RadioPoolKind.Host;
+        if (HasWord(upper, "AD") || HasWord(upper, "ADS") || upper.Contains("ADVERT", StringComparison.Ordinal)
+            || upper.Contains("COMMERCIAL", StringComparison.Ordinal))
+            return RadioPoolKind.Ads;
+        if (HasWord(upper, "NEWS"))
+            return RadioPoolKind.News;
+        if (HasWord(upper, "WEATHER"))
+            return RadioPoolKind.Weather;
+        if (HasWord(upper, "JINGLE"))
+            return RadioPoolKind.Jingles;
+        if (HasWord(upper, "IDENT") || HasWord(upper, "ID") || upper.Contains("STINGER", StringComparison.Ordinal))
+            return RadioPoolKind.Idents;
+        return RadioPoolKind.Other;
+    }
+
+    public static string StationIdentifier(string stationKey) =>
+        stationKey.StartsWith(StationPrefix, StringComparison.OrdinalIgnoreCase)
+            ? stationKey[StationPrefix.Length..]
+            : stationKey;
+
+    public static bool RecordTargetsStation(string recordName, RadioStation station)
+    {
+        if (string.IsNullOrWhiteSpace(recordName))
+            return false;
+
+        string normalizedRecord = NormalizeLabelToken(recordName);
+        foreach (string candidate in new[] { StationIdentifier(station.Key), station.DisplayName })
+        {
+            string normalized = NormalizeLabelToken(candidate);
+            if (normalized.Length >= 5)
+            {
+                if (normalizedRecord.Contains(normalized, StringComparison.Ordinal))
+                    return true;
+            }
+            else if (normalized.Length > 0 && HasWord(recordName, candidate))
+            {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static string ReadFixedString(ReadOnlySpan<byte> span, int offset, int maxLength)
+    {
+        if (offset < 0 || offset >= span.Length)
+            return string.Empty;
+        var field = span.Slice(offset, Math.Min(maxLength, span.Length - offset));
+        int end = field.IndexOf((byte)0);
+        if (end < 0) end = field.Length;
+        return Encoding.ASCII.GetString(field[..end]).Trim();
     }
 
     public static IReadOnlyList<RadioSongName> ParseSongNames(ReadOnlySpan<byte> gameConfig)

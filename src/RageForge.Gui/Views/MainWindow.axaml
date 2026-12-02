@@ -698,11 +698,15 @@
                                   ToolTip.Tip="Click a station to show its labeled-bank songs or filter banks. Double-click to rename the selected bank.">
                             <ListBox.ItemTemplate>
                                 <DataTemplate x:DataType="vm:RadioStationItem">
-                                    <Grid ColumnDefinitions="*,Auto" Margin="6,2" Background="Transparent"
+                                    <Grid ColumnDefinitions="Auto,*,Auto" Margin="6,2" Background="Transparent"
                                           ToolTip.Tip="{Binding Key}">
-                                        <TextBlock Text="{Binding DisplayName}" TextTrimming="CharacterEllipsis"
+                                        <TextBlock Grid.Column="0" Text="&#xE8D6;" FontFamily="Segoe MDL2 Assets"
+                                                   FontSize="12" Foreground="{DynamicResource RfAccent}"
+                                                   IsVisible="{Binding IsPlaying}" VerticalAlignment="Center"
+                                                   Margin="0,0,6,0" ToolTip.Tip="Currently playing" />
+                                        <TextBlock Grid.Column="1" Text="{Binding DisplayName}" TextTrimming="CharacterEllipsis"
                                                    VerticalAlignment="Center" />
-                                        <Border Grid.Column="1" IsVisible="{Binding HasLinks}"
+                                        <Border Grid.Column="2" IsVisible="{Binding HasLinks}"
                                                 Background="{DynamicResource RfBorder}" CornerRadius="8"
                                                 Padding="6,0" Margin="6,0,0,0" VerticalAlignment="Center"
                                                 ToolTip.Tip="{Binding BadgeTip}">
@@ -723,6 +727,42 @@
                                     HorizontalAlignment="Stretch" Command="{Binding LabelSelectedBankAsHostCommand}"
                                     IsEnabled="{Binding CanLabelSelectedBankAsHost}"
                                     ToolTip.Tip="Label the selected bank as host lines for the selected station and add it to that station's Host Lines" />
+                            <Button Name="SimulateRadioButton" Classes="compact" Height="26"
+                                    HorizontalAlignment="Stretch" HorizontalContentAlignment="Center"
+                                    Content="{Binding SimulationButtonText}"
+                                    Command="{Binding ToggleSimulationCommand}"
+                                    IsEnabled="{Binding CanSimulateStation}"
+                                    ToolTip.Tip="Play a continuous simulated radio mix for the selected station" />
+                            <Button Name="RadioExportMixButton" Classes="compact" Height="26"
+                                    HorizontalAlignment="Stretch" HorizontalContentAlignment="Center"
+                                    Content="Export Mix (.wav)"
+                                    IsEnabled="{Binding CanExportSimulationMix}"
+                                    ToolTip.Tip="Render a 15 minute simulated station broadcast to a WAV file" />
+                            <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="6" Margin="0,2,0,0">
+                                <Button Grid.Column="0" Classes="compact" Height="24" Width="28" Padding="0"
+                                        HorizontalContentAlignment="Center" VerticalContentAlignment="Center"
+                                        Command="{Binding ToggleSimulationMuteCommand}" ToolTip.Tip="Mute / Unmute">
+                                    <TextBlock Text="{Binding SimulationVolumeGlyph}" FontFamily="Segoe MDL2 Assets" FontSize="12" />
+                                </Button>
+                                <Slider Grid.Column="1" Minimum="0" Maximum="100" Value="{Binding SimulationVolumePercent}"
+                                        VerticalAlignment="Center" ToolTip.Tip="Radio volume" />
+                                <TextBlock Grid.Column="2" Text="{Binding SimulationVolumeText}" FontSize="11"
+                                           FontFamily="{StaticResource RfMono}" Foreground="{DynamicResource RfSubtle}"
+                                           Width="34" TextAlignment="Right" VerticalAlignment="Center" />
+                            </Grid>
+                            <StackPanel Spacing="2" IsVisible="{Binding HasSimulationStatus}">
+                                <TextBlock Text="{Binding SimulationNowPlayingText}" FontSize="11"
+                                           Foreground="{DynamicResource RfSubtle}" TextTrimming="CharacterEllipsis" />
+                                <TextBlock Text="{Binding SimulationNextText}" FontSize="11"
+                                           Foreground="{DynamicResource RfSubtle}" TextTrimming="CharacterEllipsis" />
+                                <TextBlock Text="{Binding SimulationStatusText}" FontSize="11"
+                                           Foreground="{DynamicResource RfSubtle}" TextWrapping="Wrap" />
+                                <ProgressBar Minimum="0" Maximum="100" Value="{Binding SimulationProgress}"
+                                             Height="4" MinHeight="4" IsVisible="{Binding IsSimulationExporting}" />
+                                <Button Classes="compact" Content="Cancel Export" Height="24"
+                                        HorizontalAlignment="Right" Command="{Binding CancelSimulationExportCommand}"
+                                        IsVisible="{Binding IsSimulationExporting}" />
+                            </StackPanel>
                         </StackPanel>
                     </Grid>
                 </Grid>
@@ -1723,6 +1763,17 @@
                                         Height="26" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center"
                                         ToolTip.Tip="Reset camera" />
                             </Grid>
+                            <Grid ColumnDefinitions="Auto,*,Auto,Auto" ColumnSpacing="6" IsVisible="{Binding IsSceneMode}">
+                                <TextBlock Grid.Column="0" Text="Time" FontSize="11" Foreground="{DynamicResource RfSubtle}"
+                                           VerticalAlignment="Center" />
+                                <Slider Grid.Column="1" Minimum="0" Maximum="24" Value="{Binding TimeOfDay}"
+                                        VerticalAlignment="Center" ToolTip.Tip="Time of day (hours)" />
+                                <TextBlock Grid.Column="2" Text="{Binding TimeOfDayText}" FontSize="11"
+                                           FontFamily="{StaticResource RfMono}" Foreground="{DynamicResource RfSubtle}"
+                                           VerticalAlignment="Center" Width="38" TextAlignment="Right" />
+                                <ToggleButton Grid.Column="3" Classes="pill" Content="Water" IsChecked="{Binding ShowWater}"
+                                              Height="26" Padding="10,0" ToolTip.Tip="Toggle water rendering" />
+                            </Grid>
                             <Grid ColumnDefinitions="Auto,*" ColumnSpacing="8" IsVisible="{Binding HasGeometrySelector}">
                                 <TextBlock Grid.Column="0" Text="Layer" FontSize="11" Foreground="{DynamicResource RfSubtle}"
                                            VerticalAlignment="Center" />
@@ -1734,7 +1785,10 @@
                     </Border>
 
                     <Panel>
-                        <c:ModelViewport Name="ModelPreviewViewport" Meshes="{Binding Preview.Meshes}" />
+                        <c:ModelViewport Name="ModelPreviewViewport" Meshes="{Binding Preview.Meshes}"
+                                         Scene="{Binding Preview.Scene}"
+                                         TimeOfDay="{Binding TimeOfDay}"
+                                         ShowWater="{Binding ShowWater}" />
                         <Border Background="#66000000" CornerRadius="4" Padding="6,2" Margin="8,6"
                                 HorizontalAlignment="Left" VerticalAlignment="Bottom" IsHitTestVisible="False">
                             <TextBlock Text="Drag: orbit · Right-drag: pan · Wheel: zoom"

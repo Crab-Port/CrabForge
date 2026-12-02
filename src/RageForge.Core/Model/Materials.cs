@@ -23,6 +23,7 @@ public sealed record MeshMaterial(DecodedTexture? Texture, bool Cutout, ulong? S
     public uint Shader { get; init; }
     public bool Fallback { get; init; }
     public IReadOnlyList<(uint Param, ulong Hash)> Params { get; init; } = [];
+    public IReadOnlyList<(ulong? Hash, EmbeddedTexture? Embedded)> ColorCandidates { get; init; } = [];
     public ulong? TintKey { get; init; }
 }
 
@@ -112,7 +113,7 @@ public static class Materials
             return MeshMaterial.None with { Pass = pass };
 
         var hashes = new List<ulong>();
-        var ranked = new (EmbeddedTexture? Emb, ulong? Hash)[SrgbRank + 1];
+        var candidates = new List<(int Rank, ulong? Hash, EmbeddedTexture? Embedded)>();
         EmbeddedTexture? normalEmb = null;
         ulong? normalHash = null;
         bool normalBySlot = false;
@@ -149,9 +150,8 @@ public static class Materials
                     normalBySlot |= embSlot;
                 }
                 if (rank < 0 && IsSrgbFormat(emb.Dxgi)) rank = SrgbRank;
-                if (rank >= 0 && ranked[rank].Emb is null && ranked[rank].Hash is null && IsColorFormat(emb.Dxgi)
-                    && emb.Width > MinSize && emb.Height > MinSize)
-                    ranked[rank] = (emb, null);
+                if (rank >= 0 && IsColorFormat(emb.Dxgi) && emb.Width > MinSize && emb.Height > MinSize)
+                    candidates.Add((rank, null, emb));
                 continue;
             }
             if (tp + 0x38 > r.Sys.Length) continue;
@@ -160,7 +160,11 @@ public static class Materials
             ulong hash = r.U64(reference + 8);
             hashes.Add(hash);
             if (r.U32(ent) == TintPalette.Param) tintKey ??= hash;
-            if (catalog?.Find(hash) is not { } info || info.Width <= MinSize || info.Height <= MinSize) continue;
+            if (catalog?.Find(hash) is not { } info || info.Width <= MinSize || info.Height <= MinSize)
+            {
+                if (rank >= 0) candidates.Add((rank, hash, null));
+                continue;
+            }
             streamed.Add((r.U32(ent), hash, info.DxgiFormat, info.Width));
             bool hashSlot = NormalSlots.Contains(r.U32(ent)) && !IsSrgbFormat(info.DxgiFormat);
             if (hashSlot && !normalBySlot || normalEmb is null && normalHash is null && IsNormalFormat(info.DxgiFormat))
@@ -170,27 +174,30 @@ public static class Materials
                 normalBySlot |= hashSlot;
             }
             if (rank < 0 && IsSrgbFormat(info.DxgiFormat)) rank = SrgbRank;
-            if (rank < 0 || ranked[rank].Emb is not null || ranked[rank].Hash is not null || !IsColorFormat(info.DxgiFormat)) continue;
-            ranked[rank] = (null, hash);
+            if (rank >= 0 && IsColorFormat(info.DxgiFormat))
+                candidates.Add((rank, hash, null));
         }
 
+        var ordered = candidates.OrderBy(c => c.Rank).ToList();
+        var colorCandidates = ordered.Select(c => (Hash: c.Hash, Embedded: c.Embedded)).ToArray();
         var normal = normalEmb?.Decode(maxDim);
         uint shader = r.U32(s);
         var textureParams = streamed.Select(t => (t.Param, t.Hash)).ToArray();
         if (!declaresColor && TerrainOf(streamed) is { } terrain)
-            return new MeshMaterial(null, false, null, null, hashes, pass) { Normal = normal, NormalHash = normalHash, Terrain = terrain, Shader = shader, Params = textureParams, TintKey = tintKey };
-        if (declaresColor)
-            ranked[SrgbRank] = default;
-        for (int k = 0; k < ranked.Length; k++)
+            return new MeshMaterial(null, false, null, null, hashes, pass) { Normal = normal, NormalHash = normalHash, Terrain = terrain, Shader = shader, Params = textureParams, ColorCandidates = colorCandidates, TintKey = tintKey };
+        for (int k = 0; k < ordered.Count; k++)
         {
-            var (emb, hash) = ranked[k];
-            bool fallback = k == SrgbRank;
-            if (emb is not null && emb.Decode(maxDim) is { } tex)
-                return new MeshMaterial(tex, IsCutout(pass, tex), null, emb.Name, hashes, pass) { Normal = normal, NormalHash = normalHash, Shader = shader, Fallback = fallback, Params = textureParams, TintKey = tintKey };
-            if (hash is { } h)
-                return new MeshMaterial(null, false, h, null, hashes, pass) { Normal = normal, NormalHash = normalHash, Shader = shader, Fallback = fallback, Params = textureParams, TintKey = tintKey };
+            var (rank, hash, emb) = ordered[k];
+            bool fallback = rank == SrgbRank;
+            if (emb is not null)
+            {
+                if (emb.Decode(maxDim) is not { } tex) continue;
+                return new MeshMaterial(tex, IsCutout(pass, tex), null, emb.Name, hashes, pass) { Normal = normal, NormalHash = normalHash, Shader = shader, Fallback = fallback, Params = textureParams, ColorCandidates = colorCandidates, TintKey = tintKey };
+            }
+            if (hash is { } h && (catalog is null || catalog.Find(h) is not null))
+                return new MeshMaterial(null, false, h, null, hashes, pass) { Normal = normal, NormalHash = normalHash, Shader = shader, Fallback = fallback, Params = textureParams, ColorCandidates = colorCandidates, TintKey = tintKey };
         }
-        return new MeshMaterial(null, false, null, null, hashes, pass) { Normal = normal, NormalHash = normalHash, Shader = shader, Params = textureParams, TintKey = tintKey };
+        return new MeshMaterial(null, false, null, null, hashes, pass) { Normal = normal, NormalHash = normalHash, Shader = shader, Params = textureParams, ColorCandidates = colorCandidates, TintKey = tintKey };
     }
 
     private const uint BlendMaskFormat = 28;

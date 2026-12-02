@@ -131,7 +131,14 @@ public sealed class TtpfStore
             byte[] raw;
             if (IsPacked(fl))
             {
-                if (v1 == ulong.MaxValue || BcPack.DecodeBc1(comp, (int)((v1 - v0) / 8)) is not { } blocks)
+                int codec = Codec(fl);
+                byte[]? blocks = codec switch
+                {
+                    BcPack.CodecBc1 => BcPack.DecodeBc1(comp, (int)((v1 - v0) / 8)),
+                    BcPack.CodecBc7 => BcPack.DecodeBc7(comp, (int)(v1 - v0)),
+                    _ => null,
+                };
+                if (v1 == ulong.MaxValue || blocks is null)
                 {
                     skipped += Math.Min(end, v1) - Math.Max(virt, v0);
                     continue;
@@ -162,7 +169,10 @@ public sealed class TtpfStore
 
     private static bool IsPacked(byte flags) => (flags & 0x1C) != 0;
 
-    private static bool Undecodable(byte flags) => IsPacked(flags) && (flags & 0x3F) != BcPack.CodecBc1;
+    private static int Codec(byte flags) => flags & 0x3C;
+
+    private static bool Undecodable(byte flags) =>
+        IsPacked(flags) && Codec(flags) is not (BcPack.CodecBc1 or BcPack.CodecBc7);
 
     public ulong BcpackBytes(ulong virt, ulong len)
     {

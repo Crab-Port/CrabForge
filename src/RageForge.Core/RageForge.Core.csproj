@@ -6,4 +6,8 @@
     <PackageReference Include="Concentus" />
   </ItemGroup>
 
+  <ItemGroup>
+    <EmbeddedResource Include="Ttpf\Bc7.json" LogicalName="RageForge.Core.Ttpf.Bc7.json" />
+  </ItemGroup>
+
 </Project>

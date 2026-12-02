@@ -1,4 +1,4 @@
-﻿/* RAGEFORGE - Probe Entry Point */
+/* RAGEFORGE - Probe Entry Point */
 
 using RageForge.Core.Rpf9;
 using RageForge.Core.Ttpf;
@@ -6,6 +6,820 @@ using RageForge.Core.Imaging;
 using RageForge.Core.Carve;
 using RageForge.Core.Index;
 using RageForge.Core.Model;
+using System.Buffers.Binary;
+
+if (args is ["radio-export", var reRoot, var reOut])
+{
+    var all = GameIndexer.LoadCached(reRoot, GameIndexer.DefaultIndexDir);
+    string? registry = null;
+    foreach (var e in all.Where(e => e.Kind == ResourceKind.Text && e.Category == AssetCategory.UiText
+        && e.Archive.Equals("audio.rpf", StringComparison.OrdinalIgnoreCase)).OrderByDescending(e => e.Size).Take(40))
+    {
+        try
+        {
+            var bytes = RageResource.ReadAll(Path.Combine(reRoot, e.Archive), e.ToCarved());
+            string text = System.Text.Encoding.UTF8.GetString(bytes).TrimStart('\uFEFF');
+            if (RageForge.Core.Audio.RadioMetadata.ParseStationRegistry(text).Count > 0)
+            {
+                registry = text;
+                break;
+            }
+        }
+        catch
+        {
+        }
+    }
+
+    RageForge.Core.Audio.RadioSchedule? best = null;
+    byte[]? bestData = null;
+    string? bestName = null;
+    int bestPools = 0;
+    foreach (var e in all.Where(e => e.Category == AssetCategory.Binary
+        && e.Archive.Equals("audio.rpf", StringComparison.OrdinalIgnoreCase)
+        && e.Size is >= 64 * 1024 and <= 64UL * 1024 * 1024).OrderByDescending(e => e.Size).Take(32))
+    {
+        byte[] data;
+        try { data = RageResource.ReadAll(Path.Combine(reRoot, e.Archive), e.ToCarved()); }
+        catch { continue; }
+        var pools = RageForge.Core.Audio.RadioMetadata.ParseNamedPools(data);
+        if (pools.Count <= bestPools) continue;
+        bestPools = pools.Count;
+        bestName = e.Name;
+        bestData = data;
+        best = RageForge.Core.Audio.RadioMetadata.ParseSchedule(data, registry);
+    }
+    if (best is null)
+    {
+        Console.WriteLine("no indexed config with named pools found");
+        return 1;
+    }
+
+    var stationSchedules = RageForge.Core.Audio.RadioMetadata.ParseStationSchedules(bestData!, registry);
+    var trackCues = RageForge.Core.Audio.RadioMetadata.ParseTrackCues(bestData!);
+    var document = RageForge.Core.Audio.RadioMetadataExporter.Build(best, stationSchedules, trackCues);
+    RageForge.Core.Audio.RadioMetadataExporter.WriteJson(reOut, document);
+    Console.WriteLine($"config {bestName}: stations {best.Stations.Count}, pools {best.Pools.Count}, lists {best.Lists.Count}");
+    foreach (var group in best.Pools.GroupBy(p => p.Kind).OrderBy(g => g.Key))
+        Console.WriteLine($"  {group.Key,-20} {group.Count(),6:N0}");
+    Console.WriteLine($"station-matched pools {best.StationPools.Sum(s => s.Pools.Count):N0}, unassigned {best.UnassignedPools.Count:N0}");
+    Console.WriteLine($"native station lists {stationSchedules.Sum(s => s.Lists.Count):N0}, cue tables {trackCues.Count:N0}, station cue tracks {stationSchedules.Sum(s => s.Tracks.Count):N0}");
+    Console.WriteLine($"wrote {reOut}");
+    return 0;
+}
+
+if (args is ["awc-export", var aeRoot, var aeArchive, var aeOffset, var aeOut, ..])
+{
+    string offsetText = aeOffset.StartsWith("0x", StringComparison.OrdinalIgnoreCase) ? aeOffset[2..] : aeOffset;
+    if (!ulong.TryParse(offsetText, System.Globalization.NumberStyles.HexNumber, null, out ulong aeOff))
+    {
+        Console.Error.WriteLine("offset must be hex");
+        return 1;
+    }
+    string archivePath = Path.Combine(aeRoot, aeArchive);
+    using var fs = new FileStream(archivePath, FileMode.Open, FileAccess.Read, FileShare.Read, 1 << 16);
+    long remaining = fs.Length - (long)aeOff;
+    int headerWant = (int)Math.Min(1UL << 20, (ulong)remaining);
+    var header = new byte[headerWant];
+    fs.Position = (long)aeOff;
+    int headerGot = 0;
+    while (headerGot < headerWant)
+    {
+        int n = fs.Read(header, headerGot, headerWant - headerGot);
+        if (n <= 0) break;
+        headerGot += n;
+    }
+    if (RageForge.Core.Audio.AwcFile.Parse(header.AsSpan(0, headerGot), remaining) is not { } awc)
+    {
+        Console.WriteLine("not an AWC at this offset");
+        return 1;
+    }
+    int extent = awc.Extent;
+    if (extent <= 0 || extent > 128 * 1024 * 1024 || extent > remaining)
+    {
+        Console.WriteLine($"invalid or too-large AWC extent {extent:N0}");
+        return 1;
+    }
+    var data = new byte[extent];
+    fs.Position = (long)aeOff;
+    int got = 0;
+    while (got < data.Length)
+    {
+        int n = fs.Read(data, got, data.Length - got);
+        if (n <= 0) break;
+        got += n;
+    }
+    if (got != data.Length || RageForge.Core.Audio.AwcFile.Parse(data, data.Length) is not { } full)
+    {
+        Console.WriteLine("short or invalid AWC payload");
+        return 1;
+    }
+    var tracks = full.ReadMarkerTracks(data);
+    var cues = tracks.Select(t => new RageForge.Core.Audio.RadioCueSource($"{aeArchive}@0x{aeOff:x}", t)).ToList();
+    var doc = RageForge.Core.Audio.RadioMetadataExporter.BuildCues(cues);
+    RageForge.Core.Audio.RadioMetadataExporter.WriteCueJson(aeOut, doc);
+    Console.WriteLine($"wrote {aeOut}: {cues.Count} track(s), {cues.Sum(c => c.Track.Markers.Count)} marker(s)");
+    foreach (var cue in cues)
+        Console.WriteLine($"  stream {cue.Track.StreamIndex}: {cue.Track.DurationSeconds:F2}s @ {cue.Track.SampleRate} Hz, {cue.Track.Markers.Count} marker(s)");
+    return 0;
+}
+
+if (args is ["station-lists", var slRoot])
+{
+    var all = GameIndexer.LoadCached(slRoot, GameIndexer.DefaultIndexDir);
+    var configs = new List<(string Name, byte[] Data, List<RageForge.Core.Audio.IndexedConfigRecord> Records)>();
+    foreach (var e in all.Where(e => e.Category == AssetCategory.Binary
+        && e.Archive.Equals("audio.rpf", StringComparison.OrdinalIgnoreCase)
+        && e.Size is >= 64 * 1024 and <= 64UL * 1024 * 1024).OrderByDescending(e => e.Size).Take(32))
+    {
+        try
+        {
+            var data = RageResource.ReadAll(Path.Combine(slRoot, e.Archive), e.ToCarved());
+            if (RageForge.Core.Audio.RadioMetadata.TryParseIndexedConfig(data, out var recs))
+                configs.Add((e.Name, data, [.. recs]));
+        }
+        catch
+        {
+        }
+    }
+    string? registry = null;
+    foreach (var e in all.Where(e => e.Kind == ResourceKind.Text && e.Category == AssetCategory.UiText
+        && e.Archive.Equals("audio.rpf", StringComparison.OrdinalIgnoreCase)).OrderByDescending(e => e.Size).Take(40))
+    {
+        try
+        {
+            var bytes = RageResource.ReadAll(Path.Combine(slRoot, e.Archive), e.ToCarved());
+            string text = System.Text.Encoding.UTF8.GetString(bytes).TrimStart('\uFEFF');
+            if (RageForge.Core.Audio.RadioMetadata.ParseStationRegistry(text).Count > 0) { registry = text; break; }
+        }
+        catch
+        {
+        }
+    }
+    if (registry is null) return 1;
+    var stations = RageForge.Core.Audio.RadioMetadata.ParseStationRegistry(registry);
+    foreach (var station in stations)
+    {
+        string id = RageForge.Core.Audio.RadioMetadata.StationIdentifier(station.Key);
+        var wanted = new[] { "MUSIC", "IDENT", "ADS", "NEWS", "WEATHER", "HOST", "JINGLE" }
+            .Select(s => ("Core.RadioStation." + id + "_" + s, s))
+            .ToDictionary(x => RageForge.Core.Hashing.Joaat.Hash(x.Item1), x => x.s);
+        foreach (var (name, data, recs) in configs)
+        {
+            var ordered = recs.OrderBy(r => r.DataOffset).ToList();
+            foreach (var r in recs)
+            {
+                if (!wanted.TryGetValue(r.Key, out var type)) continue;
+                int pos = ordered.FindIndex(x => x.DataOffset == r.DataOffset);
+                if (pos < 0 || pos + 1 >= ordered.Count) continue;
+                var next = ordered[pos + 1];
+                int count = 0, from = 0;
+                if (next.Kind == 0x02 && next.Length >= 12)
+                {
+                    count = (int)BinaryPrimitives.ReadUInt32LittleEndian(data.AsSpan(next.DataOffset + 8));
+                    from = next.DataOffset + 12;
+                }
+                else if (next.Kind == 0x8F && next.Length >= 12)
+                {
+                    count = (int)BinaryPrimitives.ReadUInt32LittleEndian(data.AsSpan(next.DataOffset + 8));
+                    from = next.DataOffset + 12;
+                }
+                else if (r.Kind == 0x11 && r.Length >= 0x4C
+                    && BinaryPrimitives.ReadUInt32LittleEndian(data.AsSpan(r.DataOffset + 0x44)) == 0xFFFFFFFF)
+                {
+                    count = (int)BinaryPrimitives.ReadUInt32LittleEndian(data.AsSpan(r.DataOffset + 0x48));
+                    from = r.DataOffset + 0x4C;
+                }
+                if (count <= 0 || (long)from + (long)count * 4 > data.Length) continue;
+                var first = BinaryPrimitives.ReadUInt32LittleEndian(data.AsSpan(from));
+                var last = BinaryPrimitives.ReadUInt32LittleEndian(data.AsSpan(from + (count - 1) * 4));
+                Console.WriteLine($"{id,-36} {type,-8} settings 0x{r.Key:x8} list 0x{next.Key:x8} kind 0x{next.Kind:x2} count {count,4} first 0x{first:x} last 0x{last:x}");
+            }
+        }
+    }
+    return 0;
+}
+
+if (args is ["awc-id-find", var aifRoot, var aifCatalog, ..])
+{
+    var targets = new HashSet<uint>();
+    foreach (string s in args[2..])
+    {
+        string t = s.StartsWith("0x", StringComparison.OrdinalIgnoreCase) ? s[2..] : s;
+        if (uint.TryParse(t, System.Globalization.NumberStyles.HexNumber, null, out uint h))
+            targets.Add(h);
+    }
+    using var doc = System.Text.Json.JsonDocument.Parse(File.ReadAllText(aifCatalog));
+    if (!doc.RootElement.TryGetProperty("recordings", out var recordings)) return 1;
+    string archivePath = Path.Combine(aifRoot, "audio.rpf");
+    using var fs = new FileStream(archivePath, FileMode.Open, FileAccess.Read, FileShare.Read, 1 << 16);
+    int hits = 0, scanned = 0;
+    foreach (var row in recordings.EnumerateArray())
+    {
+        if (!row.TryGetProperty("offset", out var oe) || !oe.TryGetUInt64(out ulong offset)) continue;
+        scanned++;
+        long remaining = fs.Length - (long)offset;
+        int want = (int)Math.Min(1UL << 20, (ulong)remaining);
+        if (want < 16) continue;
+        var header = new byte[want];
+        fs.Position = (long)offset;
+        int got = 0;
+        while (got < want)
+        {
+            int n = fs.Read(header, got, want - got);
+            if (n <= 0) break;
+            got += n;
+        }
+        var ids = RageForge.Core.Audio.AwcFile.ReadStreamIds(header.AsSpan(0, got));
+        foreach (uint id in ids)
+        {
+            uint low = id & 0x1FFF_FFFFu;
+            if (!targets.Contains(id) && !targets.Contains(low)) continue;
+            string role = row.TryGetProperty("role", out var re) ? re.GetString() ?? "" : "";
+            Console.WriteLine($"hit 0x{id:x8} low 0x{low:x8} at 0x{offset:x} role {role} streams {ids.Length}");
+            hits++;
+        }
+    }
+    Console.WriteLine($"scanned {scanned:N0} catalog recordings, hits {hits}");
+    return 0;
+}
+
+if (args is ["station-song-map", var ssmRoot])
+{
+    var all = GameIndexer.LoadCached(ssmRoot, GameIndexer.DefaultIndexDir);
+    var configs = new List<(string Name, byte[] Data, List<RageForge.Core.Audio.IndexedConfigRecord> Records)>();
+    foreach (var e in all.Where(e => e.Category == AssetCategory.Binary
+        && e.Archive.Equals("audio.rpf", StringComparison.OrdinalIgnoreCase)
+        && e.Size is >= 64 * 1024 and <= 64UL * 1024 * 1024).OrderByDescending(e => e.Size).Take(32))
+    {
+        try
+        {
+            var data = RageResource.ReadAll(Path.Combine(ssmRoot, e.Archive), e.ToCarved());
+            if (RageForge.Core.Audio.RadioMetadata.TryParseIndexedConfig(data, out var recs))
+                configs.Add((e.Name, data, [.. recs]));
+        }
+        catch
+        {
+        }
+    }
+    string? registry = null;
+    foreach (var e in all.Where(e => e.Kind == ResourceKind.Text && e.Category == AssetCategory.UiText
+        && e.Archive.Equals("audio.rpf", StringComparison.OrdinalIgnoreCase)).OrderByDescending(e => e.Size).Take(40))
+    {
+        try
+        {
+            var bytes = RageResource.ReadAll(Path.Combine(ssmRoot, e.Archive), e.ToCarved());
+            string text = System.Text.Encoding.UTF8.GetString(bytes).TrimStart('\uFEFF');
+            if (RageForge.Core.Audio.RadioMetadata.ParseStationRegistry(text).Count > 0) { registry = text; break; }
+        }
+        catch
+        {
+        }
+    }
+    if (registry is null) return 1;
+    var songs = new Dictionary<int, string>();
+    foreach (var (_, data, _) in configs)
+        foreach (var song in RageForge.Core.Audio.RadioMetadata.ParseSongNames(data))
+            songs.TryAdd(song.SoundRecordIndex, song.Name);
+    Console.WriteLine($"0x0C sound-record entries {songs.Count:N0}");
+    var schedules = configs.SelectMany(c => RageForge.Core.Audio.RadioMetadata.ParseStationSchedules(c.Data, registry)).ToList();
+    var ids = schedules.SelectMany(s => s.Lists).SelectMany(l => l.SoundIds).ToHashSet();
+    var hits = ids.Where(id => songs.ContainsKey((int)id)).ToList();
+    Console.WriteLine($"station ids {ids.Count:N0}, matching 0x0C sound-record entries {hits.Count:N0}");
+    foreach (var id in hits.Take(30))
+        Console.WriteLine($"  0x{id:x} {songs[(int)id]}");
+    return 0;
+}
+
+if (args is ["station-tracks", var stRoot])
+{
+    var all = GameIndexer.LoadCached(stRoot, GameIndexer.DefaultIndexDir);
+    var configs = new List<(string Name, byte[] Data, List<RageForge.Core.Audio.IndexedConfigRecord> Records)>();
+    foreach (var e in all.Where(e => e.Category == AssetCategory.Binary
+        && e.Archive.Equals("audio.rpf", StringComparison.OrdinalIgnoreCase)
+        && e.Size is >= 64 * 1024 and <= 64UL * 1024 * 1024).OrderByDescending(e => e.Size).Take(32))
+    {
+        try
+        {
+            var data = RageResource.ReadAll(Path.Combine(stRoot, e.Archive), e.ToCarved());
+            if (RageForge.Core.Audio.RadioMetadata.TryParseIndexedConfig(data, out var recs))
+                configs.Add((e.Name, data, [.. recs]));
+        }
+        catch
+        {
+        }
+    }
+    string? registry = null;
+    foreach (var e in all.Where(e => e.Kind == ResourceKind.Text && e.Category == AssetCategory.UiText
+        && e.Archive.Equals("audio.rpf", StringComparison.OrdinalIgnoreCase)).OrderByDescending(e => e.Size).Take(40))
+    {
+        try
+        {
+            var bytes = RageResource.ReadAll(Path.Combine(stRoot, e.Archive), e.ToCarved());
+            string text = System.Text.Encoding.UTF8.GetString(bytes).TrimStart('\uFEFF');
+            if (RageForge.Core.Audio.RadioMetadata.ParseStationRegistry(text).Count > 0) { registry = text; break; }
+        }
+        catch
+        {
+        }
+    }
+    if (registry is null) return 1;
+    var cueByTrack = new Dictionary<uint, (uint Key, int Count, string Hex)>();
+    foreach (var (_, data, recs) in configs)
+        foreach (var r in recs.Where(r => r.Kind == 0x13 && r.Length >= 20))
+        {
+            var span = data.AsSpan(r.DataOffset, r.Length);
+            uint first = BinaryPrimitives.ReadUInt32LittleEndian(span[12..]);
+            uint sound = BinaryPrimitives.ReadUInt32LittleEndian(span[16..]);
+            if (first != 0) continue;
+            cueByTrack[sound] = (r.Key, (int)BinaryPrimitives.ReadUInt32LittleEndian(span[8..]), Convert.ToHexString(span[..Math.Min(span.Length, 44)]));
+        }
+    Console.WriteLine($"0x13 cue records by sound id {cueByTrack.Count:N0}");
+    var stations = RageForge.Core.Audio.RadioMetadata.ParseStationRegistry(registry);
+    int lists = 0, ids = 0, matched = 0;
+    foreach (var station in stations)
+    {
+        string id = RageForge.Core.Audio.RadioMetadata.StationIdentifier(station.Key);
+        var wanted = new[] { "MUSIC", "IDENT", "ADS", "NEWS", "WEATHER", "HOST", "JINGLE" }
+            .ToDictionary(s => RageForge.Core.Hashing.Joaat.Hash("Core.RadioStation." + id + "_" + s), s => s);
+        foreach (var (_, data, recs) in configs)
+        {
+            var ordered = recs.OrderBy(r => r.DataOffset).ToList();
+            foreach (var r in recs)
+            {
+                if (!wanted.TryGetValue(r.Key, out var type)) continue;
+                int pos = ordered.FindIndex(x => x.DataOffset == r.DataOffset);
+                if (pos < 0 || pos + 1 >= ordered.Count) continue;
+                var next = ordered[pos + 1];
+                int count = 0, from = 0;
+                if (next.Kind is 0x02 or 0x8F && next.Length >= 12)
+                {
+                    count = (int)BinaryPrimitives.ReadUInt32LittleEndian(data.AsSpan(next.DataOffset + 8));
+                    from = next.DataOffset + 12;
+                }
+                else if (r.Length >= 0x4C && BinaryPrimitives.ReadUInt32LittleEndian(data.AsSpan(r.DataOffset + 0x44)) == 0xFFFFFFFF)
+                {
+                    count = (int)BinaryPrimitives.ReadUInt32LittleEndian(data.AsSpan(r.DataOffset + 0x48));
+                    from = r.DataOffset + 0x4C;
+                }
+                if (count <= 0 || (long)from + (long)count * 4 > data.Length) continue;
+                lists++;
+                int local = 0;
+                for (int i = 0; i < count; i++)
+                {
+                    uint sound = BinaryPrimitives.ReadUInt32LittleEndian(data.AsSpan(from + i * 4));
+                    ids++;
+                    if (cueByTrack.ContainsKey(sound)) { matched++; local++; }
+                }
+                if (local > 0 && local < count)
+                    Console.WriteLine($"  {id,-32} {type,-8} {local}/{count} cue matches");
+            }
+        }
+    }
+    Console.WriteLine($"lists {lists}, track ids {ids}, with 0x13 cue record {matched} ({100.0 * matched / Math.Max(1, ids):F1}%)");
+    return 0;
+}
+
+if (args is ["station-dump", var stdRoot, var stdId])
+{
+    var all = GameIndexer.LoadCached(stdRoot, GameIndexer.DefaultIndexDir);
+    var configs = new List<(string Name, byte[] Data, List<RageForge.Core.Audio.IndexedConfigRecord> Records)>();
+    foreach (var e in all.Where(e => e.Category == AssetCategory.Binary
+        && e.Archive.Equals("audio.rpf", StringComparison.OrdinalIgnoreCase)
+        && e.Size is >= 64 * 1024 and <= 64UL * 1024 * 1024).OrderByDescending(e => e.Size).Take(32))
+    {
+        try
+        {
+            var data = RageResource.ReadAll(Path.Combine(stdRoot, e.Archive), e.ToCarved());
+            if (RageForge.Core.Audio.RadioMetadata.TryParseIndexedConfig(data, out var recs))
+                configs.Add((e.Name, data, [.. recs]));
+        }
+        catch
+        {
+        }
+    }
+    var names = new[]
+    {
+        "RADIO_" + stdId, "RADIO_" + stdId + "_ADS", "Core.RadioStation." + stdId + "_MUSIC",
+        "Core.RadioStation." + stdId + "_IDENT", "Core.RadioStation." + stdId + "_ADS",
+        "Core.RadioStation." + stdId + "_NEWS", "Core.RadioStation." + stdId + "_WEATHER",
+    };
+    var hashes = names.ToDictionary(n => RageForge.Core.Hashing.Joaat.Hash(n), n => n);
+    foreach (var (name, data, recs) in configs)
+    {
+        var ordered = recs.OrderBy(r => r.DataOffset).ToList();
+        foreach (var r in recs)
+        {
+            if (!hashes.TryGetValue(r.Key, out var label)) continue;
+            Console.WriteLine($"\n{name} {label} key 0x{r.Key:x8} kind 0x{r.Kind:x2} len {r.Length} off 0x{r.DataOffset:x}");
+            var span = data.AsSpan(r.DataOffset, r.Length);
+            for (int i = 0; i + 4 <= span.Length; i += 4)
+                Console.Write($"+{i:x2}:{BinaryPrimitives.ReadUInt32LittleEndian(span[i..]):x8} ");
+            Console.WriteLine();
+            int pos = ordered.FindIndex(x => x.DataOffset == r.DataOffset);
+            for (int k = pos + 1; k < Math.Min(ordered.Count, pos + 4); k++)
+            {
+                var n = ordered[k];
+                var ns = data.AsSpan(n.DataOffset, Math.Min(n.Length, 48));
+                Console.WriteLine($"  next key 0x{n.Key:x8} kind 0x{n.Kind:x2} len {n.Length} off 0x{n.DataOffset:x} {Convert.ToHexString(ns)}");
+            }
+        }
+    }
+    return 0;
+}
+
+if (args is ["station-hash-hunt", var shhRoot])
+{
+    var all = GameIndexer.LoadCached(shhRoot, GameIndexer.DefaultIndexDir);
+    string? registry = null;
+    foreach (var e in all.Where(e => e.Kind == ResourceKind.Text && e.Category == AssetCategory.UiText
+        && e.Archive.Equals("audio.rpf", StringComparison.OrdinalIgnoreCase)).OrderByDescending(e => e.Size).Take(40))
+    {
+        try
+        {
+            var bytes = RageResource.ReadAll(Path.Combine(shhRoot, e.Archive), e.ToCarved());
+            string text = System.Text.Encoding.UTF8.GetString(bytes).TrimStart('\uFEFF');
+            if (RageForge.Core.Audio.RadioMetadata.ParseStationRegistry(text).Count > 0)
+            {
+                registry = text;
+                break;
+            }
+        }
+        catch
+        {
+        }
+    }
+    if (registry is null) { Console.WriteLine("station registry not found"); return 1; }
+    var stations = RageForge.Core.Audio.RadioMetadata.ParseStationRegistry(registry);
+    var variants = new Dictionary<uint, string>();
+    string[] suffixes =
+    [
+        "SONGS", "SONGS_W_TRANSITIONS", "TRACKLIST", "TRACK_LIST", "TRACKLIST_SETTINGS",
+        "SETTINGS", "MUSIC", "HOST", "HOSTS", "ADS", "NEWS", "WEATHER", "IDENT", "IDENTS",
+        "JINGLE", "JINGLES", "PLAYLIST", "TRACKS", "POOL", "POOLS", "RADIO",
+    ];
+    foreach (var station in stations)
+    {
+        string id = RageForge.Core.Audio.RadioMetadata.StationIdentifier(station.Key);
+        var bases = new[]
+        {
+            station.Key, id, "RADIO_" + id, id + "_RADIO", "CORE.RADIOSTATION." + id,
+        };
+        foreach (string b in bases)
+            variants.TryAdd(RageForge.Core.Hashing.Joaat.Hash(b), b);
+        foreach (string suffix in suffixes)
+        {
+            foreach (string b in new[]
+            {
+                station.Key + "." + suffix, station.Key + "_" + suffix, station.Key + "/" + suffix,
+                id + "." + suffix, id + "_" + suffix, "RADIO_" + id + "_" + suffix,
+            })
+                variants.TryAdd(RageForge.Core.Hashing.Joaat.Hash(b), b);
+        }
+    }
+    Console.WriteLine($"stations {stations.Count}, candidate hashes {variants.Count}");
+
+    var configs = new List<(string Name, byte[] Data, List<RageForge.Core.Audio.IndexedConfigRecord> Records)>();
+    foreach (var e in all.Where(e => e.Category == AssetCategory.Binary
+        && e.Archive.Equals("audio.rpf", StringComparison.OrdinalIgnoreCase)
+        && e.Size is >= 64 * 1024 and <= 64UL * 1024 * 1024).OrderByDescending(e => e.Size).Take(32))
+    {
+        try
+        {
+            var data = RageResource.ReadAll(Path.Combine(shhRoot, e.Archive), e.ToCarved());
+            if (RageForge.Core.Audio.RadioMetadata.TryParseIndexedConfig(data, out var recs))
+                configs.Add((e.Name, data, [.. recs]));
+        }
+        catch
+        {
+        }
+    }
+    Console.WriteLine($"config blobs {configs.Count}, records {configs.Sum(c => c.Records.Count):N0}");
+
+    var keyHits = new Dictionary<uint, List<string>>();
+    var payloadHits = new Dictionary<uint, List<string>>();
+    foreach (var (name, data, recs) in configs)
+    {
+        foreach (var r in recs)
+        {
+            if (variants.TryGetValue(r.Key, out var label))
+            {
+                if (!keyHits.TryGetValue(r.Key, out var list)) keyHits[r.Key] = list = [];
+                if (list.Count < 8) list.Add($"{name}:key kind 0x{r.Kind:x2} len {r.Length} off 0x{r.DataOffset:x} [{label}]");
+            }
+            var span = data.AsSpan(r.DataOffset, r.Length);
+            for (int i = 0; i + 4 <= span.Length; i += 4)
+            {
+                uint v = BinaryPrimitives.ReadUInt32LittleEndian(span[i..]);
+                if (!variants.TryGetValue(v, out var label2)) continue;
+                if (!payloadHits.TryGetValue(v, out var list2)) payloadHits[v] = list2 = [];
+                if (list2.Count < 8) list2.Add($"{name}:record 0x{r.Key:x8} kind 0x{r.Kind:x2} len {r.Length} at +0x{i:x} [{label2}]");
+            }
+        }
+    }
+    Console.WriteLine($"key hits {keyHits.Count}, payload hits {payloadHits.Count}");
+    foreach (var (hash, list) in keyHits) { Console.WriteLine($"key 0x{hash:x8}:"); foreach (var s in list) Console.WriteLine("  " + s); }
+    foreach (var (hash, list) in payloadHits) { Console.WriteLine($"payload 0x{hash:x8}:"); foreach (var s in list) Console.WriteLine("  " + s); }
+    return 0;
+}
+
+if (args is ["song-refs", var srfRoot])
+{
+    var all = GameIndexer.LoadCached(srfRoot, GameIndexer.DefaultIndexDir);
+    var configs = new List<(string Name, byte[] Data, List<RageForge.Core.Audio.IndexedConfigRecord> Records)>();
+    foreach (var e in all.Where(e => e.Category == AssetCategory.Binary
+        && e.Archive.Equals("audio.rpf", StringComparison.OrdinalIgnoreCase)
+        && e.Size is >= 64 * 1024 and <= 64UL * 1024 * 1024).OrderByDescending(e => e.Size).Take(32))
+    {
+        try
+        {
+            var data = RageResource.ReadAll(Path.Combine(srfRoot, e.Archive), e.ToCarved());
+            if (RageForge.Core.Audio.RadioMetadata.TryParseIndexedConfig(data, out var recs))
+                configs.Add((e.Name, data, [.. recs]));
+        }
+        catch
+        {
+        }
+    }
+    var songKeys = new HashSet<uint>();
+    var songValues = new HashSet<uint>();
+    foreach (var (_, data, recs) in configs)
+        foreach (var r in recs.Where(r => r.Kind == 0x0C && r.Length >= 16))
+        {
+            songKeys.Add(r.Key);
+            songValues.Add(BinaryPrimitives.ReadUInt32LittleEndian(data.AsSpan(r.DataOffset + 8)));
+        }
+    Console.WriteLine($"0x0C keys {songKeys.Count}, +8 values {songValues.Count}");
+    var refs = new Dictionary<(string Name, byte Kind, uint RecordKey), (int Count, int FirstAt)>();
+    int total = 0;
+    var samples = new Dictionary<byte, string>();
+    foreach (var (name, data, recs) in configs)
+        foreach (var r in recs)
+        {
+            var span = data.AsSpan(r.DataOffset, r.Length);
+            for (int i = 0; i + 4 <= span.Length; i++)
+            {
+                uint v = BinaryPrimitives.ReadUInt32LittleEndian(span[i..]);
+                if (!songKeys.Contains(v) && !songValues.Contains(v)) continue;
+                total++;
+                var k = (name, r.Kind, r.Key);
+                refs[k] = refs.TryGetValue(k, out var old) ? (old.Count + 1, old.FirstAt) : (1, i);
+                if (!samples.ContainsKey(r.Kind) && samples.Count < 40)
+                {
+                    var text = System.Text.Encoding.Latin1.GetString(span);
+                    var strings = System.Text.RegularExpressions.Regex.Matches(text, @"[\x20-\x7E]{4,}").Select(m => m.Value).Take(4);
+                    samples[r.Kind] = $"blob {name} record 0x{r.Key:x8} len {r.Length} at +0x{i:x} value 0x{v:x8} hex {Convert.ToHexString(span[..Math.Min(span.Length, 48)])} {string.Join(" | ", strings)}";
+                }
+            }
+        }
+    Console.WriteLine($"references {total:N0} across {refs.Count:N0} records");
+    foreach (var group in refs.GroupBy(r => r.Key.Kind).OrderByDescending(g => g.Sum(x => x.Value.Count)))
+        Console.WriteLine($"  kind 0x{group.Key:x2}: {group.Sum(x => x.Value.Count):N0} refs in {group.Count():N0} records");
+    foreach (var (kind, sample) in samples.OrderBy(k => k.Key))
+        Console.WriteLine($"  sample kind 0x{kind:x2}: {sample}");
+    return 0;
+}
+
+if (args is ["station-registry", var srRoot])
+{
+    var all = GameIndexer.LoadCached(srRoot, GameIndexer.DefaultIndexDir);
+    foreach (var e in all.Where(e => e.Kind == ResourceKind.Text && e.Category == AssetCategory.UiText
+        && e.Archive.Equals("audio.rpf", StringComparison.OrdinalIgnoreCase)).OrderByDescending(e => e.Size).Take(40))
+    {
+        byte[] data;
+        try { data = RageResource.ReadAll(Path.Combine(srRoot, e.Archive), e.ToCarved()); } catch { continue; }
+        string text = System.Text.Encoding.UTF8.GetString(data).TrimStart('\uFEFF');
+        if (!text.Contains("Core.RadioStation.", StringComparison.Ordinal)) continue;
+        var stations = RageForge.Core.Audio.RadioMetadata.ParseStationRegistry(text);
+        Console.WriteLine($"{e.Name} {e.Size:N0} bytes stations {stations.Count}");
+        foreach (var line in text.Split('\n').Where(l => l.Contains("Core.RadioStation.", StringComparison.Ordinal)).Take(80))
+            Console.WriteLine("  " + line.Trim());
+    }
+    return 0;
+}
+
+if (args is ["config-around", var carRoot, var carBlob, var carName, ..])
+{
+    int take = args.Length >= 5 && int.TryParse(args[4], out var carTake) ? carTake : 30;
+    var all = GameIndexer.LoadCached(carRoot, GameIndexer.DefaultIndexDir);
+    var e = all.FirstOrDefault(x => x.Name.Equals(carBlob, StringComparison.OrdinalIgnoreCase))
+        ?? all.FirstOrDefault(x => x.Name.Contains(carBlob, StringComparison.OrdinalIgnoreCase));
+    if (e is null) { Console.WriteLine("blob not found"); return 1; }
+    var data = RageResource.ReadAll(Path.Combine(carRoot, e.Archive), e.ToCarved());
+    if (!RageForge.Core.Audio.RadioMetadata.TryParseIndexedConfig(data, out var recs))
+    {
+        Console.WriteLine("not indexed config");
+        return 1;
+    }
+    int at = -1;
+    foreach (var r in recs)
+    {
+        var span = data.AsSpan(r.DataOffset, r.Length);
+        if (r.Kind == 0x69 || r.Kind == 0x67)
+        {
+            var text = System.Text.Encoding.Latin1.GetString(span);
+            if (text.Contains(carName, StringComparison.Ordinal)) { at = r.DataOffset; break; }
+        }
+    }
+    if (at < 0) { Console.WriteLine("name not found"); return 1; }
+    var ordered = recs.OrderBy(r => r.DataOffset).ToList();
+    int pos = ordered.FindIndex(r => r.DataOffset == at);
+    int from = Math.Max(0, pos - 2), to = Math.Min(ordered.Count, pos + take);
+    for (int i = from; i < to; i++)
+    {
+        var r = ordered[i];
+        var span = data.AsSpan(r.DataOffset, r.Length);
+        var text = System.Text.Encoding.Latin1.GetString(span);
+        var strings = System.Text.RegularExpressions.Regex.Matches(text, @"[\x20-\x7E]{4,}").Select(m => m.Value).Take(3).ToList();
+        Console.WriteLine($"{(i == pos ? ">>" : "  ")} off 0x{r.DataOffset:x} key 0x{r.Key:x8} kind 0x{r.Kind:x2} len {r.Length,6} strings {string.Join(" | ", strings)}");
+    }
+    return 0;
+}
+
+if (args is ["config-at", var caRoot, var caBlob, ..])
+{
+    var all = GameIndexer.LoadCached(caRoot, GameIndexer.DefaultIndexDir);
+    var e = all.FirstOrDefault(x => x.Name.Equals(caBlob, StringComparison.OrdinalIgnoreCase))
+        ?? all.FirstOrDefault(x => x.Name.Contains(caBlob, StringComparison.OrdinalIgnoreCase));
+    if (e is null) { Console.WriteLine("blob not found"); return 1; }
+    var data = RageResource.ReadAll(Path.Combine(caRoot, e.Archive), e.ToCarved());
+    if (!RageForge.Core.Audio.RadioMetadata.TryParseIndexedConfig(data, out var recs))
+    {
+        Console.WriteLine("not indexed config");
+        return 1;
+    }
+    foreach (string s in args[2..])
+    {
+        string t = s.StartsWith("0x", StringComparison.OrdinalIgnoreCase) ? s[2..] : s;
+        if (!int.TryParse(t, System.Globalization.NumberStyles.HexNumber, null, out int off)) continue;
+        Console.WriteLine($"offset 0x{off:x}:");
+        foreach (int delta in new[] { 0, 8, -8 })
+        {
+            int at = off + delta;
+            var r = recs.FirstOrDefault(x => at >= x.DataOffset && at < x.DataOffset + x.Length);
+            if (r.Key == 0 && r.Length == 0) continue;
+            var span = data.AsSpan(r.DataOffset, r.Length);
+            var text = System.Text.Encoding.Latin1.GetString(span);
+            var strings = System.Text.RegularExpressions.Regex.Matches(text, @"[\x20-\x7E]{4,}").Select(m => m.Value).Take(4).ToList();
+            Console.WriteLine($"  +{delta}: key 0x{r.Key:x8} kind 0x{r.Kind:x2} len {r.Length} at +0x{at - r.DataOffset:x} strings {string.Join(" | ", strings)}");
+            Console.WriteLine($"       {Convert.ToHexString(span[..Math.Min(span.Length, 96)])}");
+        }
+    }
+    return 0;
+}
+
+if (args is ["config-kind", var ck2Root, var ck2Blob, var ck2Kind, ..])
+{
+    int take = args.Length >= 5 && int.TryParse(args[4], out var ck2Take) ? ck2Take : 40;
+    string kindText = ck2Kind.StartsWith("0x", StringComparison.OrdinalIgnoreCase) ? ck2Kind[2..] : ck2Kind;
+    if (!byte.TryParse(kindText, System.Globalization.NumberStyles.HexNumber, null, out byte kind))
+    {
+        Console.Error.WriteLine("kind must be hex");
+        return 1;
+    }
+    var all = GameIndexer.LoadCached(ck2Root, GameIndexer.DefaultIndexDir);
+    var e = all.FirstOrDefault(x => x.Name.Equals(ck2Blob, StringComparison.OrdinalIgnoreCase))
+        ?? all.FirstOrDefault(x => x.Name.Contains(ck2Blob, StringComparison.OrdinalIgnoreCase));
+    if (e is null) { Console.WriteLine("blob not found"); return 1; }
+    var data = RageResource.ReadAll(Path.Combine(ck2Root, e.Archive), e.ToCarved());
+    if (!RageForge.Core.Audio.RadioMetadata.TryParseIndexedConfig(data, out var recs))
+    {
+        Console.WriteLine("not indexed config");
+        return 1;
+    }
+    var matches = recs.Where(r => r.Kind == kind).ToList();
+    Console.WriteLine($"kind 0x{kind:x2}: {matches.Count:N0} record(s), lengths {string.Join(",", matches.GroupBy(r => r.Length).OrderByDescending(g => g.Count()).Take(6).Select(g => $"{g.Key}x{g.Count()}"))}");
+    foreach (var r in matches.Take(take))
+    {
+        var span = data.AsSpan(r.DataOffset, r.Length);
+        var text = System.Text.Encoding.Latin1.GetString(span);
+        var strings = System.Text.RegularExpressions.Regex.Matches(text, @"[\x20-\x7E]{4,}").Select(m => m.Value).Distinct().Take(4).ToList();
+        Console.WriteLine($"  key 0x{r.Key:x8} len {r.Length,6} off 0x{r.DataOffset:x} strings {string.Join(" | ", strings)}");
+        Console.WriteLine($"    {Convert.ToHexString(span[..Math.Min(span.Length, 96)])}");
+    }
+    return 0;
+}
+
+if (args is ["config-refs", var crRoot, var crBlob, ..])
+{
+    var all = GameIndexer.LoadCached(crRoot, GameIndexer.DefaultIndexDir);
+    var e = all.FirstOrDefault(x => x.Name.Equals(crBlob, StringComparison.OrdinalIgnoreCase))
+        ?? all.FirstOrDefault(x => x.Name.Contains(crBlob, StringComparison.OrdinalIgnoreCase));
+    if (e is null) { Console.WriteLine("blob not found"); return 1; }
+    var data = RageResource.ReadAll(Path.Combine(crRoot, e.Archive), e.ToCarved());
+    if (!RageForge.Core.Audio.RadioMetadata.TryParseIndexedConfig(data, out var recs))
+    {
+        Console.WriteLine("not indexed config");
+        return 1;
+    }
+    var targets = new HashSet<uint>();
+    foreach (string s in args[2..])
+    {
+        string t = s.StartsWith("0x", StringComparison.OrdinalIgnoreCase) ? s[2..] : s;
+        if (uint.TryParse(t, System.Globalization.NumberStyles.HexNumber, null, out uint h)) targets.Add(h);
+    }
+    Console.WriteLine($"searching {targets.Count} key(s) in {recs.Count:N0} records");
+    foreach (var r in recs)
+    {
+        var span = data.AsSpan(r.DataOffset, r.Length);
+        for (int i = 0; i + 4 <= span.Length; i++)
+        {
+            uint v = BinaryPrimitives.ReadUInt32LittleEndian(span[i..]);
+            if (!targets.Contains(v)) continue;
+            var text = System.Text.Encoding.Latin1.GetString(span);
+            var strings = System.Text.RegularExpressions.Regex.Matches(text, @"[\x20-\x7E]{4,}").Select(m => m.Value).Take(4).ToList();
+            Console.WriteLine($"  0x{v:x8} -> record key 0x{r.Key:x8} kind 0x{r.Kind:x2} len {r.Length,6} at +0x{i:x} strings {string.Join(" | ", strings)}");
+            break;
+        }
+    }
+    return 0;
+}
+
+if (args is ["config-strings", var cstrRoot, var cstrBlob, var cstrNeedle, ..])
+{
+    int cstrTake = args.Length >= 5 && int.TryParse(args[4], out var cstrMax) ? cstrMax : 100;
+    var all = GameIndexer.LoadCached(cstrRoot, GameIndexer.DefaultIndexDir);
+    var e = all.FirstOrDefault(x => x.Name.Equals(cstrBlob, StringComparison.OrdinalIgnoreCase))
+        ?? all.FirstOrDefault(x => x.Name.Contains(cstrBlob, StringComparison.OrdinalIgnoreCase));
+    if (e is null) { Console.WriteLine("blob not found"); return 1; }
+    var data = RageResource.ReadAll(Path.Combine(cstrRoot, e.Archive), e.ToCarved());
+    if (!RageForge.Core.Audio.RadioMetadata.TryParseIndexedConfig(data, out var recs))
+    {
+        Console.WriteLine("not indexed config");
+        return 1;
+    }
+    int shown = 0;
+    foreach (var r in recs)
+    {
+        var span = data.AsSpan(r.DataOffset, r.Length);
+        var text = System.Text.Encoding.Latin1.GetString(span);
+        var strings = System.Text.RegularExpressions.Regex.Matches(text, @"[\x20-\x7E]{4,}")
+            .Select(m => m.Value)
+            .Where(s => s.Contains(cstrNeedle, StringComparison.OrdinalIgnoreCase))
+            .Distinct()
+            .Take(6)
+            .ToList();
+        if (strings.Count == 0) continue;
+        shown++;
+        Console.WriteLine($"key 0x{r.Key:x8} kind 0x{r.Kind:x2} len {r.Length,6} off 0x{r.DataOffset:x} strings {string.Join(" | ", strings)}");
+        Console.WriteLine($"  hex {Convert.ToHexString(span[..Math.Min(span.Length, 128)])}");
+        if (shown >= cstrTake) break;
+    }
+    Console.WriteLine($"{shown} matching record(s)");
+    return 0;
+}
+
+if (args is ["config-keys", var ckRoot, var ckBlob, ..])
+{
+    var all = GameIndexer.LoadCached(ckRoot, GameIndexer.DefaultIndexDir);
+    var e = all.FirstOrDefault(x => x.Name.Equals(ckBlob, StringComparison.OrdinalIgnoreCase))
+        ?? all.FirstOrDefault(x => x.Name.Contains(ckBlob, StringComparison.OrdinalIgnoreCase));
+    if (e is null) { Console.WriteLine("blob not found"); return 1; }
+    var data = RageResource.ReadAll(Path.Combine(ckRoot, e.Archive), e.ToCarved());
+    if (!RageForge.Core.Audio.RadioMetadata.TryParseIndexedConfig(data, out var recs))
+    {
+        Console.WriteLine("not indexed config");
+        return 1;
+    }
+    var targets = new HashSet<uint>();
+    foreach (string s in args[2..])
+    {
+        string t = s.StartsWith("0x", StringComparison.OrdinalIgnoreCase) ? s[2..] : s;
+        if (s.StartsWith("0x", StringComparison.OrdinalIgnoreCase)
+            && uint.TryParse(t, System.Globalization.NumberStyles.HexNumber, null, out uint h))
+            targets.Add(h);
+        else
+            targets.Add(RageForge.Core.Hashing.Joaat.Hash(s));
+    }
+    foreach (var r in recs)
+    {
+        if (!targets.Contains(r.Key)) continue;
+        var span = data.AsSpan(r.DataOffset, r.Length);
+        Console.WriteLine($"key 0x{r.Key:x8} kind 0x{r.Kind:x2} len {r.Length,6} off 0x{r.DataOffset:x} hex {Convert.ToHexString(span[..Math.Min(span.Length, 160)])}");
+        foreach (var m in System.Text.RegularExpressions.Regex.Matches(System.Text.Encoding.Latin1.GetString(span), @"[\x20-\x7E]{4,}").Take(8))
+            Console.WriteLine("  str " + m.Value);
+    }
+    Console.WriteLine($"{targets.Count} target hash(es)");
+    return 0;
+}
+
+if (args is ["dump-entry", var deRoot, var deNeedle, var deOut])
+{
+    var all = GameIndexer.LoadCached(deRoot, GameIndexer.DefaultIndexDir);
+    var e = all.FirstOrDefault(x => x.Name.Equals(deNeedle, StringComparison.OrdinalIgnoreCase))
+        ?? all.FirstOrDefault(x => x.Name.Contains(deNeedle, StringComparison.OrdinalIgnoreCase));
+    if (e is null) { Console.WriteLine("entry not found"); return 1; }
+    var bytes = RageResource.ReadAll(Path.Combine(deRoot, e.Archive), e.ToCarved());
+    File.WriteAllBytes(deOut, bytes);
+    Console.WriteLine($"{e.Name} {e.Archive}@0x{e.Offset:x} -> {deOut} ({bytes.Length:N0} bytes)");
+    return 0;
+}
+
+if (args is ["joaat", ..])
+{
+    foreach (string name in args[1..])
+        Console.WriteLine($"{RageForge.Core.Hashing.Joaat.Hash(name):x8}  {name}");
+    return 0;
+}
 
 if (args is ["near-entities", var neRoot, var neX, var neY, var neR])
 {
@@ -532,6 +1346,310 @@ if (args is ["lod-dict", var ldRoot, var ldTake])
     }
     Console.WriteLine($"{drawables} drawables; with lod0..3: {string.Join(",", has)}; vertices lod0..3: {string.Join(",", v.Select(x => x.ToString("N0")))}");
     return 0;
+}
+
+if (args is ["index-grep", var igRoot, var igNeedle, ..])
+{
+    int take = args.Length >= 4 && int.TryParse(args[3], out var igTake) ? igTake : 200;
+    var all = GameIndexer.LoadCached(igRoot, GameIndexer.DefaultIndexDir);
+    var hits = all
+        .Where(e => e.Name.Contains(igNeedle, StringComparison.OrdinalIgnoreCase)
+            || e.Archive.Contains(igNeedle, StringComparison.OrdinalIgnoreCase)
+            || e.Sub.Contains(igNeedle, StringComparison.OrdinalIgnoreCase))
+        .OrderByDescending(e => e.Size)
+        .Take(take)
+        .ToList();
+    Console.WriteLine($"{hits.Count:N0} match(es) (of {all.Count:N0} indexed):");
+    foreach (var e in hits)
+        Console.WriteLine($"  {e.Name,-48} {e.Category,-14} {e.Kind,-10} {e.Size,10:N0}  {e.Archive}@0x{e.Offset:x}  sub={e.Sub} tag={e.Tag}");
+    return 0;
+}
+
+if (args is ["awc-survey", var awcRoot, var awcNeedle, ..])
+{
+    int take = args.Length >= 4 && int.TryParse(args[3], out var awcTake) ? awcTake : 200;
+    int dumpBanks = args.Length >= 5 && int.TryParse(args[4], out var awcDump) ? awcDump : 12;
+    ulong minBytes = args.Length >= 6 && ulong.TryParse(args[5], out var awcMinMb) ? awcMinMb * (1UL << 20) : 0;
+    ulong maxBytes = args.Length >= 7 && ulong.TryParse(args[6], out var awcMaxMb) ? awcMaxMb * (1UL << 20) : ulong.MaxValue;
+    var all = GameIndexer.LoadCached(awcRoot, GameIndexer.DefaultIndexDir);
+    var entries = all
+        .Where(e => e.Kind == ResourceKind.Audio)
+        .Where(e => e.Size >= minBytes && e.Size <= maxBytes)
+        .Where(e => awcNeedle == "*" || e.Name.Contains(awcNeedle, StringComparison.OrdinalIgnoreCase)
+            || e.Archive.Contains(awcNeedle, StringComparison.OrdinalIgnoreCase))
+        .OrderByDescending(e => e.Size)
+        .Take(take)
+        .ToList();
+    Console.WriteLine($"surveying {entries.Count:N0} audio entr{(entries.Count == 1 ? "y" : "ies")} matching '{awcNeedle}'");
+    var tagCounts = new SortedDictionary<byte, int>();
+    var tagSizes = new SortedDictionary<byte, (int Min, int Max, long Total)>();
+    var tagSamples = new SortedDictionary<byte, string>();
+    var banks = new List<(IndexEntry Entry, RageForge.Core.Audio.AwcFile Awc)>();
+    foreach (var e in entries)
+    {
+        byte[] header;
+        try
+        {
+            header = ReadAwcHeader(awcRoot, e);
+        }
+        catch
+        {
+            continue;
+        }
+        if (RageForge.Core.Audio.AwcFile.Parse(header, (long)e.Size) is not { } awc)
+            continue;
+        banks.Add((e, awc));
+        foreach (var c in awc.Streams.SelectMany(s => s).Where(c => c.Tag != RageForge.Core.Audio.AwcFile.TagData))
+        {
+            tagCounts[c.Tag] = tagCounts.GetValueOrDefault(c.Tag) + 1;
+            var prev = tagSizes.GetValueOrDefault(c.Tag, (int.MaxValue, 0, 0));
+            tagSizes[c.Tag] = (Math.Min(prev.Min, c.Size), Math.Max(prev.Max, c.Size), prev.Total + c.Size);
+            tagSamples.TryAdd(c.Tag, $"{e.Name} stream chunk off 0x{c.Offset:x} size {c.Size}");
+        }
+    }
+    Console.WriteLine($"parsed {banks.Count:N0} AWC header(s)");
+    Console.WriteLine("distinct non-data chunk tags:");
+    foreach (var (tag, count) in tagCounts)
+    {
+        var size = tagSizes[tag];
+        Console.WriteLine($"  0x{tag:x2}  count {count,6:N0}  size min {size.Min,6} max {size.Max,7} total {size.Total,12:N0}  e.g. {tagSamples[tag]}");
+    }
+
+    foreach (var (entry, awc) in banks.Take(dumpBanks))
+    {
+        Console.WriteLine($"\nBANK {entry.Name}  {entry.Size:N0} bytes  flags 0x{awc.Flags:x4}  streams {awc.Streams.Count}");
+        byte[]? full = null;
+        if (entry.IsRaw && entry.Size <= 64UL * 1024 * 1024)
+        {
+            try { full = RageResource.ReadAll(Path.Combine(awcRoot, entry.Archive), entry.ToCarved()); } catch { }
+        }
+        foreach (var (chunks, si) in awc.Streams.Select((c, i) => (c, i)))
+        {
+            foreach (var c in chunks.Where(c => c.Tag != RageForge.Core.Audio.AwcFile.TagData))
+            {
+                Console.Write($"  s{si} tag 0x{c.Tag:x2} off 0x{c.Offset:x8} size {c.Size,7}");
+                if (full is not null && c.Offset >= 0 && (long)c.Offset + Math.Min(c.Size, 128) <= full.Length)
+                {
+                    var span = full.AsSpan(c.Offset, Math.Min(c.Size, 128));
+                    Console.Write("  " + Convert.ToHexString(span));
+                    if (span.Length >= 4)
+                    {
+                        var words = new List<string>();
+                        for (int k = 0; k < 8 && (k * 4) + 4 <= span.Length; k++)
+                            words.Add(BinaryPrimitives.ReadUInt32LittleEndian(span[(k * 4)..]).ToString("x8"));
+                        Console.Write($"  u32[0..] {string.Join(",", words)}");
+                    }
+                }
+                Console.WriteLine();
+            }
+        }
+    }
+    return 0;
+}
+
+if (args is ["config-survey", var csRoot, var csNeedle, ..])
+{
+    int take = args.Length >= 4 && int.TryParse(args[3], out var csTake) ? csTake : 200;
+    int show = args.Length >= 5 && int.TryParse(args[4], out var csShow) ? csShow : 30;
+    var all = GameIndexer.LoadCached(csRoot, GameIndexer.DefaultIndexDir);
+    var entries = all
+        .Where(e => e.Category == AssetCategory.Binary)
+        .Where(e => csNeedle == "*" || e.Name.Contains(csNeedle, StringComparison.OrdinalIgnoreCase)
+            || e.Archive.Contains(csNeedle, StringComparison.OrdinalIgnoreCase))
+        .OrderByDescending(e => e.Size)
+        .Take(take)
+        .ToList();
+    Console.WriteLine($"surveying {entries.Count:N0} binary entr{(entries.Count == 1 ? "y" : "ies")} matching '{csNeedle}'");
+    int parsed = 0, records = 0;
+    var kinds = new SortedDictionary<byte, int>();
+    var kindSamples = new SortedDictionary<byte, string>();
+    var kindHex = new SortedDictionary<byte, string>();
+    foreach (var e in entries)
+    {
+        byte[] data;
+        try
+        {
+            data = RageResource.ReadAll(Path.Combine(csRoot, e.Archive), e.ToCarved());
+        }
+        catch
+        {
+            continue;
+        }
+        if (!RageForge.Core.Audio.RadioMetadata.TryParseIndexedConfig(data, out var recs))
+            continue;
+        parsed++;
+        records += recs.Count;
+        Console.WriteLine($"  {e.Name,-48} {e.Size,10:N0}  records {recs.Count,6:N0}  kinds {string.Join(",", recs.GroupBy(r => r.Kind).OrderBy(g => g.Key).Select(g => $"0x{g.Key:x2}:{g.Count()}"))}");
+        foreach (var r in recs)
+        {
+            kinds[r.Kind] = kinds.GetValueOrDefault(r.Kind) + 1;
+            if (kindSamples.TryAdd(r.Kind, e.Name))
+            {
+                int len = Math.Min(r.Length, 96);
+                kindHex[r.Kind] = Convert.ToHexString(data.AsSpan(r.DataOffset, len));
+            }
+        }
+    }
+    Console.WriteLine($"\nparsed {parsed:N0} indexed config blob(s), {records:N0} record(s)");
+    foreach (var (kind, count) in kinds)
+        Console.WriteLine($"  kind 0x{kind:x2} ({kind,3}) count {count,7:N0}  sample blob {kindSamples[kind]}  first bytes {kindHex[kind]}");
+    return 0;
+}
+
+static byte[] ReadAwcHeader(string root, IndexEntry e)
+{
+    var path = Path.Combine(root, e.Archive);
+    if (!e.IsRaw)
+        return e.Size > 64UL * 1024 * 1024 ? [] : RageResource.ReadAll(path, e.ToCarved());
+    using var fs = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read, 1 << 16);
+    long remaining = Math.Max(0, fs.Length - (long)e.Offset);
+    int want = (int)Math.Min(Math.Min(1UL << 20, e.Size), (ulong)remaining);
+    if (want < 16) return [];
+    fs.Position = (long)e.Offset;
+    var buffer = new byte[want];
+    int total = 0;
+    while (total < want)
+    {
+        int n = fs.Read(buffer, total, want - total);
+        if (n <= 0) break;
+        total += n;
+    }
+    return total == want ? buffer : buffer[..total];
+}
+
+if (args is ["awc-offset", var aoRoot, var aoArchive, var aoOffset, ..])
+{
+    string offsetText = aoOffset.StartsWith("0x", StringComparison.OrdinalIgnoreCase) ? aoOffset[2..] : aoOffset;
+    if (!ulong.TryParse(offsetText, System.Globalization.NumberStyles.HexNumber, null, out ulong aoOff))
+    {
+        Console.Error.WriteLine("offset must be hex");
+        return 1;
+    }
+    string archivePath = Path.Combine(aoRoot, aoArchive);
+    using var fs = new FileStream(archivePath, FileMode.Open, FileAccess.Read, FileShare.Read, 1 << 16);
+    long remaining = fs.Length - (long)aoOff;
+    int want = (int)Math.Min(1UL << 20, (ulong)remaining);
+    if (want < 16) { Console.WriteLine("past end"); return 1; }
+    fs.Position = (long)aoOff;
+    var header = new byte[want];
+    int got = 0;
+    while (got < want)
+    {
+        int n = fs.Read(header, got, want - got);
+        if (n <= 0) break;
+        got += n;
+    }
+    if (RageForge.Core.Audio.AwcFile.Parse(header.AsSpan(0, got), remaining) is not { } awc)
+    {
+        Console.WriteLine("not an AWC at this offset");
+        return 1;
+    }
+    Console.WriteLine($"AWC at 0x{aoOff:x}: flags 0x{awc.Flags:x4} streams {awc.Streams.Count} extent 0x{awc.Extent:x} file remaining {remaining:N0}");
+    Console.WriteLine("  ids " + string.Join(",", RageForge.Core.Audio.AwcFile.ReadStreamIds(header.AsSpan(0, got)).Select(id => $"0x{id:x}")));
+    foreach (var (chunks, si) in awc.Streams.Select((c, i) => (c, i)))
+    {
+        foreach (var c in chunks)
+        {
+            if (c.Tag == RageForge.Core.Audio.AwcFile.TagData) continue;
+            Console.Write($"  s{si} tag 0x{c.Tag:x2} off 0x{c.Offset:x} size {c.Size,7}");
+            if (c.Size <= 4096 && (long)aoOff + c.Offset + c.Size <= fs.Length)
+            {
+                fs.Position = (long)aoOff + c.Offset;
+                var payload = new byte[c.Size];
+                int pn = 0;
+                while (pn < payload.Length)
+                {
+                    int n = fs.Read(payload, pn, payload.Length - pn);
+                    if (n <= 0) break;
+                    pn += n;
+                }
+                Console.Write("  " + Convert.ToHexString(payload.AsSpan(0, Math.Min(pn, 128))));
+                if (pn >= 4)
+                {
+                    var words = new List<string>();
+                    for (int k = 0; k < 8 && (k * 4) + 4 <= pn; k++)
+                        words.Add(BinaryPrimitives.ReadUInt32LittleEndian(payload.AsSpan(k * 4)).ToString("x8"));
+                    Console.Write($"  u32 {string.Join(",", words)}");
+                }
+            }
+            Console.WriteLine();
+        }
+    }
+    return 0;
+}
+
+if (args is ["awc-at", var aaRoot, var aaArchive, var aaOffset, ..])
+{
+    string offsetText = aaOffset.StartsWith("0x", StringComparison.OrdinalIgnoreCase) ? aaOffset[2..] : aaOffset;
+    if (!ulong.TryParse(offsetText, System.Globalization.NumberStyles.HexNumber, null, out ulong aaOff))
+    {
+        Console.Error.WriteLine("offset must be hex");
+        return 1;
+    }
+    var all = GameIndexer.LoadCached(aaRoot, GameIndexer.DefaultIndexDir);
+    var e = all.FirstOrDefault(x => x.Archive.Equals(aaArchive, StringComparison.OrdinalIgnoreCase) && x.Offset == aaOff);
+    bool exact = e is not null;
+    e ??= all.Where(x => x.Archive.Equals(aaArchive, StringComparison.OrdinalIgnoreCase)
+            && x.Offset <= aaOff && x.Offset + x.Size > aaOff)
+        .OrderBy(x => x.Size)
+        .FirstOrDefault();
+    if (e is null)
+    {
+        Console.WriteLine("entry not found");
+        return 1;
+    }
+    Console.WriteLine($"{(exact ? "entry" : "containing entry")}: {e.Name}  {e.Size:N0} bytes  {e.Archive}@0x{e.Offset:x}  target +0x{aaOff - e.Offset:x}  streams {e.Streams.Length} raw {e.IsRaw}");
+    byte[] data;
+    try { data = RageResource.ReadAll(Path.Combine(aaRoot, e.Archive), e.ToCarved()); }
+    catch (Exception ex) { Console.WriteLine($"read failed: {ex.Message}"); return 1; }
+    DumpAwc(data, $"{e.Name}@0x{e.Offset:x}", 0);
+    return 0;
+}
+
+static void DumpAwc(byte[] data, string label, int depth)
+{
+    if (!RageForge.Core.Audio.AwcFile.HasMagic(data))
+    {
+        Console.WriteLine($"{new string(' ', depth * 2)}{label}: not ADAT");
+        return;
+    }
+    if (RageForge.Core.Audio.AwcFile.Parse(data, data.Length) is not { } awc)
+    {
+        Console.WriteLine($"{new string(' ', depth * 2)}{label}: ADAT header parse failed ({data.Length:N0} bytes)");
+        return;
+    }
+    Console.WriteLine($"{new string(' ', depth * 2)}{label}: flags 0x{awc.Flags:x4} streams {awc.Streams.Count} extent 0x{awc.Extent:x}");
+    foreach (var (chunks, si) in awc.Streams.Select((c, i) => (c, i)))
+    {
+        foreach (var c in chunks)
+        {
+            Console.Write($"{new string(' ', depth * 2)}  s{si} tag 0x{c.Tag:x2} off 0x{c.Offset:x} size {c.Size,7}");
+            if (c.Offset >= 0 && c.Offset + c.Size <= data.Length && c.Size <= 256)
+            {
+                var span = data.AsSpan(c.Offset, c.Size);
+                Console.Write("  " + Convert.ToHexString(span));
+                if (span.Length >= 4)
+                {
+                    var words = new List<string>();
+                    for (int k = 0; k < 8 && (k * 4) + 4 <= span.Length; k++)
+                        words.Add(BinaryPrimitives.ReadUInt32LittleEndian(span[(k * 4)..]).ToString("x8"));
+                    Console.Write($"  u32 {string.Join(",", words)}");
+                }
+            }
+            Console.WriteLine();
+        }
+    }
+
+    for (int i = 0; i + 4 <= data.Length; i += 0x1000)
+    {
+        if (data[i] != (byte)'A' || data[i + 1] != (byte)'D' || data[i + 2] != (byte)'A' || data[i + 3] != (byte)'T')
+            continue;
+        if (i == 0) continue;
+        var nested = data.AsSpan(i);
+        if (!RageForge.Core.Audio.AwcFile.HasMagic(nested)) continue;
+        DumpAwc(nested.ToArray(), $"nested@0x{i:x}", depth + 1);
+        break;
+    }
 }
 
 if (args is ["awc-multi", var amRoot, var amTake])
@@ -1684,6 +2802,14 @@ Console.WriteLine("  rageforge-probe lod-dict <root> <take>");
 Console.WriteLine("  rageforge-probe ped-parts <root> <prefix> ...");
 Console.WriteLine("  rageforge-probe awc-multi <root> <take>");
 Console.WriteLine("  rageforge-probe awc-info <root> <take>");
+Console.WriteLine("  rageforge-probe awc-offset <root> <archive> <hexOffset>");
+Console.WriteLine("  rageforge-probe awc-export <root> <archive> <hexOffset> <out.json>");
+Console.WriteLine("  rageforge-probe radio-export <root> <out.json>");
+Console.WriteLine("  rageforge-probe station-registry <root>");
+Console.WriteLine("  rageforge-probe config-survey <root> <needle> [take] [show]");
+Console.WriteLine("  rageforge-probe config-kind <root> <blob> <kindHex> [take]");
+Console.WriteLine("  rageforge-probe config-strings <root> <blob> <needle> [take]");
+Console.WriteLine("  rageforge-probe config-refs <root> <blob> <key...>");
 Console.WriteLine("  rageforge-probe area-stats <root> <place> <radius>");
 Console.WriteLine("  rageforge-probe load-profile <root> <place> <radius>");
 Console.WriteLine("  rageforge-probe scene-stats <root> <archive> <offset>");

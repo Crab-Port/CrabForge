@@ -531,6 +531,7 @@ public partial class MainWindow : Window
                 await Clipboard.SetTextAsync(string.Join(Environment.NewLine, names));
         };
         RadioExportStationButton.Click += async (_, _) => await ExportRadioStationWavsAsync();
+        RadioExportMixButton.Click += async (_, _) => await ExportSimulationMixAsync();
         RadioStationList.DoubleTapped += (_, _) =>
         {
             if (Vm is { } vm && vm.Radio.CanRenameSelectedBank)
@@ -1988,6 +1989,19 @@ public partial class MainWindow : Window
         }
         if (await PickOutputFolderAsync("Export station WAVs to folder") is { } dir)
             await vm.Radio.ExportStationWavsAsync(dir);
+    }
+
+    private async Task ExportSimulationMixAsync()
+    {
+        if (Vm?.Radio is not { } radio) return;
+        var file = await StorageProvider.SaveFilePickerAsync(new FilePickerSaveOptions
+        {
+            Title = "Export Simulated Radio Mix",
+            SuggestedFileName = "radio-mix.wav",
+            DefaultExtension = "wav",
+        });
+        if (file?.TryGetLocalPath() is { } path)
+            await radio.ExportSimulationMixAsync(path);
     }
 
     private async Task ExportAudioPreviewWavAsync()

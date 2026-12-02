@@ -156,6 +156,20 @@ public sealed partial class MainViewModel : ViewModelBase, IDisposable
         };
         Radio.PlaybackRequested += PlayRadioQueueItem;
         Radio.StopPlaybackRequested += StopRadioPlayback;
+        Radio.SimulationStarted += AudioPreview.Stop;
+        Radio.SetSimulationVolume(AudioPreview.VolumePercent, AudioPreview.IsMuted);
+        Radio.SimulationVolumeChanged += (vol, muted) =>
+        {
+            if (Math.Abs(AudioPreview.VolumePercent - vol) > 0.1)
+                AudioPreview.VolumePercent = vol;
+            if (AudioPreview.IsMuted != muted)
+                AudioPreview.IsMuted = muted;
+        };
+        AudioPreview.PropertyChanged += (_, e) =>
+        {
+            if (e.PropertyName is nameof(AudioPreviewViewModel.VolumePercent) or nameof(AudioPreviewViewModel.IsMuted))
+                Radio.SetSimulationVolume(AudioPreview.VolumePercent, AudioPreview.IsMuted);
+        };
         Radio.SongsLoaded += AudioPreview.RefreshTrackLabels;
         AudioPreview.TrackEnded += Radio.NotifyTrackEnded;
         AudioPreview.UserStopped += () =>
@@ -612,7 +626,7 @@ public sealed partial class MainViewModel : ViewModelBase, IDisposable
 
     private void UpdatePreviewForRow(RowItem? row)
     {
-        if (row?.Entry is { } entry && ModelsViewModel.IsModelCategory(entry.Category))
+        if (row?.Entry is { } entry && ModelPreviewViewModel.IsPreviewable3D(entry.Category))
         {
             ModelPreview.Load(row);
             if (AudioPreview.IsOpen)

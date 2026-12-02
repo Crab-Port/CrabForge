@@ -14,8 +14,19 @@ public static class ChangelogStore
     public static IReadOnlyList<ChangelogRelease> Releases { get; } =
     [
         new(
-            "v0.9.4",
+            "v0.10.0",
             "Current Release",
+            "BCPack BC7 Textures, Offline Radio Simulator, 3D Cavity Shading & Explorer World Preview",
+            [
+                "Added clean-room Xbox BCPack BC7 (0x1C) texture decoding and full material color-candidate fallback ordering, raising textured #ft model coverage from ~66% to ~97%.",
+                "Added Offline Radio Simulator in the Radio tab: Simulate Radio (live continuous station mix with real 0xBD INTRO/OUTRO marker timing, DJ talkover ducking, crossfades, and Stinger/Ident transitions), Export Mix (.wav), synced Volume slider + Mute, and an active playing indicator icon next to the station name.",
+                "Added AWC 0xBD marker parsing, native 0x11/0x02/0x13/0x67/0x69 radio metadata parsing, and JSON export in RageForge.Core/Audio.",
+                "Upgraded 3D viewport shading with subtle Blender-style cavity/edge depth and a fixed 3-point studio light rig; fixed Auto-Rotate pausing on wheel zoom or Alt-Tab, and fixed ViewerWindow First-Person mode (F) so WASD no longer switches assets and Esc exits FPS cleanly.",
+                "Enabled the right-hand 3D preview sidebar for Explorer -> World / Map, Interiors, and Map Placements with Time-of-Day and Water controls.",
+            ]),
+        new(
+            "v0.9.4",
+            "Previous Release",
             "CrabForge Branding Polish Hotfix",
             [
                 "Updated remaining user-visible \"RageForge\" strings to \"CrabForge\" across Tag Pack exports (crabforge-tags.json), .glb glTF generator metadata, dialogs (What's New, Welcome, RAD Video Setup, Viewer Window title), update/status tooltips, and CLI output while keeping all legacy data paths and auto-update compatibility intact.",

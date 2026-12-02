@@ -142,7 +142,21 @@ public partial class ViewerWindow : Window
     {
         if (e.Key == Key.Escape)
         {
+            if (Gpu.FirstPersonMode)
+            {
+                Gpu.FirstPersonMode = false;
+                e.Handled = true;
+                return;
+            }
             Close();
+            return;
+        }
+        if (e.Key == Key.F && e.KeyModifiers == KeyModifiers.None && e.Source is not TextBox { IsReadOnly: false }
+            && Vm is { } fvm && (fvm.IsModel || fvm.Scene is not null))
+        {
+            Gpu.FirstPersonMode = !Gpu.FirstPersonMode;
+            if (Gpu.FirstPersonMode) Gpu.Focus();
+            e.Handled = true;
             return;
         }
         if (e.Key == Key.S && e.KeyModifiers.HasFlag(KeyModifiers.Control))
@@ -190,7 +204,7 @@ public partial class ViewerWindow : Window
                     return;
                 }
             }
-            if (vm.Scene is null)
+            if (vm.Scene is null && !Gpu.FirstPersonMode)
             {
                 bool hasSubList = (vm.IsImage && vm.HasDictionary) || (vm.IsAudio && vm.Tracks.Count > 0);
                 if (e.Key == kb.PrevFile || e.Key == Key.Up)

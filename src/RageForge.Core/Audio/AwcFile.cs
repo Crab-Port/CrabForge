@@ -1,16 +1,37 @@
 /* RAGEFORGE - AWC Container */
 
 using System.Buffers.Binary;
+using RageForge.Core.Hashing;
 
 namespace RageForge.Core.Audio;
 
 public readonly record struct AwcChunk(byte Tag, int Offset, int Size);
+
+public readonly record struct AwcMarker(
+    uint NameHash,
+    string? KnownName,
+    double TimeSeconds,
+    uint RawParam,
+    uint Value,
+    uint Flags)
+{
+    public string? ParamName => AwcFile.MarkerName(RawParam);
+}
+
+public sealed record AwcMarkerTrack(
+    int StreamIndex,
+    int SampleRate,
+    double DurationSeconds,
+    IReadOnlyList<AwcMarker> Markers);
 
 public sealed class AwcFile
 {
     public const byte TagData = 0x55;
     public const byte TagStreamFormat = 0x48;
     public const byte TagFormat = 0x76;
+    public const byte TagMarkers = 0xBD;
+
+    private static readonly IReadOnlyDictionary<uint, string> MarkerNames = BuildMarkerNames();
 
     public required ushort Flags { get; init; }
     public required List<List<AwcChunk>> Streams { get; init; }
@@ -18,6 +39,81 @@ public sealed class AwcFile
     public uint[] StreamIds { get; init; } = [];
 
     public bool Multichannel => (Flags & 0x04) != 0;
+
+    public static string? MarkerName(uint hash) => MarkerNames.TryGetValue(hash, out var name) ? name : null;
+
+    private static IReadOnlyDictionary<uint, string> BuildMarkerNames()
+    {
+        string[] names =
+        [
+            "INTRO", "OUTRO", "DJ", "BEAT", "ROCKOUT", "FADE", "FADE_IN", "FADE_OUT",
+            "CROSSFADE", "TALKOVER", "TALK", "JINGLE", "IDENT", "AD", "NEWS", "WEATHER",
+            "MUSIC", "HOST", "TRACK", "SONG", "MARKER", "START", "END", "CUE",
+            "INTRO_START", "INTRO_END", "OUTRO_START", "OUTRO_END",
+            "DJ_START", "DJ_END", "FADE_START", "FADE_END", "MIX_START", "MIX_END",
+            "TRACK_START", "TRACK_END", "SONG_START", "SONG_END",
+            "LOOP_START", "LOOP_END", "BEAT_START", "BEAT_END",
+            "ROCKOUT_START", "ROCKOUT_END", "TALKOVER_START", "TALKOVER_END",
+            "CROSSFADE_START", "CROSSFADE_END",
+        ];
+        var map = new Dictionary<uint, string>(names.Length);
+        foreach (var name in names)
+            map[Joaat.Hash(name)] = name;
+        return map;
+    }
+
+    /// <summary>
+    /// Parses a 0xBD marker chunk. Observed radio AWCs store fixed 16-byte records:
+    /// u32 name hash, f32 value/time, u32 value, u32 flags.
+    /// </summary>
+    public static IReadOnlyList<AwcMarker> ParseMarkers(ReadOnlySpan<byte> data, AwcChunk chunk)
+    {
+        if (chunk.Tag != TagMarkers || chunk.Size < 16 || chunk.Offset < 0
+            || (long)chunk.Offset + chunk.Size > data.Length)
+            return [];
+
+        int count = chunk.Size / 16;
+        var markers = new List<AwcMarker>(count);
+        for (int i = 0; i < count; i++)
+        {
+            var record = data.Slice(chunk.Offset + i * 16, 16);
+            uint hash = BinaryPrimitives.ReadUInt32LittleEndian(record);
+            uint rawParam = BinaryPrimitives.ReadUInt32LittleEndian(record[4..]);
+            float rawTime = BinaryPrimitives.ReadSingleLittleEndian(record[4..]);
+            double time = float.IsFinite(rawTime) && rawTime is >= 0 and <= 86_400 ? rawTime : 0;
+            uint value = BinaryPrimitives.ReadUInt32LittleEndian(record[8..]);
+            uint flags = BinaryPrimitives.ReadUInt32LittleEndian(record[12..]);
+            markers.Add(new AwcMarker(hash, MarkerName(hash), time, rawParam, value, flags));
+        }
+        return markers;
+    }
+
+    /// <summary>
+    /// Returns per-stream marker tracks. Only streams carrying a 0xBD chunk are returned.
+    /// </summary>
+    public IReadOnlyList<AwcMarkerTrack> ReadMarkerTracks(ReadOnlySpan<byte> data)
+    {
+        var infos = ReadStreamInfos(data);
+        var result = new List<AwcMarkerTrack>();
+        for (int i = 0; i < Streams.Count; i++)
+        {
+            var markers = new List<AwcMarker>();
+            foreach (var chunk in Streams[i])
+            {
+                if (chunk.Tag != TagMarkers) continue;
+                markers.AddRange(ParseMarkers(data, chunk));
+            }
+            if (markers.Count == 0) continue;
+
+            int rate = infos.Length > i ? infos[i].SampleRate : 0;
+            if (rate <= 0)
+                rate = infos.Select(x => x.SampleRate).FirstOrDefault(x => x > 0);
+            if (rate <= 0) rate = 48_000;
+            double seconds = infos.Length > i ? infos[i].Seconds : 0;
+            result.Add(new AwcMarkerTrack(i, rate, seconds, markers));
+        }
+        return result;
+    }
 
     public static bool HasMagic(ReadOnlySpan<byte> b) => b.Length >= 16 && b[..4].SequenceEqual("ADAT"u8);
 

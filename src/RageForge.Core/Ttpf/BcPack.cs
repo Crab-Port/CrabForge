@@ -5,6 +5,7 @@ namespace RageForge.Core.Ttpf;
 public static class BcPack
 {
     public const int CodecBc1 = 0x04;
+    public const int CodecBc7 = 0x1C;
 
     private const uint Lower = 1u << 24;
     private const int FeedPerClock = 8;
@@ -301,6 +302,14 @@ public static class BcPack
     {
         if (blocks <= 0 || DecodeBc1Lanes(data, blocks) is not { } lanes) return null;
         return AssembleBc1(lanes, BcPackBc1Tables.Window, QuadrantBits);
+    }
+
+    public static byte[]? DecodeBc7(ReadOnlySpan<byte> data, int virtualLength)
+    {
+        if (virtualLength < 16) return null;
+        int blocks = virtualLength / 16;
+        if (blocks > (1 << 20) || DecodeLanes(data, BcPackBc7.AlphabetBits, blocks * 2) is not { } lanes) return null;
+        return BcPackBc7.Assemble(lanes, blocks * 2);
     }
 
     public static ushort[][]? DecodeBc1Lanes(ReadOnlySpan<byte> data, int blocks)

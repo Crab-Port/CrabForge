@@ -45,9 +45,29 @@ public sealed partial class ModelPreviewViewModel : ObservableObject, IDisposabl
     [ObservableProperty] private bool _wireframe;
     [ObservableProperty] private bool _texturesEnabled = true;
     [ObservableProperty] private bool _lockCamera;
+    [ObservableProperty] private bool _isSceneMode;
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(TimeOfDayText))]
+    private double _timeOfDay = 13.0;
+    [ObservableProperty] private bool _showWater = true;
     [ObservableProperty] private string _selectedGeometry = "All";
     [ObservableProperty] private PreviewViewModel? _preview;
     [ObservableProperty] private RowItem? _currentRow;
+
+    public string TimeOfDayText
+    {
+        get
+        {
+            double t = ((TimeOfDay % 24.0) + 24.0) % 24.0;
+            int h = (int)t;
+            int m = (int)((t - h) * 60);
+            return $"{h:00}:{m:00}";
+        }
+    }
+
+    public static bool IsPreviewable3D(AssetCategory category) =>
+        ModelsViewModel.IsModelCategory(category)
+        || category is AssetCategory.World or AssetCategory.MapPlacements or AssetCategory.Interiors;
 
     public ObservableCollection<string> GeometryOptions { get; } = [];
     public bool HasGeometrySelector => GeometryOptions.Count > 1;
@@ -63,7 +83,7 @@ public sealed partial class ModelPreviewViewModel : ObservableObject, IDisposabl
 
     public void Load(RowItem row)
     {
-        if (row.Entry is not { } entry || !ModelsViewModel.IsModelCategory(entry.Category))
+        if (row.Entry is not { } entry || !IsPreviewable3D(entry.Category))
             return;
         _ = LoadAsync(row);
     }
@@ -79,9 +99,10 @@ public sealed partial class ModelPreviewViewModel : ObservableObject, IDisposabl
 
         IsOpen = true;
         IsLoading = true;
+        IsSceneMode = row.Entry?.Category is AssetCategory.MapPlacements or AssetCategory.Interiors;
         CurrentRow = row;
         Title = row.DisplayName;
-        MeshStats = "Loading model...";
+        MeshStats = IsSceneMode ? "Loading world block..." : "Loading model...";
         TextureStats = string.Empty;
         ArchiveInfo = row.Entry is { } e
             ? $"{e.Archive} · {RowItem.FormatSize(e.Size)}"
@@ -125,7 +146,11 @@ public sealed partial class ModelPreviewViewModel : ObservableObject, IDisposabl
 
         IsLoading = false;
         UpdateStats(preview);
-        if (preview.Meshes is not { Count: > 0 })
+        if (preview.Scene is not null)
+        {
+            MeshStats = string.IsNullOrWhiteSpace(preview.Info) ? "World scene loaded" : preview.Info;
+        }
+        else if (preview.Meshes is not { Count: > 0 })
         {
             if (preview.Info.StartsWith("Failed:", StringComparison.Ordinal))
                 MeshStats = preview.Info;
