@@ -11,6 +11,16 @@ repositories where the package only gives an SPDX expression.
 
 ## Code included in the RageForge sources
 
+### bcpack-rs
+
+`src/RageForge.Core/Ttpf/BcPackBc7.cs` and `src/RageForge.Core/Ttpf/Bc7.json` are a C# port of
+the BC7 block rebuild and its constant control/dictionary tables from
+https://github.com/Ahmet-Dedeler/bcpack-rs (Copyright (c) 2026 Ahmet Dedeler), a clean-room
+BCPack decoder that contains no game data. The tables describe the BC7 block format and were
+fitted from decoded block streams; they are not extracted assets. Used under the MIT License
+([licenses/bcpack-rs-LICENSE-MIT.txt](licenses/bcpack-rs-LICENSE-MIT.txt)) or the Apache License
+2.0 ([licenses/bcpack-rs-LICENSE-APACHE.txt](licenses/bcpack-rs-LICENSE-APACHE.txt)), at your option.
+
 ### Microsoft silicon-rans
 
 `src/RageForge.Core/Ttpf/BcPackModels.cs` holds the five rANS model tables (`base_table`,

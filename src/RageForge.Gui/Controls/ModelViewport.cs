@@ -757,6 +757,16 @@ public sealed class ModelViewport : OpenGlControlBase, Avalonia.Rendering.ICusto
             vec3 v = normalize(uEye.xyz - vWorld);
             vec3 n = normalize(vNormal);
             if (dot(n, v) < 0.0) n = -n;
+
+            vec3 dpx = dFdx(vWorld);
+            vec3 dpy = dFdy(vWorld);
+            float lx = length(dpx);
+            float ly = length(dpy);
+            float curv = 0.0;
+            if (lx > 1e-6) curv += dot(dFdx(n), dpx / lx);
+            if (ly > 1e-6) curv += dot(dFdy(n), dpy / ly);
+            float cavity = clamp(1.0 + clamp(curv, -1.0, 1.0) * (uHasTex == 1 ? 0.14 : 0.28), 0.72, 1.28);
+
             if (uHasNormal == 1) n = perturb(n, vWorld - uEye.xyz, vUv);
 
             vec3 key = normalize(uLight.xyz);
@@ -764,10 +774,10 @@ public sealed class ModelViewport : OpenGlControlBase, Avalonia.Rendering.ICusto
             float dFill = max(dot(n, normalize(uFill.xyz)), 0.0) * uFill.w;
             vec3 ambient = mix(uGroundAmbient.rgb, uSkyAmbient.rgb, n.y * 0.5 + 0.5);
             vec3 h = normalize(key + v);
-            float spec = pow(max(dot(n, h), 0.0), 48.0) * 0.22 * step(0.0, dKey);
-            float rim = pow(1.0 - max(dot(n, v), 0.0), 3.0) * 0.12;
+            float spec = pow(max(dot(n, h), 0.0), 48.0) * (uHasTex == 1 ? 0.22 : 0.28) * step(0.0, dKey);
+            float rim = pow(1.0 - max(dot(n, v), 0.0), 3.0) * 0.16;
 
-            vec3 color = albedo * (ambient + uLightColor.rgb * dKey + vec3(0.55, 0.65, 0.8) * dFill)
+            vec3 color = albedo * cavity * (ambient + uLightColor.rgb * dKey + vec3(0.55, 0.65, 0.8) * dFill)
                 + uLightColor.rgb * spec + ambient * rim;
             color = applyFog(color, uFog, length(uEye.xyz - vWorld));
             fragColor = vec4(finish(color), uBlend == 1 ? base.a : 1.0);
@@ -1763,14 +1773,12 @@ public sealed class ModelViewport : OpenGlControlBase, Avalonia.Rendering.ICusto
         }
         else
         {
-            var toEye = Vector3.Normalize(eye - target);
-            var side = Vector3.Normalize(Vector3.Cross(Vector3.UnitY, toEye));
-            var light = Vector3.Normalize(toEye + side * 0.6f + Vector3.UnitY * 0.8f);
+            var light = Vector3.Normalize(new Vector3(0.55f, 0.78f, 0.45f));
             SetVec(_uLight, light, 0);
-            SetVec(_uLightColor, new Vector3(0.95f, 0.91f, 0.86f), 0);
-            SetVec(_uFill, Vector3.Normalize(new Vector3(-light.X, 0.35f, -light.Z)), 0.35f);
-            SetVec(_uSkyAmbient, new Vector3(0.30f, 0.33f, 0.38f), 0);
-            SetVec(_uGroundAmbient, new Vector3(0.16f, 0.15f, 0.14f), 0);
+            SetVec(_uLightColor, new Vector3(1.00f, 0.95f, 0.89f), 0);
+            SetVec(_uFill, Vector3.Normalize(new Vector3(-0.65f, 0.25f, -0.50f)), 0.40f);
+            SetVec(_uSkyAmbient, new Vector3(0.32f, 0.36f, 0.42f), 0);
+            SetVec(_uGroundAmbient, new Vector3(0.11f, 0.11f, 0.12f), 0);
             SetVec(_uFog, Vector3.Zero, 0);
         }
 
@@ -2137,10 +2145,11 @@ public sealed class ModelViewport : OpenGlControlBase, Avalonia.Rendering.ICusto
     protected override void OnLostFocus(FocusChangedEventArgs e)
     {
         base.OnLostFocus(e);
+        bool wasInteracting = _last is not null || _keys.Count > 0;
         _keys.Clear();
         _last = null;
         UnlockFirstPersonMouse();
-        if (AutoRotate && !_firstPerson)
+        if (wasInteracting && AutoRotate && !_firstPerson)
             ScheduleAutoRotateResume();
     }
 
@@ -2265,8 +2274,6 @@ public sealed class ModelViewport : OpenGlControlBase, Avalonia.Rendering.ICusto
         }
         float max = _streaming ? MathF.Max(4000f, _viewRadius * 0.8f) : _radius * 40f;
         _distance = Math.Clamp(_distance * (e.Delta.Y > 0 ? 1f / 1.1f : 1.1f), MathF.Min(_radius * 0.05f, 1f), max);
-        if (_last is null && _keys.Count == 0)
-            ScheduleAutoRotateResume();
         RequestNextFrameRendering();
         e.Handled = true;
     }

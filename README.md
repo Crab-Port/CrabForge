@@ -11,6 +11,7 @@ Independent open-source research, visualization, and extraction toolkit for next
 This edition combines the latest upstream viewer/assembler improvements with restored export capabilities and new quality-of-life features:
 
 - **[nullbrik/RageForge](https://github.com/nullbrik/RageForge) (`v0.7.271126`)** — Upstream base: RPF9 carving & TTPF decoding core, 3D World streaming viewer, 3D Peds character/animal assembler, Xbox BCPack BC1 support, RDNA2 shader disassembler, unit test suite, and safe browser-only update check.
+- **[Ahmet-Dedeler/bcpack-rs](https://github.com/Ahmet-Dedeler/bcpack-rs)** — Clean-room BCPack BC7 block rebuild and constant tables (MIT OR Apache-2.0), used for full-size BC7 textures stored in Xbox BCPack chunks.
 - **[zsy-miao/RageForge](https://github.com/zsy-miao/RageForge) (`v0.4.1`)** — Restored export & extraction layer: `Png` writer, `GltfExport` (`.glb`), `SceneExport`, `AwcDecoder.WriteWav`, GUI raw/batch texture export, and CLI export commands (`export`, `export-all`, `export-area`, `ttpf dump`, `ttpf dump-all`).
 
 ### Added in this Fork
@@ -35,7 +36,7 @@ This edition combines the latest upstream viewer/assembler improvements with res
 - **Radio (`Ctrl+5`):** Radio stations, music banks, mixes, and songs with their titles and durations.
 - **Favorites (`Ctrl+6`):** Search, filter by type, rename, open, and organize starred assets.
 - **3D Viewer (GPU):** Textured models, orbit / pan / zoom, export to `.glb`.
-- **Textures (`.ttpf`):** AMD Gfx10/RDNA2 detiling + BC1–BC7 + Xbox BCPack BC1, export to `.png`.
+- **Textures (`.ttpf`):** AMD Gfx10/RDNA2 detiling + BC1–BC7 + Xbox BCPack BC1/BC7, export to `.png`.
 - **Audio (`AWC` / Opus):** Play audio with live volume control and export to `.wav`.
 - **Video (`Bink 2`):** Header inspection, in-app playback (requires `radvideo64.exe` from RAD Video Tools), and export to `.mp4`, `.mov` (requires `radvideo64.exe` + `ffmpeg.exe`), or raw `.bk2`.
 - **Shaders:** RDNA2 pipeline cache disassembly (GFX10.3 ISA and pseudo-HLSL).

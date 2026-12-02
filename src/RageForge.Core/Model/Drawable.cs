@@ -33,6 +33,7 @@ public static class Drawable
                 return;
             var mat = materials[gi];
             mesh.TextureHashes = mat.Hashes;
+            mesh.TextureCandidates = mat.ColorCandidates;
             mesh.TextureHash = mat.StreamHash;
             mesh.TextureName = mat.EmbeddedName;
             mesh.Texture = mat.Texture;
@@ -88,6 +89,25 @@ public static class Drawable
                 m.Texture = null;
                 m.TextureCutout = false;
             }
+
+        var retry = meshes.Where(m => m.Texture is null && m.TextureCandidates.Count > 0).ToList();
+        Parallel.ForEach(retry, m =>
+        {
+            ulong? primary = m.TextureHash;
+            foreach (var (hash, embedded) in m.TextureCandidates)
+            {
+                DecodedTexture? texture = hash is { } h
+                    ? catalog.Decode(h)
+                    : embedded?.Decode(catalog.MaxDimension);
+                if (texture is not { } tex || Imaging.AlphaAnalysis.IsMagentaPlaceholder(tex.Rgba)) continue;
+                m.Texture = tex;
+                m.TextureHash = hash;
+                m.TextureName = embedded?.Name;
+                m.TextureCutout = Materials.IsCutout(m.Pass, tex);
+                if (hash != primary) m.TextureFallback = true;
+                break;
+            }
+        });
         return meshes;
     }
 
