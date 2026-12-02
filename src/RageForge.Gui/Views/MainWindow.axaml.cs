@@ -707,6 +707,26 @@ public partial class MainWindow : Window
 
     private void OnWindowKeyDown(object? sender, KeyEventArgs e)
     {
+        if (e.Source is not TextBox && Vm is { ModelPreview.IsOpen: true })
+        {
+            if (e.Key == Key.F && e.KeyModifiers == KeyModifiers.None)
+            {
+                ModelPreviewViewport.FirstPersonMode = !ModelPreviewViewport.FirstPersonMode;
+                if (ModelPreviewViewport.FirstPersonMode)
+                    ModelPreviewViewport.Focus();
+                e.Handled = true;
+                return;
+            }
+            if (ModelPreviewViewport.FirstPersonMode)
+            {
+                if (e.Key == Key.Escape)
+                {
+                    ModelPreviewViewport.FirstPersonMode = false;
+                    e.Handled = true;
+                }
+                return;
+            }
+        }
         if (e.Source is not TextBox && Vm is { } presetVm && (presetVm.IsExplorerMode || presetVm.IsModelsMode || presetVm.IsAudioMode || presetVm.IsRadioMode || presetVm.IsFavoritesMode)
             && PresetStore.Shared.FindByKey(e) is { } matchedPreset)
         {

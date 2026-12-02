@@ -19,7 +19,8 @@ public sealed record RadioSimClip(
     string Label,
     RadioSimClipKind Kind,
     double DurationSeconds,
-    AwcMarkerTrack? Markers = null);
+    AwcMarkerTrack? Markers = null,
+    string? ForSong = null);
 
 public sealed class RadioSimOptions
 {
@@ -151,7 +152,7 @@ public static class RadioMixPlanner
             if (hostPool.Count > 0 && options.HostEveryNSongs > 0
                 && songsSinceHost >= options.HostEveryNSongs)
             {
-                var host = Pick(hostPool, random, history);
+                var host = PickHostForSong(hostPool, song, random, history);
                 if (host is not null)
                 {
                     double hostStart = FindHostStart(song, songStart, host, options);
@@ -288,6 +289,24 @@ public static class RadioMixPlanner
         return (songStart + s, songStart + e);
     }
 
+    private static RadioSimClip? PickHostForSong(
+        IReadOnlyList<RadioSimClip> hostPool,
+        RadioSimClip song,
+        Random random,
+        RadioSimHistory history)
+    {
+        if (hostPool.Count == 0) return null;
+        var targeted = hostPool
+            .Where(h => !string.IsNullOrWhiteSpace(h.ForSong)
+                && (song.Label.Contains(h.ForSong, StringComparison.OrdinalIgnoreCase)
+                    || h.ForSong.Contains(song.Label, StringComparison.OrdinalIgnoreCase)))
+            .ToList();
+        if (targeted.Count > 0)
+            return Pick(targeted, random, history);
+        var generic = hostPool.Where(h => string.IsNullOrWhiteSpace(h.ForSong)).ToList();
+        return Pick(generic.Count > 0 ? generic : hostPool, random, history);
+    }
+
     private static RadioSimClip? Pick(
         IReadOnlyList<RadioSimClip> pool,
         Random random,
@@ -359,6 +378,79 @@ public static class RadioMixRenderer
         }
 
         return new DecodedAudio(2, OutputSampleRate, samples);
+    }
+
+    public static IReadOnlyList<RadioBroadcastEvent> GetEventsInWindow(
+        RadioBroadcastPlan plan,
+        double windowStartSeconds,
+        double windowDurationSeconds)
+    {
+        double start = Math.Max(0, windowStartSeconds);
+        double end = start + Math.Max(0, windowDurationSeconds);
+        return plan.Events
+            .Where(e => e.EndSeconds > start && e.StartSeconds < end)
+            .ToList();
+    }
+
+    public static DecodedAudio RenderWindow(
+        RadioBroadcastPlan plan,
+        IReadOnlyDictionary<string, DecodedAudio> clips,
+        double windowStartSeconds,
+        double windowDurationSeconds,
+        bool prependTuningStatic = false,
+        CancellationToken cancellationToken = default)
+    {
+        int startFrameOffset = FramesFor(Math.Max(0, windowStartSeconds));
+        int totalFrames = FramesFor(Math.Max(0, windowDurationSeconds));
+        int planFrames = FramesFor(plan.TimelineDurationSeconds);
+        if (startFrameOffset >= planFrames || totalFrames == 0)
+            return new DecodedAudio(2, OutputSampleRate, []);
+        totalFrames = Math.Min(totalFrames, planFrames - startFrameOffset);
+
+        var samples = new short[totalFrames * 2];
+        var left = new float[BlockFrames];
+        var right = new float[BlockFrames];
+
+        for (int offset = 0; offset < totalFrames; offset += BlockFrames)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            int count = Math.Min(BlockFrames, totalFrames - offset);
+            Array.Clear(left, 0, count);
+            Array.Clear(right, 0, count);
+            MixBlock(plan, clips, startFrameOffset + offset, count, left, right);
+            for (int i = 0; i < count; i++)
+            {
+                samples[(offset + i) * 2] = ToPcm(left[i]);
+                samples[(offset + i) * 2 + 1] = ToPcm(right[i]);
+            }
+        }
+
+        if (prependTuningStatic && totalFrames > 0)
+            ApplyTuningStatic(samples, totalFrames);
+
+        return new DecodedAudio(2, OutputSampleRate, samples);
+    }
+
+    private static void ApplyTuningStatic(short[] stereoSamples, int totalFrames)
+    {
+        int staticFrames = Math.Min(totalFrames, (int)(OutputSampleRate * 0.085));
+        if (staticFrames <= 0) return;
+        var rng = new Random(0x52414449);
+        float lp = 0f;
+        for (int i = 0; i < staticFrames; i++)
+        {
+            double t = i / (double)staticFrames;
+            double env = Math.Sin(Math.PI * t);
+            float white = (float)(rng.NextDouble() * 2.0 - 1.0);
+            lp = lp * 0.65f + white * 0.35f;
+            float burst = (white - lp) * (float)(0.26 * env);
+            double musicFade = Smooth(t);
+            int idx = i * 2;
+            float l = (float)(stereoSamples[idx] / (double)short.MaxValue * musicFade) + burst;
+            float r = (float)(stereoSamples[idx + 1] / (double)short.MaxValue * musicFade) + burst * 0.92f;
+            stereoSamples[idx] = ToPcm(l);
+            stereoSamples[idx + 1] = ToPcm(r);
+        }
     }
 
     public static async Task WriteMixWavAsync(

@@ -247,11 +247,16 @@ public sealed partial class RadioViewModel : ViewModelBase, IDisposable
     private int _simGeneration;
     private bool _simAdvanceQueued;
     private SimulationSourceSet? _simSources;
-    private RadioSimHistory? _simHistory;
     private RadioBroadcastPlan? _simCurrentPlan;
     private RadioStationItem? _activePlaybackStation;
     private bool _syncingSimVolume;
     private Avalonia.Threading.DispatcherTimer? _simTicker;
+    private readonly System.Diagnostics.Stopwatch _radioWorldClock = System.Diagnostics.Stopwatch.StartNew();
+    private readonly int _radioSessionSeed = Environment.TickCount;
+    private readonly Dictionary<string, (RadioBroadcastPlan Plan, SimulationSourceSet Sources)> _stationPlanCache = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<string, double> _stationClockOffsets = new(StringComparer.OrdinalIgnoreCase);
+    private double _simWindowStartSeconds;
+    private const double LiveWindowSeconds = 60.0;
     private string _simRoot = string.Empty;
     private int _loadedEntryCount = -1;
     private string _loadedRoot = string.Empty;
@@ -454,6 +459,12 @@ public sealed partial class RadioViewModel : ViewModelBase, IDisposable
     private string _simulationStatusText = string.Empty;
     [ObservableProperty] private string _simulationNowPlayingText = string.Empty;
     [ObservableProperty] private string _simulationNextText = string.Empty;
+    [ObservableProperty] private double _simulationTrackProgress;
+    [ObservableProperty] private bool _tuningStaticEnabled = true;
+    [ObservableProperty] private bool _includeGlobalAds = true;
+    [ObservableProperty] private string _exportMixLength = "15 min";
+
+    public IReadOnlyList<string> ExportMixLengths { get; } = ["15 min", "30 min", "60 min"];
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(SimulationVolumeGlyph), nameof(SimulationVolumeText))]
@@ -465,12 +476,15 @@ public sealed partial class RadioViewModel : ViewModelBase, IDisposable
 
     public string SimulationVolumeGlyph => IsSimulationMuted || SimulationVolumePercent < 0.5 ? "\uE74F" : "\uE767";
     public string SimulationVolumeText => IsSimulationMuted ? "Mute" : $"{Math.Round(SimulationVolumePercent):0}%";
-    public string SimulationButtonText => IsSimulating ? "Stop Simulation" : "Simulate Radio";
+    public string SimulationButtonText => IsSimulating ? "Stop Radio" : "Tune In";
     public bool HasSimulationStatus => IsSimulating || IsSimulationExporting || !string.IsNullOrWhiteSpace(SimulationStatusText);
     public bool CanSimulateStation => IsSimulating || (SelectedStation is not null && !IsSimulationExporting);
     public bool CanExportSimulationMix => SelectedStation is not null && !IsSimulationExporting;
+    public bool CanZapStations => Stations.Count > 1 && !IsSimulationExporting;
     public event Action? SimulationStarted;
     public event Action<double, bool>? SimulationVolumeChanged;
+
+    partial void OnIncludeGlobalAdsChanged(bool value) => _stationPlanCache.Clear();
 
     [RelayCommand]
     private void ToggleSimulationMute() => IsSimulationMuted = !IsSimulationMuted;
@@ -578,7 +592,9 @@ public sealed partial class RadioViewModel : ViewModelBase, IDisposable
 
     partial void OnSelectedStationChanged(RadioStationItem? value)
     {
-        StopSimulation();
+        bool wasSimulating = IsSimulating;
+        if (!wasSimulating || value is null)
+            StopSimulation();
         if (IsRadioPlaying)
             StopRadio();
         if (value is not null)
@@ -603,9 +619,13 @@ public sealed partial class RadioViewModel : ViewModelBase, IDisposable
                 ApplyStationTrackView();
                 SelectedBank = null;
                 UpdateGroupCounts();
+                if (wasSimulating)
+                    _ = StartSimulationAsync(isZap: true);
                 return;
             }
         }
+        if (wasSimulating)
+            StopSimulation();
         IsStationPlaylistMode = false;
         StationTracks = [];
         StationPlaylistInfo = string.Empty;
@@ -750,7 +770,43 @@ public sealed partial class RadioViewModel : ViewModelBase, IDisposable
         }
 
         StopRadio();
-        await StartSimulationAsync();
+        await StartSimulationAsync(isZap: false);
+    }
+
+    [RelayCommand]
+    private void ZapPreviousStation() => ZapStation(-1);
+
+    [RelayCommand]
+    private void ZapNextStation() => ZapStation(1);
+
+    private void ZapStation(int delta)
+    {
+        var playable = Stations.Where(s => s.TrackCount > 0 || s.SongCount > 0).ToList();
+        if (playable.Count == 0) playable = [.. Stations];
+        if (playable.Count == 0) return;
+
+        int idx = SelectedStation is null ? -1 : playable.IndexOf(SelectedStation);
+        int next = idx < 0 ? 0 : (idx + delta + playable.Count) % playable.Count;
+        bool shouldAutoTune = IsSimulating;
+        SelectedStation = playable[next];
+        if (!shouldAutoTune && !IsSimulating)
+            _ = StartSimulationAsync(isZap: true);
+    }
+
+    [RelayCommand]
+    private async Task SkipSimulatedTrackAsync()
+    {
+        if (!IsSimulating || SelectedStation is not { } station || _simCurrentPlan is not { } plan)
+            return;
+
+        double currentTimelinePos = _simWindowStartSeconds + (_simPlayer.PlaybackPositionSeconds ?? _simPlayer.Position.TotalSeconds);
+        var nextSong = plan.Events.FirstOrDefault(e => e.Clip.Kind == RadioSimClipKind.Song && e.StartSeconds > currentTimelinePos + 1.0)
+            ?? plan.Events.FirstOrDefault(e => e.Clip.Kind == RadioSimClipKind.Song);
+        if (nextSong is null) return;
+
+        double currentClock = _radioWorldClock.Elapsed.TotalSeconds;
+        _stationClockOffsets[station.Key] = nextSong.StartSeconds - currentClock;
+        await StartSimulationAsync(isZap: true);
     }
 
     public void StopSimulation()
@@ -761,7 +817,6 @@ public sealed partial class RadioViewModel : ViewModelBase, IDisposable
         _simCts?.Dispose();
         _simCts = null;
         _simSources = null;
-        _simHistory = null;
         _simCurrentPlan = null;
         _simTicker?.Stop();
         _simAdvanceQueued = false;
@@ -804,14 +859,23 @@ public sealed partial class RadioViewModel : ViewModelBase, IDisposable
         SimulationStatusText = "Preparing simulated broadcast...";
         try
         {
+            double exportSeconds = ExportMixLength switch
+            {
+                "30 min" => 1800,
+                "60 min" => 3600,
+                _ => 900,
+            };
+            if (IncludeGlobalAds)
+                AppendGlobalAdsAndNews(sources);
+
             var plan = await Task.Run(
-                () => BuildSimulationPlan(sources, 900, Environment.TickCount),
+                () => BuildSimulationPlan(sources, exportSeconds, Environment.TickCount),
                 cts.Token);
             cts.Token.ThrowIfCancellationRequested();
             SimulationStatusText = $"Rendering {plan.TimelineDurationSeconds / 60.0:F1} min broadcast...";
 
             var clips = await Task.Run(
-                () => DecodeSimulationClips(plan, sources, root, cts.Token),
+                () => DecodeSimulationClips(plan.Events, sources, root, cts.Token),
                 cts.Token);
             cts.Token.ThrowIfCancellationRequested();
 
@@ -844,43 +908,67 @@ public sealed partial class RadioViewModel : ViewModelBase, IDisposable
         }
     }
 
-    private async Task StartSimulationAsync()
+    private async Task StartSimulationAsync(bool isZap = false)
     {
-        var tracks = CurrentSimulationTracks();
-        var sources = BuildSimulationSources(tracks);
-        if (sources.Songs.Count == 0)
+        if (SelectedStation is not { } station)
         {
-            SimulationStatusText = "No playable station songs for simulation.";
+            SimulationStatusText = "Select a station first.";
             return;
         }
 
+        var oldCts = _simCts;
+        oldCts?.Cancel();
+        oldCts?.Dispose();
         var cts = new CancellationTokenSource();
         _simCts = cts;
-        _simSources = sources;
-        _simHistory = new RadioSimHistory();
-        _simCurrentPlan = null;
         _simRoot = _gameRoot();
-        sources.GameRoot = _simRoot;
         int generation = ++_simGeneration;
         _simAdvanceQueued = false;
         IsSimulating = true;
-        UpdatePlayingStationIndicator(SelectedStation);
+        UpdatePlayingStationIndicator(station);
         SimulationProgress = 0;
-        SimulationStatusText = "Preparing simulated broadcast...";
-        SimulationNowPlayingText = string.Empty;
-        SimulationNextText = string.Empty;
+        SimulationTrackProgress = 0;
+        SimulationStatusText = isZap ? $"Tuning {station.DisplayName}..." : "Tuning station...";
         SimulationStarted?.Invoke();
 
         try
         {
-            await PlaySimulationSegmentAsync(sources, _simRoot, generation, cts.Token);
+            if (!_stationPlanCache.TryGetValue(station.Key, out var cached))
+            {
+                var tracks = EnsureCatalogStationTracks(station);
+                var sources = BuildSimulationSources(tracks);
+                sources.GameRoot = _simRoot;
+                if (IncludeGlobalAds)
+                    AppendGlobalAdsAndNews(sources);
+                if (sources.Songs.Count == 0)
+                {
+                    StopSimulation();
+                    SimulationStatusText = $"No playable songs for {station.DisplayName}.";
+                    return;
+                }
+                int stationSeed = _radioSessionSeed ^ (int)RageForge.Core.Hashing.Joaat.Hash(station.Key);
+                var plan = await Task.Run(() => BuildSimulationPlan(sources, 3600, stationSeed), cts.Token);
+                cts.Token.ThrowIfCancellationRequested();
+                if (!IsSimulating || generation != _simGeneration) return;
+                cached = (plan, sources);
+                _stationPlanCache[station.Key] = cached;
+            }
+
+            _simSources = cached.Sources;
+            _simCurrentPlan = cached.Plan;
+            double duration = Math.Max(1.0, cached.Plan.TimelineDurationSeconds);
+            double offset = _stationClockOffsets.TryGetValue(station.Key, out var o) ? o : 0;
+            double clockPos = (_radioWorldClock.Elapsed.TotalSeconds + offset) % duration;
+            if (clockPos < 0) clockPos += duration;
+
+            await PlaySimulationWindowAsync(cached.Plan, cached.Sources, _simRoot, clockPos, isZap && TuningStaticEnabled, generation, cts.Token);
         }
         catch (OperationCanceledException)
         {
         }
         catch (Exception ex)
         {
-            if (IsSimulating)
+            if (IsSimulating && generation == _simGeneration)
             {
                 StopSimulation();
                 SimulationStatusText = $"Simulation failed: {ex.Message}";
@@ -888,33 +976,59 @@ public sealed partial class RadioViewModel : ViewModelBase, IDisposable
         }
     }
 
-    private async Task PlaySimulationSegmentAsync(
+    private void AppendGlobalAdsAndNews(SimulationSourceSet target)
+    {
+        if (target.Ads.Count > 0 && target.News.Count > 0) return;
+        foreach (var other in _allStations)
+        {
+            if (other.TrackCount == 0 && !_catalogTracksByStation.ContainsKey(other.DisplayName))
+                continue;
+            var tracks = EnsureCatalogStationTracks(other);
+            foreach (var track in tracks)
+            {
+                if (track.BankRow?.Entry is null || track.DurationMs <= 0) continue;
+                var kind = ClassifySimulationKind(track);
+                if (kind is not (RadioSimClipKind.Ad or RadioSimClipKind.News)) continue;
+                string id = $"global:{track.Archive}:{track.StreamIndex}:{track.StreamId}:{track.Number}";
+                if (target.Tracks.ContainsKey(id)) continue;
+                var clip = new RadioSimClip(id, track.Title, kind.Value, track.DurationMs / 1000.0);
+                target.Tracks[id] = track;
+                if (kind.Value == RadioSimClipKind.Ad) target.Ads.Add(clip);
+                else target.News.Add(clip);
+            }
+        }
+    }
+
+    private async Task PlaySimulationWindowAsync(
+        RadioBroadcastPlan plan,
         SimulationSourceSet sources,
         string root,
+        double windowStartSeconds,
+        bool prependStatic,
         int generation,
         CancellationToken ct)
     {
-        var history = _simHistory ??= new RadioSimHistory();
-        var plan = await Task.Run(
-            () => BuildSimulationPlan(sources, 240, Environment.TickCount, history),
-            ct);
-        ct.ThrowIfCancellationRequested();
-        if (!IsSimulating || generation != _simGeneration) return;
+        double duration = Math.Max(1.0, plan.TimelineDurationSeconds);
+        double start = windowStartSeconds % duration;
+        if (start < 0) start += duration;
+        double len = Math.Min(LiveWindowSeconds, Math.Max(1.0, duration - start));
 
-        SimulationStatusText = "Decoding station tracks...";
+        var windowEvents = RadioMixRenderer.GetEventsInWindow(plan, start, len);
         var clips = await Task.Run(
-            () => DecodeSimulationClips(plan, sources, root, ct),
+            () => DecodeSimulationClips(windowEvents, sources, root, ct),
             ct);
         ct.ThrowIfCancellationRequested();
         if (!IsSimulating || generation != _simGeneration) return;
 
-        SimulationStatusText = "Mixing simulated segment...";
-        var audio = await Task.Run(() => RadioMixRenderer.Render(plan, clips, ct), ct);
+        var audio = await Task.Run(
+            () => RadioMixRenderer.RenderWindow(plan, clips, start, len, prependStatic, ct),
+            ct);
         ct.ThrowIfCancellationRequested();
         if (!IsSimulating || generation != _simGeneration) return;
 
         _simCurrentPlan = plan;
-        UpdateSimulationTicker(0);
+        _simWindowStartSeconds = start;
+        UpdateSimulationTicker(start);
         StartSimulationTicker();
         _simPlayer.Play(audio);
     }
@@ -931,7 +1045,7 @@ public sealed partial class RadioViewModel : ViewModelBase, IDisposable
                     _simTicker?.Stop();
                     return;
                 }
-                double pos = _simPlayer.PlaybackPositionSeconds ?? _simPlayer.Position.TotalSeconds;
+                double pos = _simWindowStartSeconds + (_simPlayer.PlaybackPositionSeconds ?? _simPlayer.Position.TotalSeconds);
                 UpdateSimulationTicker(pos);
             };
         }
@@ -946,6 +1060,7 @@ public sealed partial class RadioViewModel : ViewModelBase, IDisposable
         {
             SimulationNowPlayingText = string.Empty;
             SimulationNextText = string.Empty;
+            SimulationTrackProgress = 0;
             return;
         }
 
@@ -962,12 +1077,17 @@ public sealed partial class RadioViewModel : ViewModelBase, IDisposable
 
         var next = plan.Events.FirstOrDefault(e => e.StartSeconds > activeMain.StartSeconds && !e.DucksMusic);
         SimulationNextText = next is null
-            ? "Next: upcoming simulated block"
+            ? "Next: looping broadcast"
             : $"Next: {next.Clip.Label} ({next.Clip.Kind})";
 
-        var posTs = TimeSpan.FromSeconds(Math.Max(0, positionSeconds));
-        var durTs = TimeSpan.FromSeconds(Math.Max(0, plan.TimelineDurationSeconds));
-        SimulationStatusText = $"Live Radio · {(int)posTs.TotalMinutes}:{posTs.Seconds:D2} / {(int)durTs.TotalMinutes}:{durTs.Seconds:D2}";
+        double trackElapsed = Math.Max(0, positionSeconds - activeMain.StartSeconds);
+        double trackDur = Math.Max(0.1, activeMain.DurationSeconds);
+        SimulationTrackProgress = Math.Clamp(trackElapsed / trackDur * 100.0, 0, 100);
+
+        var posTs = TimeSpan.FromSeconds(trackElapsed);
+        var durTs = TimeSpan.FromSeconds(trackDur);
+        string stationName = _activePlaybackStation?.DisplayName ?? "Radio";
+        SimulationStatusText = $"{stationName} · {(int)posTs.TotalMinutes}:{posTs.Seconds:D2} / {(int)durTs.TotalMinutes}:{durTs.Seconds:D2}";
     }
 
     private void OnSimulationPlayerStopped()
@@ -980,8 +1100,11 @@ public sealed partial class RadioViewModel : ViewModelBase, IDisposable
         {
             try
             {
-                if (!IsSimulating || cts.IsCancellationRequested || _simSources is null) return;
-                await PlaySimulationSegmentAsync(_simSources, _simRoot, ++_simGeneration, cts.Token);
+                if (!IsSimulating || cts.IsCancellationRequested || _simSources is null || _simCurrentPlan is null) return;
+                double nextStart = _simWindowStartSeconds + LiveWindowSeconds;
+                if (nextStart >= _simCurrentPlan.TimelineDurationSeconds - 0.5)
+                    nextStart = 0;
+                await PlaySimulationWindowAsync(_simCurrentPlan, _simSources, _simRoot, nextStart, prependStatic: false, ++_simGeneration, cts.Token);
             }
             catch (OperationCanceledException)
             {
@@ -1101,13 +1224,13 @@ public sealed partial class RadioViewModel : ViewModelBase, IDisposable
     }
 
     private static Dictionary<string, DecodedAudio> DecodeSimulationClips(
-        RadioBroadcastPlan plan,
+        IReadOnlyList<RadioBroadcastEvent> events,
         SimulationSourceSet sources,
         string root,
         CancellationToken ct)
     {
         var result = new Dictionary<string, DecodedAudio>(StringComparer.Ordinal);
-        foreach (var clip in plan.Events.Select(e => e.Clip).DistinctBy(c => c.Id))
+        foreach (var clip in events.Select(e => e.Clip).DistinctBy(c => c.Id))
         {
             ct.ThrowIfCancellationRequested();
             if (!sources.Tracks.TryGetValue(clip.Id, out var track)) continue;

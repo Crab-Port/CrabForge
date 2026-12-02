@@ -14,8 +14,17 @@ public static class ChangelogStore
     public static IReadOnlyList<ChangelogRelease> Releases { get; } =
     [
         new(
-            "v0.10.0",
+            "v0.11.0",
             "Current Release",
+            "Live Radio Mode, Synchronized Station Zapping & Right-Pane FPS Fix",
+            [
+                "Upgraded the Radio Simulator into a full Live Radio Mode with a synchronized 60-minute broadcast clock across all stations, instant zapping (< Prev / Skip / Next > or clicking another station while listening), optional 85 ms radio tuning static, shared global ads & news toggle, live track progress bar, and selectable 15 / 30 / 60 min WAV mix export.",
+                "Fixed First-Person mode (F) in the right-hand 3D Model Preview Sidebar so WASD/Space/Ctrl fly smoothly without switching list items or triggering presets, and Esc exits First-Person cleanly.",
+                "Updated auto-updater and repository links to SKBwastaken/CrabForge.",
+            ]),
+        new(
+            "v0.10.0",
+            "Previous Release",
             "BCPack BC7 Textures, Offline Radio Simulator, 3D Cavity Shading & Explorer World Preview",
             [
                 "Added clean-room Xbox BCPack BC7 (0x1C) texture decoding and full material color-candidate fallback ordering, raising textured #ft model coverage from ~66% to ~97%.",

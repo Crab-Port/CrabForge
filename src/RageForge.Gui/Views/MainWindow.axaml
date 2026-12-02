@@ -727,17 +727,26 @@
                                     HorizontalAlignment="Stretch" Command="{Binding LabelSelectedBankAsHostCommand}"
                                     IsEnabled="{Binding CanLabelSelectedBankAsHost}"
                                     ToolTip.Tip="Label the selected bank as host lines for the selected station and add it to that station's Host Lines" />
-                            <Button Name="SimulateRadioButton" Classes="compact" Height="26"
+                            <Button Name="SimulateRadioButton" Classes="accent" Height="26"
                                     HorizontalAlignment="Stretch" HorizontalContentAlignment="Center"
                                     Content="{Binding SimulationButtonText}"
                                     Command="{Binding ToggleSimulationCommand}"
                                     IsEnabled="{Binding CanSimulateStation}"
-                                    ToolTip.Tip="Play a continuous simulated radio mix for the selected station" />
-                            <Button Name="RadioExportMixButton" Classes="compact" Height="26"
-                                    HorizontalAlignment="Stretch" HorizontalContentAlignment="Center"
-                                    Content="Export Mix (.wav)"
-                                    IsEnabled="{Binding CanExportSimulationMix}"
-                                    ToolTip.Tip="Render a 15 minute simulated station broadcast to a WAV file" />
+                                    ToolTip.Tip="Tune into live synchronized radio for the selected station" />
+                            <Grid ColumnDefinitions="*,*,*" ColumnSpacing="4">
+                                <Button Grid.Column="0" Classes="compact" Height="24" Content="&lt; Prev"
+                                        HorizontalAlignment="Stretch" HorizontalContentAlignment="Center"
+                                        Command="{Binding ZapPreviousStationCommand}" IsEnabled="{Binding CanZapStations}"
+                                        ToolTip.Tip="Zap to previous station" />
+                                <Button Grid.Column="1" Classes="compact" Height="24" Content="Skip"
+                                        HorizontalAlignment="Stretch" HorizontalContentAlignment="Center"
+                                        Command="{Binding SkipSimulatedTrackCommand}" IsEnabled="{Binding IsSimulating}"
+                                        ToolTip.Tip="Skip to next song on this station" />
+                                <Button Grid.Column="2" Classes="compact" Height="24" Content="Next &gt;"
+                                        HorizontalAlignment="Stretch" HorizontalContentAlignment="Center"
+                                        Command="{Binding ZapNextStationCommand}" IsEnabled="{Binding CanZapStations}"
+                                        ToolTip.Tip="Zap to next station" />
+                            </Grid>
                             <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="6" Margin="0,2,0,0">
                                 <Button Grid.Column="0" Classes="compact" Height="24" Width="28" Padding="0"
                                         HorizontalContentAlignment="Center" VerticalContentAlignment="Center"
@@ -752,9 +761,11 @@
                             </Grid>
                             <StackPanel Spacing="2" IsVisible="{Binding HasSimulationStatus}">
                                 <TextBlock Text="{Binding SimulationNowPlayingText}" FontSize="11"
-                                           Foreground="{DynamicResource RfSubtle}" TextTrimming="CharacterEllipsis" />
+                                           Foreground="{DynamicResource RfText}" TextTrimming="CharacterEllipsis" />
                                 <TextBlock Text="{Binding SimulationNextText}" FontSize="11"
                                            Foreground="{DynamicResource RfSubtle}" TextTrimming="CharacterEllipsis" />
+                                <ProgressBar Minimum="0" Maximum="100" Value="{Binding SimulationTrackProgress}"
+                                             Height="3" MinHeight="3" IsVisible="{Binding IsSimulating}" />
                                 <TextBlock Text="{Binding SimulationStatusText}" FontSize="11"
                                            Foreground="{DynamicResource RfSubtle}" TextWrapping="Wrap" />
                                 <ProgressBar Minimum="0" Maximum="100" Value="{Binding SimulationProgress}"
@@ -763,6 +774,21 @@
                                         HorizontalAlignment="Right" Command="{Binding CancelSimulationExportCommand}"
                                         IsVisible="{Binding IsSimulationExporting}" />
                             </StackPanel>
+                            <Expander Header="Radio Settings &amp; Export" IsExpanded="False" Padding="0,4,0,0">
+                                <StackPanel Spacing="4">
+                                    <CheckBox Content="Shared global ads &amp; news" IsChecked="{Binding IncludeGlobalAds}" FontSize="11" />
+                                    <CheckBox Content="Tuning static on zap" IsChecked="{Binding TuningStaticEnabled}" FontSize="11" />
+                                    <Grid ColumnDefinitions="Auto,*" ColumnSpacing="6">
+                                        <ComboBox Grid.Column="0" ItemsSource="{Binding ExportMixLengths}" SelectedItem="{Binding ExportMixLength}"
+                                                  Height="26" Width="76" ToolTip.Tip="Offline mix export length" />
+                                        <Button Grid.Column="1" Name="RadioExportMixButton" Classes="compact" Height="26"
+                                                HorizontalAlignment="Stretch" HorizontalContentAlignment="Center"
+                                                Content="Export Mix (.wav)"
+                                                IsEnabled="{Binding CanExportSimulationMix}"
+                                                ToolTip.Tip="Render a simulated station broadcast to a WAV file" />
+                                    </Grid>
+                                </StackPanel>
+                            </Expander>
                         </StackPanel>
                     </Grid>
                 </Grid>

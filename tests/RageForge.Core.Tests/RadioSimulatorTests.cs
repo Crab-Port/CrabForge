@@ -210,4 +210,46 @@ public class RadioSimulatorTests
         double end = events.Count == 0 ? 0 : events.Max(e => e.EndSeconds);
         return new RadioBroadcastPlan(events, end, options.TargetDurationSeconds, options);
     }
+
+    [Fact]
+    public void RenderWindow_extracts_requested_slice_and_applies_tuning_static()
+    {
+        var song = new RadioSimClip("song-1", "Synthetic Song", RadioSimClipKind.Song, 10.0);
+        var plan = Plan([new RadioBroadcastEvent(0, 10.0, song, 0, 0, DucksMusic: false)]);
+        var samples = new short[10 * 48_000 * 2];
+        Array.Fill(samples, (short)16_000);
+        var clips = new Dictionary<string, DecodedAudio>
+        {
+            ["song-1"] = new DecodedAudio(2, 48_000, samples),
+        };
+
+        var plain = RadioMixRenderer.RenderWindow(plan, clips, windowStartSeconds: 3.0, windowDurationSeconds: 2.0, prependTuningStatic: false);
+        var zapped = RadioMixRenderer.RenderWindow(plan, clips, windowStartSeconds: 3.0, windowDurationSeconds: 2.0, prependTuningStatic: true);
+
+        Assert.Equal(2, plain.Channels);
+        Assert.Equal(48_000, plain.SampleRate);
+        Assert.Equal(2.0, plain.Seconds, 2);
+        Assert.Equal(plain.Samples.Length, zapped.Samples.Length);
+        Assert.Contains(plain.Samples, s => s != 0);
+        Assert.False(plain.Samples.Take(2000).SequenceEqual(zapped.Samples.Take(2000)));
+    }
+
+    [Fact]
+    public void Planner_prefers_song_specific_host_clip_when_ForSong_matches()
+    {
+        var songs = new[] { new RadioSimClip("s1", "Midnight Drive", RadioSimClipKind.Song, 60.0) };
+        var hosts = new[]
+        {
+            new RadioSimClip("h-generic", "Generic Host", RadioSimClipKind.Host, 4.0),
+            new RadioSimClip("h-specific", "Specific Intro", RadioSimClipKind.Host, 4.0, ForSong: "Midnight Drive"),
+        };
+
+        var plan = RadioMixPlanner.BuildPlan(
+            songs,
+            hosts,
+            options: new RadioSimOptions { TargetDurationSeconds = 50.0, HostEveryNSongs = 1, Seed = 42 });
+
+        var hostEvent = Assert.Single(plan.Events, e => e.Clip.Kind == RadioSimClipKind.Host);
+        Assert.Equal("h-specific", hostEvent.Clip.Id);
+    }
 }

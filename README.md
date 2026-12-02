@@ -81,7 +81,7 @@ RageForge opens archives read-only and never modifies original files. It stores 
 Requires the .NET 10 SDK.
 
 ```
-git clone https://github.com/Crab-Port/CrabForge.git
+git clone https://github.com/SKBwastaken/CrabForge.git
 cd CrabForge
 dotnet build RageForge.slnx -c Release
 dotnet test -c Release

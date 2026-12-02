@@ -17,7 +17,7 @@ public sealed record StagedUpdate(UpdateInfo Info, string ScriptPath);
 
 public static class Updater
 {
-    private const string Repository = "Crab-Port/CrabForge";
+    private const string Repository = "SKBwastaken/CrabForge";
     private const string ReleasesPage = "https://github.com/" + Repository + "/releases";
     private const string AssetName = "RageForge-gui-win-x64.zip";
 
